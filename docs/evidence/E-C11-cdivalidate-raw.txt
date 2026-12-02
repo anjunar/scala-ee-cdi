@@ -1,0 +1,78 @@
+[info] welcome to sbt 2.1.2 (Oracle Corporation Java 25.0.4.1)
+[info] loading project definition from C:\Users\Patrick\IdeaProjects\scala-ee-cdi\project
+[info] resolving key references (18047 settings) ...
+[info] set current project to scala-ee-cdi-build (in build file:/C:/Users/Patrick/IdeaProjects/scala-ee-cdi/)
+[success] elapsed time: 0 s, cache 0%, 8 onsite tasks
+[info] [annotation] compiling 1 Scala source to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-annotation\classes ...
+[info] [annotation] done compiling
+[info] reflectionGenerate[com_anjunar_scala_ee_annotation]: classes=3 written=6 unchanged=0 deleted=0 warnings=0 infos=0 encoded-bytes=2147 generator-ms=870 in 977 ms (class loader, new, layout ${OUT}/jvm/scala-3.9.0/scala-ee-annotation/src_managed/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-annotation/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-annotation/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-annotation/reflect-archive/com_anjunar_scala_ee_annotation.zip)
+[info] reflectionGenerate[com_anjunar_scala_ee_annotation]: declared the output archive (4199 bytes) in 2 ms; body 983 ms
+[info] [annotation] compiling 4 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-annotation\reflect-classes ...
+[info] [annotation] done compiling
+[info] [api] compiling 12 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-cdi-api\classes ...
+[info] [api] done compiling
+[info] reflectionGenerate[com_anjunar_scala_ee_cdi_api]: classes=26 written=29 unchanged=0 deleted=0 warnings=0 infos=1 encoded-bytes=17339 generator-ms=731 in 732 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/scala-ee-cdi-api/src_managed/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-cdi-api/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-cdi-api/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-cdi-api/reflect-archive/com_anjunar_scala_ee_cdi_api.zip)
+[info] [reflection] info R122 com/anjunar/scalaee/cdi/context/ContextException.tasty: 54 classes are outside the selection and not described (reflectionScope Annotated, reflectionInclude, reflectionExclude, @unreflected): com.anjunar.scalaee.cdi.context.ContextException, com.anjunar.scalaee.cdi.context.ContextNotActiveException, com.anjunar.scalaee.cdi.event.Event, com.anjunar.scalaee.cdi.event.NotificationOptions, com.anjunar.scalaee.cdi.event.NotificationOptions, com.anjunar.scalaee.cdi.event.ObserverException, com.anjunar.scalaee.cdi.event.Shutdown, com.anjunar.scalaee.cdi.event.Startup, com.anjunar.scalaee.cdi.inject.AmbiguousResolutionException, com.anjunar.scalaee.cdi.inject.CreationException, com.anjunar.scalaee.cdi.inject.IllegalProductException, com.anjunar.scalaee.cdi.inject.InjectionException, com.anjunar.scalaee.cdi.inject.Instance, com.anjunar.scalaee.cdi.inject.Instance, com.anjunar.scalaee.cdi.inject.Instance.Handle, com.anjunar.scalaee.cdi.inject.Provider, com.anjunar.scalaee.cdi.inject.Qualifiers, com.anjunar.scalaee.cdi.inject.ResolutionException, com.anjunar.scalaee.cdi.inject.UnproxyableResolutionException, com.anjunar.scalaee.cdi.inject.UnsatisfiedResolutionException, ...
+[info] reflectionGenerate[com_anjunar_scala_ee_cdi_api]: declared the output archive (24766 bytes) in 8 ms; body 742 ms
+[info] [api] compiling 27 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-cdi-api\reflect-classes ...
+[info] [api] done compiling
+[info] [ap0Lib] compiling 2 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-lib\classes ...
+[info] [runtime] compiling 11 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-cdi-runtime\classes ...
+[info] [ap0Lib] done compiling
+[info] reflectionGenerate[com_anjunar_ap0_lib]: classes=10 written=13 unchanged=0 deleted=0 warnings=0 infos=0 encoded-bytes=6310 generator-ms=562 in 563 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/ap0-lib/src_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-lib/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-lib/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/ap0-lib/reflect-archive/com_anjunar_ap0_lib.zip)
+[info] reflectionGenerate[com_anjunar_ap0_lib]: declared the output archive (10734 bytes) in 8 ms; body 574 ms
+[info] [ap0Lib] compiling 11 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-lib\reflect-classes ...
+[info] [ap0Lib] done compiling
+[info] [runtime] done compiling
+[info] [validator] compiling 1 Scala source to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-cdi-validator\classes ...
+[info] [validator] done compiling
+[info] summary level=library beans=5 errors=0 warnings=0 bootstrap-ms=258
+[info] cdiValidate[ap0-lib]: forked JVM in 883 ms, exit 0
+[success] elapsed time: 20 s, cache 0%, 35 onsite tasks
+[info] [ap0App] compiling 2 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-app\classes ...
+[info] [ap0App] done compiling
+[info] reflectionGenerate[com_anjunar_ap0_app]: classes=29 written=32 unchanged=0 deleted=0 warnings=1 infos=0 encoded-bytes=16160 generator-ms=545 in 546 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/ap0-app/src_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-app/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-app/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/ap0-app/reflect-archive/com_anjunar_ap0_app.zip)
+[warn] [reflection] warning R102 ap0/app/src/main/scala/com/acme/app/Beans.scala:26:7: @scala.throws on com.acme.app.Connection.close: no typed instance, argument outside the supported subset: java.lang.Exception
+[info] reflectionGenerate[com_anjunar_ap0_app]: declared the output archive (27229 bytes) in 6 ms; body 554 ms
+[info] [ap0App] compiling 30 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-app\reflect-classes ...
+[info] [ap0App] done compiling
+[warn] C301 warning com.acme.app.DependentByTrait: CDI ignores type-level annotations on traits (S ch. 4): @Dependent; classes that mix the trait in do not inherit them
+[warn] C302 warning com.acme.app.ImplementsScopedTrait: not a bean: it carries a bean-defining annotation only through a trait, which CDI does not inherit (4.8)
+[info] summary level=application beans=24 errors=0 warnings=2 bootstrap-ms=325
+[info] cdiValidate[ap0-app]: forked JVM in 866 ms, exit 0
+[success] elapsed time: 9 s, cache 56%, 27 disk cache hits, 21 onsite tasks, 4 errors
+[success] elapsed time: 7 s, cache 83%, 40 disk cache hits, 8 onsite tasks, 4 errors
+[success] elapsed time: 7 s, cache 83%, 40 disk cache hits, 8 onsite tasks, 4 errors
+[info] cdiReport[ap0-app]: C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-app\cdi-report.txt
+[success] elapsed time: 8 s, cache 82%, 39 disk cache hits, 8 onsite tasks, 4 errors
+[info] [ap0Broken] compiling 1 Scala source to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-broken\classes ...
+[info] [ap0Broken] done compiling
+[info] reflectionGenerate[com_anjunar_ap0_broken]: classes=12 written=15 unchanged=0 deleted=0 warnings=0 infos=0 encoded-bytes=5059 generator-ms=125 in 125 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/ap0-broken/src_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-broken/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-broken/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/ap0-broken/reflect-archive/com_anjunar_ap0_broken.zip)
+[info] reflectionGenerate[com_anjunar_ap0_broken]: declared the output archive (11113 bytes) in 9 ms; body 137 ms
+[info] [ap0Broken] compiling 13 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-broken\reflect-classes ...
+[info] [ap0Broken] done compiling
+[error] C102 error com.acme.broken.Factory.anything: the result type List[?] contains a wildcard (S §3.2)
+[error] C103 error com.acme.broken.Frozen.wheel: @Inject on a val or a def: only a var can be injected (S §3.6)
+[error] C101 error com.acme.broken.TwoDoors: has 2 constructors annotated @Inject (S §3.1.1)
+[error] C202 error com.acme.broken.Axle(wheel): ambiguous dependency: Wheel @Default resolves to managed bean com.acme.broken.BackWheel, managed bean com.acme.broken.FrontWheel; add a qualifier, or select one with @Alternative @Priority
+[error] C201 error com.acme.broken.Car(engine): unsatisfied dependency: no bean has the type Engine and the qualifiers @Default
+[error] C203 error com.acme.broken.Chicken: circular dependency of pseudo-scoped beans: com.acme.broken.Chicken -> com.acme.broken.Egg -> com.acme.broken.Chicken; break it with Instance[T] or Provider[T]
+[info] summary level=application beans=8 errors=6 warnings=0 bootstrap-ms=256
+[info] cdiValidate[ap0-broken]: forked JVM in 753 ms, exit 1
+[error] cdiValidate failed for ap0-broken:
+[error]   C102 error com.acme.broken.Factory.anything: the result type List[?] contains a wildcard (S §3.2)
+[error]   C103 error com.acme.broken.Frozen.wheel: @Inject on a val or a def: only a var can be injected (S §3.6)
+[error]   C101 error com.acme.broken.TwoDoors: has 2 constructors annotated @Inject (S §3.1.1)
+[error]   C202 error com.acme.broken.Axle(wheel): ambiguous dependency: Wheel @Default resolves to managed bean com.acme.broken.BackWheel, managed bean com.acme.broken.FrontWheel; add a qualifier, or select one with @Alternative @Priority
+[error]   C201 error com.acme.broken.Car(engine): unsatisfied dependency: no bean has the type Engine and the qualifiers @Default
+[error]   C203 error com.acme.broken.Chicken: circular dependency of pseudo-scoped beans: com.acme.broken.Chicken -> com.acme.broken.Egg -> com.acme.broken.Chicken; break it with Instance[T] or Provider[T]
+[error]   summary level=application beans=8 errors=6 warnings=0 bootstrap-ms=256
+[error] (ap0Broken / cdiValidate) cdiValidate failed for ap0-broken:
+[error]   C102 error com.acme.broken.Factory.anything: the result type List[?] contains a wildcard (S §3.2)
+[error]   C103 error com.acme.broken.Frozen.wheel: @Inject on a val or a def: only a var can be injected (S §3.6)
+[error]   C101 error com.acme.broken.TwoDoors: has 2 constructors annotated @Inject (S §3.1.1)
+[error]   C202 error com.acme.broken.Axle(wheel): ambiguous dependency: Wheel @Default resolves to managed bean com.acme.broken.BackWheel, managed bean com.acme.broken.FrontWheel; add a qualifier, or select one with @Alternative @Priority
+[error]   C201 error com.acme.broken.Car(engine): unsatisfied dependency: no bean has the type Engine and the qualifiers @Default
+[error]   C203 error com.acme.broken.Chicken: circular dependency of pseudo-scoped beans: com.acme.broken.Chicken -> com.acme.broken.Egg -> com.acme.broken.Chicken; break it with Instance[T] or Provider[T]
+[error]   summary level=application beans=8 errors=6 warnings=0 bootstrap-ms=256
+[error] elapsed time: 8 s, cache 61%, 24 disk cache hits, 15 onsite tasks, 4 errors

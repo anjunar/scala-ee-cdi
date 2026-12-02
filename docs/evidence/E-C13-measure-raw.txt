@@ -1,0 +1,184 @@
+== jvm
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=120.1
+M bootstrap-cold-ms=564.1 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=684.2
+M first-get-ms=4.0
+M first-event-to-100-observers-ms=26.6
+M heap-after-bootstrap-mb=10.3
+M bootstrap-warm-median-ms=15.2 (median of runs 6 to 10 in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=128.2
+M bootstrap-cold-ms=555.7 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=683.9
+M first-get-ms=3.8
+M first-event-to-100-observers-ms=28.3
+M heap-after-bootstrap-mb=10.3
+M bootstrap-warm-median-ms=18.8 (median of runs 6 to 10 in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=145.7
+M bootstrap-cold-ms=661.7 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=807.3
+M first-get-ms=3.7
+M first-event-to-100-observers-ms=34.8
+M heap-after-bootstrap-mb=10.3
+M bootstrap-warm-median-ms=18.7 (median of runs 6 to 10 in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=129.3
+M bootstrap-cold-ms=652.9 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=782.2
+M first-get-ms=3.8
+M first-event-to-100-observers-ms=27.6
+M heap-after-bootstrap-mb=10.3
+M bootstrap-warm-median-ms=19.2 (median of runs 6 to 10 in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=163.0
+M bootstrap-cold-ms=555.2 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=718.2
+M first-get-ms=3.6
+M first-event-to-100-observers-ms=27.0
+M heap-after-bootstrap-mb=10.3
+M bootstrap-warm-median-ms=16.4 (median of runs 6 to 10 in one process)
+== predecode
+M predecode-ms=403.4 (14263 elements)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=562.2
+M bootstrap-cold-ms=238.4 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=800.7
+M first-get-ms=4.0
+M first-event-to-100-observers-ms=24.1
+M heap-after-bootstrap-mb=10.6
+M bootstrap-warm-median-ms=17.0 (median of runs 6 to 10 in one process)
+M predecode-ms=406.9 (14263 elements)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=701.1
+M bootstrap-cold-ms=252.8 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=953.9
+M first-get-ms=3.7
+M first-event-to-100-observers-ms=30.5
+M heap-after-bootstrap-mb=10.6
+M bootstrap-warm-median-ms=27.9 (median of runs 6 to 10 in one process)
+M predecode-ms=390.8 (14263 elements)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=539.3
+M bootstrap-cold-ms=211.4 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=750.7
+M first-get-ms=5.3
+M first-event-to-100-observers-ms=28.8
+M heap-after-bootstrap-mb=10.6
+M bootstrap-warm-median-ms=18.1 (median of runs 6 to 10 in one process)
+M predecode-ms=369.0 (14263 elements)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=514.8
+M bootstrap-cold-ms=221.2 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=736.0
+M first-get-ms=3.8
+M first-event-to-100-observers-ms=31.0
+M heap-after-bootstrap-mb=10.6
+M bootstrap-warm-median-ms=12.8 (median of runs 6 to 10 in one process)
+M predecode-ms=359.2 (14263 elements)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=535.3
+M bootstrap-cold-ms=193.4 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=728.7
+M first-get-ms=3.6
+M first-event-to-100-observers-ms=27.1
+M heap-after-bootstrap-mb=10.6
+M bootstrap-warm-median-ms=22.8 (median of runs 6 to 10 in one process)
+== aot
+[0.024s][error][aot] An error has occurred while processing the AOT cache. Run with -Xlog:aot for details.
+[0.024s][error][aot] Mismatched values for property jdk.module.addmods: jdk.internal.vm.ci specified during runtime but not during dump time
+[0.024s][error][aot] Disabling optimized module handling
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=57.8
+M bootstrap-cold-ms=374.9 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=432.7
+M first-get-ms=3.1
+M first-event-to-100-observers-ms=25.1
+M heap-after-bootstrap-mb=10.3
+M bootstrap-warm-median-ms=18.2 (median of runs 6 to 10 in one process)
+[0.019s][error][aot] An error has occurred while processing the AOT cache. Run with -Xlog:aot for details.
+[0.019s][error][aot] Mismatched values for property jdk.module.addmods: jdk.internal.vm.ci specified during runtime but not during dump time
+[0.019s][error][aot] Disabling optimized module handling
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=62.0
+M bootstrap-cold-ms=383.2 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=445.2
+M first-get-ms=5.7
+M first-event-to-100-observers-ms=37.4
+M heap-after-bootstrap-mb=10.2
+M bootstrap-warm-median-ms=20.6 (median of runs 6 to 10 in one process)
+[0.020s][error][aot] An error has occurred while processing the AOT cache. Run with -Xlog:aot for details.
+[0.020s][error][aot] Mismatched values for property jdk.module.addmods: jdk.internal.vm.ci specified during runtime but not during dump time
+[0.020s][error][aot] Disabling optimized module handling
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=72.9
+M bootstrap-cold-ms=405.9 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=478.8
+M first-get-ms=4.6
+M first-event-to-100-observers-ms=29.5
+M heap-after-bootstrap-mb=10.2
+M bootstrap-warm-median-ms=15.9 (median of runs 6 to 10 in one process)
+[0.018s][error][aot] An error has occurred while processing the AOT cache. Run with -Xlog:aot for details.
+[0.018s][error][aot] Mismatched values for property jdk.module.addmods: jdk.internal.vm.ci specified during runtime but not during dump time
+[0.018s][error][aot] Disabling optimized module handling
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=59.4
+M bootstrap-cold-ms=441.9 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=501.3
+M first-get-ms=3.4
+M first-event-to-100-observers-ms=31.0
+M heap-after-bootstrap-mb=10.2
+M bootstrap-warm-median-ms=44.4 (median of runs 6 to 10 in one process)
+[0.019s][error][aot] An error has occurred while processing the AOT cache. Run with -Xlog:aot for details.
+[0.019s][error][aot] Mismatched values for property jdk.module.addmods: jdk.internal.vm.ci specified during runtime but not during dump time
+[0.019s][error][aot] Disabling optimized module handling
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=58.4
+M bootstrap-cold-ms=402.5 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=460.9
+M first-get-ms=2.9
+M first-event-to-100-observers-ms=25.0
+M heap-after-bootstrap-mb=10.3
+M bootstrap-warm-median-ms=25.9 (median of runs 6 to 10 in one process)
+== native
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=3.0
+M bootstrap-cold-ms=20.6 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=23.6
+M first-get-ms=0.1
+M first-event-to-100-observers-ms=31.3
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=6.2 (median of runs 6 to 10 in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.5
+M bootstrap-cold-ms=20.2 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=22.7
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=25.0
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=6.3 (median of runs 6 to 10 in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.6
+M bootstrap-cold-ms=18.8 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=21.4
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=22.7
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=7.6 (median of runs 6 to 10 in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.6
+M bootstrap-cold-ms=19.6 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=22.2
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=23.2
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=6.7 (median of runs 6 to 10 in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.6
+M bootstrap-cold-ms=20.4 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=22.9
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=25.5
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=7.5 (median of runs 6 to 10 in one process)

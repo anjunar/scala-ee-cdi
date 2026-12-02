@@ -67,15 +67,22 @@ private[runtime] final class SeContainerInitializerImpl extends SeContainerIniti
         throw t
     container
 
+/** What a validation bootstrap found. */
+final case class ValidationResult(diagnostics: Seq[Diagnostic], beans: Seq[String])
+
 /** The bootstrap in validation mode (12.5): what `cdiValidate` runs in a forked JVM, through `scala-ee-cdi-validator`.
   * No contextual instance is created, no context is used, no `Startup` event is fired.
   */
 object Validation:
 
   /** Every diagnostic of a validation bootstrap over the registry of this process's class path. */
-  def run(level: Level): Seq[Diagnostic] =
-    val rt = Runtime(Reflection.registry, BootstrapMode.Validate)
-    Bootstrap(rt, Options(), level).run().all
+  def run(level: Level): Seq[Diagnostic] = runWithReport(level).diagnostics
+
+  /** The diagnostics and the beans of a validation bootstrap; `beans` are lines in a stable order, for `cdiReport`. */
+  def runWithReport(level: Level): ValidationResult =
+    val rt       = Runtime(Reflection.registry, BootstrapMode.Validate)
+    val problems = Bootstrap(rt, Options(), level).run()
+    ValidationResult(problems.all, rt.beans.map(b => b.kind + " " + b.id + " " + b.attributes.typeSeq.map(_.show).mkString("[", ", ", "]")).sorted)
 
   /** Throws [[DeploymentException]] when a deployment problem is among the errors, else [[DefinitionException]] when
     * there are definition errors (11.6); every error is listed.

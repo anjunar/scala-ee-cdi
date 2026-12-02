@@ -1,0 +1,130 @@
+{
+  "reflection": [
+    {
+      "type": "com.acme.app.Config$",
+      "fields": [
+        {
+          "name": "given_DatabaseUrl$lzy1"
+        }
+      ]
+    },
+    {
+      "type": "com.acme.app.Conformance",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "main",
+          "parameterTypes": [
+            "java.lang.String[]"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "com.acme.app.OrderService$",
+      "fields": [
+        {
+          "name": "derived$PrivateAccess$lzy1"
+        }
+      ]
+    },
+    {
+      "type": "com.anjunar.scalaee.cdi.runtime.RuntimeCDIProvider"
+    },
+    {
+      "type": "com.anjunar.scalaee.reflection.generated.com_anjunar_ap0_app.Module"
+    },
+    {
+      "type": "com.anjunar.scalaee.reflection.generated.com_anjunar_ap0_lib.Module"
+    },
+    {
+      "type": "com.anjunar.scalaee.reflection.generated.com_anjunar_scala_ee_annotation.Module"
+    },
+    {
+      "type": "com.anjunar.scalaee.reflection.generated.com_anjunar_scala_ee_cdi_api.Module"
+    },
+    {
+      "type": "com.anjunar.scalaee.reflection.runtime.NoMetadataModuleAnchor"
+    },
+    {
+      "type": "com.anjunar.scalaee.reflection.runtime.RuntimeProvider"
+    },
+    {
+      "type": "java.lang.Boolean",
+      "jniAccessible": true,
+      "methods": [
+        {
+          "name": "getBoolean",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "java.lang.ClassValue"
+    },
+    {
+      "type": "java.lang.String[]"
+    },
+    {
+      "type": "scala.Tuple2[]"
+    },
+    {
+      "type": "scala.collection.immutable.ArraySeq$",
+      "fields": [
+        {
+          "name": "emptyImpl$lzy1"
+        }
+      ]
+    },
+    {
+      "type": "scala.concurrent.ExecutionContext$",
+      "fields": [
+        {
+          "name": "global$lzy1"
+        },
+        {
+          "name": "opportunistic$lzy1"
+        }
+      ]
+    },
+    {
+      "type": "scala.math.BigDecimal$",
+      "fields": [
+        {
+          "name": "cache$lzy1"
+        }
+      ]
+    },
+    {
+      "type": "sun.launcher.LauncherHelper",
+      "jniAccessible": true,
+      "fields": [
+        {
+          "name": "isStaticMain"
+        },
+        {
+          "name": "noArgMain"
+        }
+      ],
+      "methods": [
+        {
+          "name": "getApplicationClass",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "glob": "META-INF/services/com.anjunar.scalaee.cdi.spi.CDIProvider"
+    },
+    {
+      "glob": "META-INF/services/com.anjunar.scalaee.reflection.spi.MetadataModule"
+    },
+    {
+      "glob": "META-INF/services/com.anjunar.scalaee.reflection.spi.ReflectionProvider"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+E-C11, 2026-12-03, Windows 11, sbt 2.1.2, Scala 3.9.0, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1),
+com.anjunar:sbt-scala-ee-reflection, scala-ee-reflection-api/-runtime 0.1.0-SNAPSHOT (Reflection master cf90778).
+
+What: check 12 of 17.4, the build-time validation (12.5, ADR-C03): scala-ee-cdi-validator run by cdiValidate of
+project/CdiPlugin.scala in a forked JVM over the module's run-time class path, cached by sbt 2's action cache.
+
+== Run 1: the evidence run ==
+Command (Git Bash, a fresh private SBT_LOCAL_CACHE):
+  sbt --server -batch "clean" "ap0Lib/cdiValidate" "ap0App/cdiValidate" "ap0App/cdiValidate" "ap0App/package"
+      "ap0App/cdiReport" "ap0Broken/cdiValidate"
+Raw output: docs/evidence/E-C11-cdivalidate-raw.txt (exit 1: the last command fails, as it must)
+
+  ap0Lib/cdiValidate     summary level=library beans=5 errors=0 warnings=0 bootstrap-ms=258
+                         cdiValidate[ap0-lib]: forked JVM in 883 ms, exit 0
+                         ap0-lib's Stamp needs @Named("clock") Clock, which only ap0-app produces: not reported at the
+                         library level (definition checks only), as 3.3 and ADR-C03 require.
+  ap0App/cdiValidate     summary level=application beans=24 errors=0 warnings=2 bootstrap-ms=325 (C301, C302)
+                         cdiValidate[ap0-app]: forked JVM in 866 ms, exit 0
+  ap0App/cdiValidate     again: no fork, a cache hit of sbt's action cache
+  ap0App/package         depends on cdiValidate in an application module (cdiValidateOn, Q-C3): a cache hit, no fork
+  ap0App/cdiReport       writes target/out/jvm/scala-3.9.0/ap0-app/cdi-report.txt (diagnostics and the 24 beans)
+  ap0Broken/cdiValidate  summary level=application beans=8 errors=6 warnings=0 bootstrap-ms=256, exit 1:
+                         C102, C103, C101, C202, C201, C203, the problems of check 11; the build fails with
+                         "cdiValidate failed for ap0-broken" and every error line.
+sbt's elapsed time of the commands in that session: 20 s for the first validation (it compiles everything after the
+clean), 9 s, then 7 to 8 s for each cache hit.
+
+== Run 2: a cache hit in a new session ==
+Command: sbt --server -batch "ap0App/compile" "ap0App/compile" "ap0App/Compile/products" "ap0App/cdiRuntimeClasspath"
+         "ap0App/cdiValidatorClasspath" "ap0App/cdiValidate"
+Output: every command "elapsed time: 0 s" or "1 s, cache 100%"; cdiValidate 1 s with 44 disk cache hits, no fork.
+sbt reports whole seconds; the measurement of A-C3 with a finer clock is part of 17.5 (E-C13).
+
+== Run 0: the hang that preceded it ==
+The first version of the plugin made `Compile / packageBin` depend on cdiValidate in an application module, and took
+the validation class path from `Runtime / fullClasspath`. `ap0App/cdiValidate` then never finished: sbt's workers
+all waited (thread dump docs/evidence/E-C11-sbt-hang.jstack.txt: the main thread in sbt.Execute.next waiting on
+ConcurrentRestrictions.take, every worker parked, no validator JVM running). Reflection's second pass compiles against
+the module's exported products, which are the JAR (`packageBin`) because sbt 2 exports JARs, and the validation class
+path needs the second pass: a cycle packageBin -> cdiValidate -> products -> Reflect/compile -> packageBin. Behind
+`Def.taskDyn` sbt does not detect it. Taking the class path from `Compile / products` plus `Runtime /
+dependencyClasspath` did not help, because the cycle runs through Reflection's pass; making `Compile / package` (the
+task a user runs) depend on cdiValidate instead of `packageBin` removed it.
+
+Findings:
+1. Check 12 passes: one implementation of the rules, run at build time in a forked JVM, fails the build of the broken
+   application with the same six problems the run-time bootstrap reports (E-C10), passes the application, and checks
+   only definitions in the library, which has a dependency only the application satisfies.
+2. The validation is cached by the content of the class path: a second run, and `package` after it, fork nothing.
+3. A plugin downstream of Reflection must not hook `packageBin` with a task that needs Reflection's second pass; it hooks
+   `package`, `test` and `run`. Recorded for the published plugin of phase C1 and as part of RR-10 (Reflection's
+   downstream-plugin contract should say that `packageBin` is an input of the second pass).
+4. In the forked validator JVM, bootstrap in validation mode takes 256 to 325 ms for 5 to 24 beans, registry included;
+   the fork as a whole 750 to 890 ms.
+5. The diagnostics' "§" prints as a replacement character on sbt's Windows console: the validator writes UTF-8 and the
+   plugin decodes UTF-8, sbt's console logger does not. The raw file shows the same.

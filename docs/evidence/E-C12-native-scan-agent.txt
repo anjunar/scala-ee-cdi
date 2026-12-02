@@ -1,0 +1,72 @@
+E-C12, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1) native-image, sbt 2.1.2, Scala 3.9.0,
+Scala EE Reflection 0.1.0-SNAPSHOT (master cf90778).
+
+What: the AP0 conformance program as a native image (17.4: identical lines on the JVM and in a native image built with
+--exact-reachability-metadata and no metadata file), check 14 (forbidden-API scan, agent trace) and the line
+comparison of check 15.
+
+== Native image of ap0/app ==
+Class path: target/native/ap0-app.cp, written by the sbt task ap0App/writeClasspath (9 entries: the JARs of ap0-app,
+ap0-lib, scala-ee-cdi-api, scala-ee-annotation, scala-ee-cdi-runtime, each with its generated metadata where it has
+any; scala3-library, scala-library; scala-ee-reflection-api and -runtime from the local Ivy repository).
+Command (PowerShell):
+  native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata -H:+ReportExceptionStackTraces
+                   -o target\native\ap0 com.acme.app.Conformance
+No metadata file, no agent run, no configuration.
+Build: "Generating 'ap0.exe' (executable)"; 5.308 types, 5.780 fields, 26.417 methods reachable; 96 types, 57 fields,
+343 methods registered for reflection (by the image builder itself: ServiceLoader providers, JDK); ap0.exe 17,56 MiB;
+"Finished generating 'ap0' in 54,7s"; build-exit=0 wall-ms=57254.
+
+Run: target\native\ap0.exe, exit 0. Its 82 lines with the prefix C<n> (docs/evidence/E-C12-native-lines.txt) are
+identical to the 82 lines of the JVM run of the same build (sbt ap0App/run, docs/evidence/E-C12-jvm-lines.txt):
+`diff jvm-lines.txt native-lines.txt` prints nothing. A second run of ap0.exe gives the same 82 lines (check 15, run
+to run). The JVM run of E-C10 differs only in the line C2 String, which this build reworded (E-C10 finding 3).
+Standard error of both: the warnings C301 and C302.
+
+== Check 14, part 1: the forbidden-API scan ==
+Script: scripts/forbidden-api.sh (javap -c -p over every class of the JARs; reports every invoke or field access of a
+member ADR-007 of Scala EE Reflection forbids: Method.invoke, Constructor.newInstance, Field.get/set,
+InvocationHandler.invokeDefault, Class.forName, ClassLoader.loadClass, the introspecting methods of Class,
+java.lang.reflect.Array, MethodHandles.lookup/privateLookupIn/publicLookup and calls on Lookup, Unsafe, Java
+serialization, java.lang.reflect.Proxy, class-generation libraries).
+Command (Git Bash): sbt "annotation/package" "api/package" "runtime/package" "validator/package"; scripts/forbidden-api.sh
+Output:
+  scanned scala-ee-annotation_3-0.1.0-SNAPSHOT.jar: 7 classes, 0 forbidden references
+  scanned scala-ee-cdi-api_3-0.1.0-SNAPSHOT.jar: 120 classes, 0 forbidden references
+  scanned scala-ee-cdi-runtime_3-0.1.0-SNAPSHOT.jar: 113 classes, 0 forbidden references
+  scanned scala-ee-cdi-validator_3-0.1.0-SNAPSHOT.jar: 3 classes, 0 forbidden references
+  summary classes=243 forbidden=0
+Control: a Java class calling Class.forName, getDeclaredMethod, Constructor.newInstance, MethodHandles.lookup and
+Method.invoke (compiled with javac into control.jar in the scratchpad) gives "1 classes, 5 forbidden references", each
+with its instruction, and exit 1: the scan finds what it looks for.
+
+== Check 14, part 2: the agent trace of the JVM run ==
+Command (Git Bash): java -agentlib:native-image-agent=config-output-dir=target/agent -cp <ap0-app.cp> com.acme.app.Conformance
+Output: exit 0, the same 82 lines; target/agent/reachability-metadata.json (2705 bytes, copied to
+docs/evidence/E-C12-agent-reachability-metadata.json).
+  resources: exactly three globs, the ServiceLoader files of CDI's seam and of Reflection:
+    META-INF/services/com.anjunar.scalaee.cdi.spi.CDIProvider
+    META-INF/services/com.anjunar.scalaee.reflection.spi.MetadataModule
+    META-INF/services/com.anjunar.scalaee.reflection.spi.ReflectionProvider
+  reflection, by origin:
+    ServiceLoader providers: RuntimeCDIProvider; Reflection's RuntimeProvider, NoMetadataModuleAnchor and the four
+      generated Module classes (ap0-app, ap0-lib, scala-ee-annotation, scala-ee-cdi-api);
+    lazy val fields (Scala 3 initialises lazy vals through a VarHandle found by field name): in the fixture
+      (Config$.given_DatabaseUrl$lzy1, the `@Produces given` alias; OrderService$.derived$PrivateAccess$lzy1, the
+      `derives PrivateAccess` given that ADR-027 of Reflection accepts) and in the Scala library
+      (ExecutionContext$.global/opportunistic, ArraySeq$.emptyImpl, BigDecimal$.cache);
+    the JVM launcher: Conformance.main, LauncherHelper, Boolean.getBoolean;
+    array and support types: java.lang.String[], scala.Tuple2[], java.lang.ClassValue.
+  Nothing of scala-ee-cdi-runtime but its ServiceLoader provider; no member of an application class is used
+  reflectively.
+
+Findings:
+1. The container, its fixture and its extension run as a native image built with --exact-reachability-metadata and no
+   metadata file, with lines identical to the JVM's (17.6 exit criteria 1 and 2 for checks 1 to 11 and 13 on Windows;
+   Linux and CI are not run yet).
+2. Scala EE CDI's own bytecode calls no forbidden API (243 classes).
+3. The agent shows the ServiceLoader resources as the only resources, as 17.4 check 14 expects. Its reflective entries
+   come from ServiceLoader, from Scala's lazy-val implementation in the library and in user code, and from the
+   launcher; the native image needed none of them as metadata.
+4. Not explained: the array types String[] and Tuple2[] and ClassValue; they arise in the Scala library or the JDK, not
+   in CDI's bytecode (part 1), and the native image does not need them.

@@ -44,9 +44,20 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def has(e: AnnotatedElement, s: SymbolId): Boolean            = e.declaredAnnotations.exists(_.annotationType == s)
   private def find(e: AnnotatedElement, s: SymbolId): Option[Annotation] = e.declaredAnnotations.find(_.annotationType == s)
 
+  // Phase timings for profiling (17.6): printed to standard error when the system property
+  // com.anjunar.scalaee.cdi.timings is "true".
+  private val timed = java.lang.Boolean.getBoolean("com.anjunar.scalaee.cdi.timings")
+  private var last  = System.nanoTime()
+  private def phase(name: String): Unit =
+    if timed then
+      val now = System.nanoTime()
+      System.err.println("[scala-ee-cdi] timing " + name + " " + ((now - last) / 100000) / 10.0 + " ms")
+      last = now
+
   def run(): Problems =
     val extensions = discoverExtensions()
     rt.extensions = extensions
+    phase("extensions")
 
     val lifecycle         = ArrayBuffer.empty[ObserverImpl]
     val observers         = ArrayBuffer.empty[ObserverImpl]
@@ -56,32 +67,40 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     rt.lifecycleResolver = ObserverResolver(types, lifecycle.toVector)
 
     fire(_ => new BeforeBeanDiscovery {}, Type.Class(Sym.BeforeBeanDiscovery))
+    phase("BeforeBeanDiscovery")
 
     val discovered = discover().filter { d =>
       val pat = ProcessAnnotatedTypeImpl(AnnotatedTypeImpl(d, types.ofClass(d).toSet, typeLevel(d)))
       fire(_ => pat, Type.Applied(Type.Class(Sym.ProcessAnnotatedType), Seq(d.tpe)))
       !pat.vetoed
     }
+    phase("discovery and ProcessAnnotatedType (" + discovered.size + " types)")
 
     fire(_ => new AfterTypeDiscovery {}, Type.Class(Sym.AfterTypeDiscovery))
 
     val beans     = ArrayBuffer.empty[BeanImpl[?]]
     val disposers = ArrayBuffer.empty[Disposer]
     discovered.foreach(d => define(d, beans, observers, disposers))
+    phase("bean definitions")
     beans.toVector.foreach(processBean)
+    phase("ProcessBean")
 
     val configurators = ArrayBuffer.empty[BeanConfiguratorImpl[?]]
     fire(e => AfterBeanDiscoveryImpl(e, problems, configurators), Type.Class(Sym.AfterBeanDiscovery))
     val synthetic = configurators.toVector.zipWithIndex.flatMap((c, i) => synthesize(c, i))
     synthetic.foreach(processBean)
+    phase("AfterBeanDiscovery and synthetic beans")
 
     rt.beans = (beans ++ synthetic ++ extensions).toVector
     rt.resolver = Resolver(types, rt.beans)
+    phase("resolver index")
     validate(rt.beans, observers.toVector, disposers.toVector)
+    phase("validation (injection points, cycles)")
     rt.observerResolver = ObserverResolver(types, observers.toVector)
 
     // S §11.5.4: fired only after validation found no problem.
     if !problems.hasErrors then fire(e => AfterDeploymentValidationImpl(e, problems), Type.Class(Sym.AfterDeploymentValidation))
+    phase("AfterDeploymentValidation")
     rt.diagnostics = problems.all
     problems
 

@@ -44,3 +44,16 @@ option chosen, and what it means in English:
 | Q-C12 | "Wo sollen `@Priority`, `@PostConstruct` und `@PreDestroy` leben?" | "scala-ee-annotation (Empfohlen): kleines, cross-gebautes Familienartefakt, Paket com.anjunar.scalaee.annotation; für AP0 als Modul in diesem Repo, auslagerbar" | A family artifact `scala-ee-annotation`, package `com.anjunar.scalaee.annotation`, cross-built; a module of this repository for AP0, to be moved out later |
 
 Still open: Q-C1, Q-C4, Q-C6, Q-C9, Q-C11 (needed by phase C2 or later).
+
+## Decision of 2026-12-03 on Q-C13 (third session)
+
+The AP0 measurements (E-C13) showed the cold-JVM bootstrap of `ap0/synth` (1,110 beans) at 718 ms against the budget of
+300 ms of 17.6 criterion 3 (factor 2.4). The owner was given three options, in German, with (a) recommended:
+(a) keep ADR-C02 and make reading less the first task of phase C1 (an index of member-level annotations from
+Reflection, RR-24; JDK 25's AOT cache for JVM start-up); (b) a precomputed deployment plan written at build time;
+(c) accept about 750 ms on a cold JVM for 1,000 beans as the budget.
+
+Answer: "C"
+
+Decision: the budget for the cold JVM becomes 750 ms for the bootstrap of `ap0/synth`, registry included; ADR-C02
+stands; no precomputed plan. The other budgets of criterion 3 (100 ms warm, 20 ms native) are unchanged.
