@@ -1,0 +1,64 @@
+package com.anjunar.scalaee.cdi.spi
+
+import java.util.ServiceLoader
+
+import scala.collection.mutable.ArrayBuffer
+
+import com.anjunar.scalaee.cdi.inject.Instance
+import com.anjunar.scalaee.cdi.se.SeContainerInitializer
+
+/** The running container, for code outside the container's reach (S §11.3.1, 6.5). Its use from inside beans is
+  * discouraged, as in CDI.
+  */
+trait CDI extends Instance[Any]:
+  def beanManager: BeanManager
+
+object CDI:
+
+  /** The running container.
+    * @throws IllegalStateException if no container is running
+    */
+  def current: CDI =
+    CDIProvider.current.getCDI.getOrElse(throw new IllegalStateException("No Scala EE CDI container is running"))
+
+/** The seam through which the API finds `scala-ee-cdi-runtime` (12.2): one provider, found once through the platform's
+  * discovery. On the JVM and in a native image that is `ServiceLoader`, which the image builder registers without
+  * metadata (Refl. 13.2). Implemented by the runtime only.
+  */
+trait CDIProvider:
+
+  /** The running container, if any. */
+  def getCDI: Option[CDI]
+
+  def newSeContainerInitializer(): SeContainerInitializer
+
+object CDIProvider:
+
+  // A failure is kept and thrown on every access as it is, as Reflection's provider holder does, instead of failing this
+  // object's initialisation (which would turn the next access into NoClassDefFoundError).
+  private val loaded: AnyRef =
+    try load()
+    catch case e: IllegalStateException => e
+
+  /** The runtime's provider.
+    * @throws IllegalStateException if `scala-ee-cdi-runtime` is not on the run-time class path, or twice
+    */
+  def current: CDIProvider = loaded match
+    case p: CDIProvider            => p
+    case e: IllegalStateException  => throw e
+    case other                     => throw new IllegalStateException(String.valueOf(other))
+
+  private def load(): CDIProvider =
+    val found = ArrayBuffer.empty[CDIProvider]
+    val it    = ServiceLoader.load(classOf[CDIProvider]).iterator()
+    while it.hasNext do found += it.next()
+    if found.isEmpty then
+      throw new IllegalStateException(
+        "No com.anjunar.scalaee.cdi.spi.CDIProvider found: scala-ee-cdi-runtime must be on the run-time class path"
+      )
+    if found.size > 1 then
+      throw new IllegalStateException(
+        "More than one com.anjunar.scalaee.cdi.spi.CDIProvider on the class path (" + found(0).getClass.getName + " and " +
+          found(1).getClass.getName + ")"
+      )
+    found(0)

@@ -1,0 +1,67 @@
+E-C9, 2026-12-02, Windows 11, Scala 3.9.0, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), scala-cli 1.16.0, sbt 2.1.2,
+com.anjunar:sbt-scala-ee-reflection, scala-ee-reflection-api/-runtime 0.1.0-SNAPSHOT from the local Ivy repository
+(published from the Reflection phase-3 follow-up, master cf90778; nothing of the Reflection repository was changed).
+
+Question: can `Instance.select` and `Event.select` keep CDI's two forms, `select(qualifiers*)` and
+`select[U <: T](qualifiers*)` with a TypeToken, as two Scala overloads (architecture document 11.3, draft 0.1)? If not,
+what does one polymorphic method infer when no type argument is given?
+
+== Part 1: two overloads (spikes/select-overload/Overload.scala) ==
+Command (PowerShell): scala-cli run Overload.scala
+Output:
+  [error] .\Overload.scala:18:3
+  [error] Ambiguous overload. The overloaded alternatives of method select in trait Instance with types
+  [error]  [U <: A]
+  [error]   (qualifiers: scala.annotation.StaticAnnotation*)
+  [error]     (using x$2: Tok[U]): Instance[U]
+  [error]  (qualifiers: scala.annotation.StaticAnnotation*): Instance[A]
+  [error] both match arguments (Named)
+  [error] .\Overload.scala:19:3   (the same for `i.select()`, arguments ())
+  Compilation failed
+Variant B, the using clause first (`def select[U <: T](using Tok[U])(qualifiers: StaticAnnotation*)`): the same two
+errors ("both match arguments (Named)", "both match arguments ()").
+
+== Part 2: one polymorphic method, ClassTag as the token (spikes/select-overload/Single.scala) ==
+Command (PowerShell): scala-cli run Single.scala
+Output:
+  i -> A        i.select(Named("x"))            no type argument
+  i -> A        i.select()                      no type argument
+  i -> B        i.select[B](Named("x"))
+  i -> A        val r: Instance[A] = i.select(Named("y"))
+
+== Part 3: the API as written, with Reflection's TypeToken macro ==
+Source: scala-ee-cdi-api/src/test/scala/com/anjunar/scalaee/cdi/inject/SelectInference.scala (a RecordingInstance that
+prints the TypeToken it receives).
+Command (Git Bash, private SBT_LOCAL_CACHE):
+  sbt --server -batch "api/compile" "api/Test/runMain com.anjunar.scalaee.cdi.inject.SelectInference"
+Output:
+  E-C9 1 Instance[Animal] -> select(1 qualifiers): Animal
+  E-C9 2 Instance[Animal] -> select(0 qualifiers): Animal
+  E-C9 3 Instance[Animal] -> select(1 qualifiers): Dog
+  E-C9 4 Instance[Animal] -> select(0 qualifiers): Dog
+  E-C9 5 Instance[Animal] -> select(1 qualifiers): Animal
+  E-C9 6 Instance[Any] -> select(0 qualifiers): Dog
+  E-C9 7 Instance[Any] -> select(1 qualifiers): Any
+  E-C9 8 Instance[Animal] -> select(1 qualifiers): Animal -> select(0 qualifiers): Dog -> select(1 qualifiers): Dog
+  [success]
+
+Findings:
+1. CDI's two forms cannot be two Scala overloads: Scala 3.9 reports every call without a type argument as ambiguous,
+   with the using clause after or before the qualifiers.
+2. One method `def select[U <: T](qualifiers: StaticAnnotation*)(using TypeToken[U]): Instance[U]` covers both: without
+   a type argument Scala instantiates U to its upper bound T (U occurs invariantly in the result), and Reflection's
+   TypeToken macro receives that T (lines 1, 2, 5, 7); with one, the narrower type (3, 4, 6). Chains compose (8).
+3. Consequence for the API (11.3): `Instance.select` and `Event.select` are one method each. The SE example reads
+   `container.select[OrderService]().get` (empty argument list), because a polymorphic method with a repeated
+   parameter needs its argument list.
+
+== Part 4 (same session): what the API module describes ==
+Command: sbt --server -batch "api/compile" "api/reflectionReport"
+With reflectionScope All (the default) the generator described 80 classes of scala-ee-cdi-api and reported 13 warnings
+(R101: methods of API traits not invocable, because a type-parameter bound or a SymbolId parameter is outside the
+renderable subset; R102: the compiler's @throws on AutoCloseable.close). The container invokes none of them through
+Reflection. With reflectionScope Annotated it describes 26 classes, no warning: the 24 annotation classes, which all
+carry @reflect and are roots, and the enums Reception and TransactionPhase, which Observes' signatures reach.
+Registry.subtypesOf (Reflection runtime, Registry.scala:248) looks a class up in an index by base-class symbol, so
+`subtypesOf[Extension]` needs no descriptor of Extension; annotation defaults (Registry.annotationDefaults) need the
+annotation class's descriptor, which the Annotated scope keeps.

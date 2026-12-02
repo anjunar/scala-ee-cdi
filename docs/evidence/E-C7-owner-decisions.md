@@ -26,3 +26,21 @@
    — Adopt the CDI API where it makes sense, but with Scala types only, so that it also runs on Scala.js; legacy of CDI
    is removed. Applied in ADR-C01, ADR-C13, section 11 (11.4 lists the removals), 13.3.
 3. The owner creates and manages the repository's remote himself; nothing is pushed and no remote is added.
+
+## Decisions of 2026-12-02 on the open questions AP0 and phase C1 need (second session)
+
+The owner answered the seven questions of section 16.4 that AP0 and phase C1 need, each put to him in German with the
+options and the recommendation of draft 0.1; he chose the recommended option every time. Question as asked (German),
+option chosen, and what it means in English:
+
+| Id | Question as asked | Option chosen | Decision |
+|---|---|---|---|
+| Q-C2 | "Soll die typsichere Auflösung Scala-Varianz beachten? Beispiel: Erfüllt ein Bean vom Typ `Source[Dog]` einen Injection Point `Source[Animal]`, wenn `Source[+A]` kovariant ist?" | "Nein, CDIs invariante Regel (Empfohlen)" | Resolution follows CDI's invariant rule (S §5.2.4); declaration-site variance is ignored; a family is required with `Source[? <: Animal]` |
+| Q-C3 | "Wie wird die Build-Zeit-Validierung (`cdiValidate`, geforkte JVM über den Klassenpfad des Anwendungsmoduls) aktiviert, und welche Tasks scheitern bei einem Deployment-Problem?" | "cdiApplication, vor test/package/run (Empfohlen)" | An explicit `cdiApplication := true` marks the application module; `cdiValidate` runs before its `test`, `package` and `run`, not on `compile` |
+| Q-C5 | "CDIs Qualifier `@Any` kollidiert mit `scala.Any`, sobald jemand `import com.anjunar.scalaee.cdi.inject.*` schreibt. Wie soll er heißen?" | "@Qualifiers.Any (Empfohlen)" | The CDI name nested in an object, `@Qualifiers.Any`; `@Default` stays at top level |
+| Q-C7 | "Sollen neben den Portable Extensions (Welds Modell) auch die Build Compatible Extensions von CDI Lite unterstützt werden?" | "Nein, nur Portable Extensions (Empfohlen)" | Portable extensions only; build compatible extensions are not supported |
+| Q-C8 | "Sind Scala-`given`s ohne `@Produces` automatisch Beans?" | "Nein, nur mit @Produces (Empfohlen)" | A `given` is a bean only when it carries `@Produces` |
+| Q-C10 | "Soll ein unerfüllter Konstruktorparameter mit Default-Wert (`class A(timeout: Duration = 5.seconds)`) den Default nehmen?" | "Nein, Deployment-Problem (Empfohlen)" | An unsatisfied injection point is a deployment problem even when the parameter has a default value; optional dependencies use `Instance[T]` |
+| Q-C12 | "Wo sollen `@Priority`, `@PostConstruct` und `@PreDestroy` leben?" | "scala-ee-annotation (Empfohlen): kleines, cross-gebautes Familienartefakt, Paket com.anjunar.scalaee.annotation; für AP0 als Modul in diesem Repo, auslagerbar" | A family artifact `scala-ee-annotation`, package `com.anjunar.scalaee.annotation`, cross-built; a module of this repository for AP0, to be moved out later |
+
+Still open: Q-C1, Q-C4, Q-C6, Q-C9, Q-C11 (needed by phase C2 or later).

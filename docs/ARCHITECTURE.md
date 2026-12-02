@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | Draft 0.1: the first architecture of Scala EE CDI, with the owner's decisions of 2026-12-02 applied (CDI 4.1 of Jakarta EE 11 with its full concept set, Weld as the template, the CDI API in Scala types, legacy removed: E-C7). Decisions the owner has not taken are open questions with a recommendation (16.4) |
+| Status | Draft 0.2: the first architecture of Scala EE CDI, with the owner's decisions of 2026-12-02 applied (CDI 4.1 of Jakarta EE 11 with its full concept set, Weld as the template, the CDI API in Scala types, legacy removed; and the answers to Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10 and Q-C12, which AP0 and phase C1 need: E-C7). Decisions the owner has not taken are open questions with a recommendation (16.4) |
 | Project | Scala EE CDI, the second member of the Scala EE family; directory and build name `scala-ee-cdi`, root package `com.anjunar.scalaee.cdi`, organisation `com.anjunar`, artifacts `scala-ee-cdi-*` |
 | Date | 2026-12-02 |
-| Builds on | Scala EE Reflection, `docs/ARCHITECTURE.md` of the repository `scala-ee-reflection`, draft 0.9, and its code at `master` `72d36b5` (phases 1, 1b, 2 and 3 done; 4 and 5 not built). Cited as "Refl." with its section or evidence id |
+| Builds on | Scala EE Reflection, `docs/ARCHITECTURE.md` of the repository `scala-ee-reflection`, draft 0.9, and its code at `master` `72d36b5` (phases 1, 1b, 2 and 3 done; 4 and 5 not built), re-checked for AP0 at `master` `cf90778` (the phase-3 follow-up: Q-17, Q-18 and the run-time duplicate rules of Refl. 9.6, which close RR-11; phase 5 exists only on a branch, unpublished). Cited as "Refl." with its section or evidence id |
 | Scope | Architecture of a dependency-injection container for Scala 3 with CDI 4.1 semantics; its requirements on Reflection; AP0; roadmap with acceptance criteria |
 | Not in scope | Persistence, transactions, REST, security, validation, the web layer; they are sibling modules that will use CDI's SPIs |
 
@@ -77,7 +77,7 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 
 **Requirements on Reflection** (section 14, for its roadmap): the phase-5 proxy runtime and API (RR-1, P0 for phase C2); shape requests through meta-annotations, transitively (RR-2, P0) and from producer result types (RR-3); proxyability facts with reasons (RR-4); a root-driven scope that follows CDI's discovery (RR-5); phase 4's conformance, matching with bindings and skeleton types for signature-only classes (RR-6 to RR-8); a mixed `ObjectMethods` policy (RR-18); invocable signatures with opaque types (RR-20); no shape and no diagnostic for a class without traits that requests one (RR-21); shapes for the delegates of decorators (RR-22). Not required: a generator extension point (Reflection's Q-6, RR-9).
 
-**Next step:** the owner's decisions on the open questions of 16.4, then AP0 (17), which needs nothing from Reflection that does not exist.
+**Next step:** AP0 (17), which needs nothing from Reflection that does not exist. The owner has answered the open questions it and phase C1 need (Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10, Q-C12; E-C7); those of phase C2 and later remain open (16.4).
 
 ---
 
@@ -96,7 +96,7 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 | G-C7 | **Use the platform, build only what is missing** (platform rule): JDK proxies, `ServiceLoader` through Reflection, Scala's own constructs (`using`, `given`, `export`, opaque types). |
 | G-C8 | **Identical behaviour on the JVM and in a native image**, shown by one conformance suite. |
 | G-C9 | **Zero configuration beyond enabling the plugin** in every module that declares beans, and one setting (`cdiApplication`) in the module that assembles the application (12.4). |
-| G-C10 | **No dependencies** beyond the Scala standard library, Scala EE Reflection and, if Q-C12 creates it, the family's annotation artifact. |
+| G-C10 | **No dependencies** beyond the Scala standard library, Scala EE Reflection and the family's annotation artifact `scala-ee-annotation` (Q-C12, decided). |
 
 ### 2.2 Non-goals
 
@@ -123,10 +123,10 @@ What CDI and its implementations take for granted, measured against Scala 3, a c
 | Client proxies and interceptors are generated subclasses, so any non-final class can be normal-scoped or intercepted (Weld, ArC, Micronaut, Avaje all subclass, E-C5, E-C6) | Forbidden; and Scala's final classes, case classes and `val` accessors make subclassing awkward anyway | JDK proxies over traits: a trait per normal-scoped or intercepted bean, final classes allowed behind it (7.2) |
 | Self-invocation of an intercepted bean is intercepted | Not in Weld: its subclass suppresses interception of self-invocation (E-C5); ArC intercepts as a "non-standard feature" (E-C6); the specification does not settle it (E-C4) | JDK proxies behave like Weld (9.5) |
 | The deployment is validated at start-up | Late for a closed world in which the build knows the whole deployment | Validation at build time with the same code (ADR-C03) |
-| CDI Lite and build compatible extensions are the subset for build-time processing (the brief) | The owner chose CDI 4.1 Full with Weld as the template (E-C7); the run-time bootstrap can also run at build time, so Lite's restrictions buy nothing here | Portable extensions; BCE open (Q-C7) |
+| CDI Lite and build compatible extensions are the subset for build-time processing (the brief) | The owner chose CDI 4.1 Full with Weld as the template (E-C7); the run-time bootstrap can also run at build time, so Lite's restrictions buy nothing here | Portable extensions only; BCE not supported (Q-C7, decided) |
 | Annotations are Java annotations with `@Inherited`, `@Target`, `@Retention` | Scala annotations are classes, read from TASTy; `@Inherited` cannot be applied to them | CDI's own `@Inherited` (4.8); no `@Target`/`@Retention` (11.1) |
 | Annotations on interfaces are not inherited (S ch. 4), while Reflection's effective view inherits from traits (Refl. ADR-025) | Two valid rules for different purposes | CDI's rule for CDI metadata (ADR-C06), measured difference E-C1 |
-| Types are `java.lang.reflect.Type`: raw types, erased generics, no variance | Scala has no raw types, has declaration-site variance, unions, intersections and opaque types | Reflection's `Type`; CDI's invariant rule unless the owner decides otherwise (Q-C2); opaque types as qualifier-free bean types (5.1) |
+| Types are `java.lang.reflect.Type`: raw types, erased generics, no variance | Scala has no raw types, has declaration-site variance, unions, intersections and opaque types | Reflection's `Type`; CDI's invariant rule (Q-C2, decided); opaque types as qualifier-free bean types (5.1) |
 | Deployment is configured in `beans.xml` per archive | A Java EE 6 mechanism; CDI 4.0 already made annotated discovery the default (E-C4) | No `beans.xml` (11.4) |
 | Contexts are bound to threads and propagation is the integrator's business (Weld: `ThreadLocal` state, a propagation API since Weld 3.1, E-C5) | Scala code is asynchronous by habit (`Future`) | Explicit propagation in the core (7.5) |
 | Passivation serializes beans and proxies | Java serialization is forbidden in framework code (Refl. ADR-007) | Dropped (7.6) |
@@ -144,7 +144,7 @@ What CDI and its implementations take for granted, measured against Scala 3, a c
 | CDI | 4.1, final 2024-03-07, Jakarta EE 11 (E-C4) | Conceptual baseline (ADR-C01) | **[D]** |
 | CDI 5.0 | Final 2026-08-20; its platform, Jakarta EE 12, not final (E-C4) | Tracked, adopted by decision only (Q-C11) | **[Q-C11]** |
 | Weld | 6.0 implements CDI 4.1 (6.0.0.Final 2024-12-16, latest 6.0.4.Final 2026-01-14); 7.0.0.Final (2026-09-25) implements CDI 5.0 (E-C5) | Architectural template | **[D]** |
-| Scala EE Reflection | 0.1.0-SNAPSHOT, `master` `72d36b5`, ABI 3 | Registry, descriptors, dispatchers; proxies from its phase 5 | **[V]** (E-C1) |
+| Scala EE Reflection | 0.1.0-SNAPSHOT, `master` `72d36b5`, ABI 3; AP0 consumes the artifacts published from the phase-3 follow-up (`master` `cf90778`, same ABI) | Registry, descriptors, dispatchers; proxies from its phase 5 | **[V]** (E-C1) |
 | Scala | 3.9.0 LTS, 3.10.1 Next | As Reflection (Refl. ADR-015) | **[D]** |
 | JDK, GraalVM | 25 LTS; Oracle GraalVM 25.3.4.1 | As Reflection | **[D]** |
 | sbt | 2.1.2 | Build integration, as Reflection's plugin | **[D]** |
@@ -181,7 +181,7 @@ Decided in ADR-C03 and specified in 12.5: a forked JVM over `Runtime / fullClass
 
 ### 3.5 A build-time extension model
 
-CDI Lite's build compatible extensions were designed to run before the application starts, against a language model instead of `java.lang.reflect` (E-C4: S §12, §13). They are not needed here: Scala EE CDI's bootstrap does not use `java.lang.reflect` either (it uses Reflection's descriptors) and runs at build time anyway, in the validation run, with portable extensions included. Weld runs build compatible extensions at run time by translating them to portable extensions (E-C4, E-C5). Supporting both models is open (Q-C7, recommended: portable extensions only).
+CDI Lite's build compatible extensions were designed to run before the application starts, against a language model instead of `java.lang.reflect` (E-C4: S §12, §13). They are not needed here: Scala EE CDI's bootstrap does not use `java.lang.reflect` either (it uses Reflection's descriptors) and runs at build time anyway, in the validation run, with portable extensions included. Weld runs build compatible extensions at run time by translating them to portable extensions (E-C4, E-C5). Supporting both models was open; the owner decided for portable extensions only (Q-C7, E-C7) **[D]**.
 
 ### 3.6 Weld as the template
 
@@ -203,7 +203,7 @@ CDI Lite's build compatible extensions were designed to run before the applicati
 | `DecoratorProxyFactory` | Completes abstract decorators | `export` in the decorator's source (9.4) |
 | `InterceptedProxyFactory` | `InterceptionFactory` for producers | JDK proxy over the product's traits (9.6) |
 | `ObserverNotifier`, executor configuration | Event delivery | Same, with `ExecutionContext` (8) |
-| `LiteExtensionTranslator` | Runs BCEs as portable extensions | Not adopted (Q-C7) |
+| `LiteExtensionTranslator` | Runs BCEs as portable extensions | Not adopted (Q-C7, decided) |
 | Weld SE `Weld`/`WeldContainer` (`SeContainerInitializer`) | Java SE bootstrap | `SeContainerInitializer`/`SeContainer` (11.5) |
 | Weld Testing (`@EnableWeld`, `WeldInitiator`) | Test support | `scala-ee-cdi-testkit` (phase C4) |
 | Native image | No official support; Helidon runs Weld natively with its own substitutions (E-C5) | A design goal from the start (G-C3, E-C3) |
@@ -264,7 +264,7 @@ The model is CDI 4.1's (E-C4: S ch. 2 and 3), transcribed to Scala. Where this s
 * `@Default`, `@Any` and `@Named` follow S §2.3.1 and §3.9: every bean has `@Any`; a bean without a qualifier other than `@Named` and `@Any` has `@Default`; an injection point without qualifiers requires `@Default` **[D]**. The miniature container of E-C1 implements the last rule and the `@Default` of unqualified beans **[V]** (P6: `PaymentGateway` resolves to `StandardGateway`, `@Premium PaymentGateway` to `PremiumGateway`); `@Any` and the exception for `@Named` are not in it (`greeting` has only `Named`).
 * **Members.** Qualifier members are compared by their structural values, except members marked `@Nonbinding` (S §5.2.6). Reflection gives the structural value of every argument and the known defaults of annotation classes compiled with the plugin (Refl. 8.1, decision on P3), which every framework and application qualifier is. Array and nested-annotation members, non-portable in CDI, are compared structurally and allowed **[D]**.
 * **Qualifier instances in programmatic lookup** are Scala annotation instances: `instances.select(Named("orders"))`. CDI's `AnnotationLiteral` and `NamedLiteral` are Java's workaround for the missing annotation constructors and are dropped (11.4). The container reads an instance's members through the descriptor of its class **[A]** A-C7.
-* **The name `@Any`** clashes with `scala.Any` under a wildcard import (`import com.anjunar.scalaee.cdi.inject.*` would make every `Any` in the file the annotation) **[Q-C5]**.
+* **The name `@Any`** clashes with `scala.Any` under a wildcard import (`import com.anjunar.scalaee.cdi.inject.*` would make every `Any` in the file the annotation). Decision (Q-C5, owner, E-C7) **[D]**: the CDI name nested in an object, `@Qualifiers.Any`; `@Default` stays at top level. A wildcard import of `cdi.inject` therefore never shadows `scala.Any`.
 
 ### 4.4 Scopes and bean-defining annotations
 
@@ -303,6 +303,7 @@ As S §2.8: `@Stereotype` on an annotation class that may carry one scope, inter
 
 * **Type level** (S §4.1): scope, qualifiers, stereotypes and interceptor bindings are inherited from *superclasses* only, and only when their annotation class carries CDI's meta-annotation `@Inherited` and no class in between redeclares them (for scopes: declares any scope). Scala annotation classes cannot carry `java.lang.annotation.Inherited`, which applies to Java annotation interfaces; Scala EE CDI defines its own `@Inherited`. The built-in normal scopes and `@Dependent` carry it, as in the CDI API; qualifiers, `@Named`, the built-in stereotypes, `@Alternative`, `@Typed` and `@Vetoed` do not (E-C4: checked in the API source).
 * **Traits contribute nothing** at the type level: "annotations on interfaces are never inherited" (S ch. 4). Reflection's effective view does include them (Refl. ADR-025): in E-C1 `ImplementsScopedTrait` has the effective annotation `@ApplicationScoped` with source `ScopedByTrait` **[V]**. The container therefore reads type-level metadata from `declaredAnnotations` of the class and of each superclass along `baseTypes`, and reports a CDI annotation on a trait as warning C3xx. Where a superclass has no descriptor, its annotations reach the class as copies with provenance (Refl. 8.7), and whether that ancestor is a class or a trait needs its skeleton (RR-8) **[A]**.
+* **Reflection's `@notInherited` on CDI's annotation classes [D].** Every CDI annotation class that CDI does not mark `@Inherited` carries Reflection's `@notInherited` (Refl. 8.7, ADR-025): qualifiers, `@Singleton`, `@Alternative`, `@Typed`, `@Vetoed`, the meta-annotations, and the member annotations `@Inject`, `@Produces`, `@Disposes`, `@Observes`, `@ObservesAsync`, `@PostConstruct`, `@PreDestroy`, `@Priority`. Reflection's effective view and its index queries (`annotatedWith`, `metaAnnotatedWith`) then agree with CDI for them: never inherited from a superclass, a trait or an overridden member, which is CDI's rule for type-level annotations without `@Inherited` (S ch. 4) and for overridden initializer, observer and callback methods (S §4.2, Interceptors 2.2 §2.4), and makes discovery return fewer false candidates. `@Dependent` and the normal scopes carry CDI's `@Inherited` instead; for them the container applies the superclass-only rule above.
 * **Member level** (S §4.2): injected fields, initializer methods, observer methods, `@PostConstruct` and `@PreDestroy` and method-level interceptor bindings are inherited unless overridden; producers and disposers are not. Reflection lists inherited members with types as seen from the class (Refl. 7.4); the container takes producers and disposers from `declared`.
 * **Concrete members of traits [D].** A Scala trait can declare concrete `@Inject var`s, initializer methods, observer methods and `@PostConstruct` methods. They are members of every class that mixes the trait in, and the container treats them like members of a superclass, in Scala's own initialisation order: the base classes and traits of the linearisation from the most basic to the class itself. CDI has no such case (Java interfaces declare no fields and no inherited initializers), so the rule follows the language.
 * **Interceptor bindings on trait members** are where a Scala developer will want to write them, because the proxy implements the trait; CDI does not inherit them. Working assumption: they are ignored with a warning, as CDI would **[Q-C9]**.
@@ -327,7 +328,7 @@ CDI's assignability rules (S §5.2.4), with what each needs from Reflection:
 | Aliases | Dealiased before comparison | Reflection dealiases transparent aliases (Refl. 6.6) | 1 |
 | Opaque types | Nominal: an opaque type is its own type, not its underlying type | `Type.Opaque` from the generator and the `TypeToken` macro alike, and equal **[V]** (E-C8); injecting one needs signatures with opaque types to be invocable (RR-20) | 1 for resolution; RR-20 for injection |
 | Unions, intersections | No CDI rule; equality only, `A & B` as a required type by conformance | Equality; conformance | 1; 2 |
-| Scala variance (`Source[+A]`) | No CDI rule: CDI is invariant | **[Q-C2]** | |
+| Scala variance (`Source[+A]`) | No CDI rule: CDI is invariant. Decision (Q-C2, owner, E-C7) **[D]**: invariant, declaration-site variance is ignored; a family is required as `Source[? <: Animal]` | `Type` equality | 1 (stage 2 for the wildcard form) |
 
 **Opaque types are a Scala gain [D]:** `opaque type DatabaseUrl = String` with a producer of `DatabaseUrl` gives an injection point that cannot be confused with any other `String`, without inventing a qualifier. CDI users write a qualifier for this. Today the gain is half there: a producer property of opaque type can be read, but a constructor or method with a parameter of opaque type is not invocable (Reflection's R101, "outside the renderable subset") **[V]** (E-C8); RR-20 asks Reflection to close that limit.
 
@@ -368,7 +369,7 @@ As in Weld (E-C5): bean types are indexed by the class symbol of each type (`Typ
 
 Every parameter of the bean constructor is an injection point, in every parameter clause, `using` clauses included **[V]** (E-C1, P4: `Regular(repo, gateway)Using(clock)`, and `clock` resolved to a `given` producer, P6). Qualifiers are written on the parameter (`@Premium gateway: PaymentGateway`), where Reflection records them with site `ConstructorParameter` **[V]** (P4). The container calls `Constructor.newInstance` with the resolved arguments; the generated dispatcher calls `new` (Refl. 10.1).
 
-* **Defaults.** A parameter with a default value is still an injection point; whether an unsatisfied one should fall back to its default is open **[Q-C10]**.
+* **Defaults.** A parameter with a default value is still an injection point, and an unsatisfied one is a deployment problem like any other: it does not fall back to its default (Q-C10, owner, E-C7) **[D]**. Optional dependencies are written as `Instance[T]`.
 * **By-name parameters** (`repo: => Repo`): Reflection passes a `Function0` (Refl. 10.3); injecting a thunk that resolves on each evaluation would be a Scala-shaped `Provider`, but it re-resolves (and for `@Dependent` re-creates) on every access. Reported as a definition error in 1.0, with the hint to use `Provider[T]` **[D]**; an experimental form may follow **[E]**.
 
 ### 6.2 Field and property injection
@@ -399,7 +400,7 @@ The built-in `@Dependent` bean (S §5.5.7), with Scala types: `tpe: Type`, `qual
 
 * **Where.** On classes: non-static members of a bean, called on its contextual instance. On objects: the Scala equivalent of static producers. A `def` with parameters is a producer method; a `val`, a parameterless `def`, a `lazy val` and a `given` are producer properties, CDI's producer fields **[V]** (E-C1, P5: `@Produces given java.time.Clock` is a property `given_Clock` of kind `LazyVal`, its annotation with site `Field`; `@Produces @Named("greeting") def greeting(clock: Clock): String` a method whose parameter is an injection point, resolved in P6).
 * **Interception.** The container's calls of producers, disposers and observers are business method invocations and are intercepted by the bean's interceptors (S §7.2); the container runs the chain around the dispatcher call itself, so no proxy and no trait are needed (9.3).
-* **Givens** (working assumption, **[Q-C8]**): a `given` is a bean only when it carries `@Produces`. CDI does not perform given resolution and does not turn every `given` into a bean: givens are scoped by imports, beans are global to a deployment, and silently promoting one into the other would surprise both sides.
+* **Givens** (Q-C8, owner, E-C7) **[D]**: a `given` is a bean only when it carries `@Produces`. CDI does not perform given resolution and does not turn every `given` into a bean: givens are scoped by imports, beans are global to a deployment, and silently promoting one into the other would surprise both sides.
 * **Rules** as S §3.2 to §3.4: no wildcard in the result type; a type parameter in the result type requires `@Dependent`; a `null` result is allowed only for `@Dependent` and raises `IllegalProductException` otherwise; interceptor bindings on a producer do not apply to the product (S §8.3; `InterceptionFactory` in 9.6).
 * **Disposers:** a method with one `@Disposes` parameter, other parameters injection points, in the same class as the producer (S §3.4).
 
@@ -586,7 +587,7 @@ The CDI 4.1 `BeanManager` and its Lite part `BeanContainer` (S §11.1, §23.3), 
 
 ### 10.5 Build compatible extensions
 
-CDI Lite's extension model (S ch. 12) was designed so that extensions can run at build time without the application's classes (E-C4: S §13). Scala EE CDI bootstraps at run time like Weld, which runs build compatible extensions by translating them into portable extensions (E-C4, E-C5). Supporting both models doubles the SPI; recommended: portable extensions only **[Q-C7]**.
+CDI Lite's extension model (S ch. 12) was designed so that extensions can run at build time without the application's classes (E-C4: S §13). Scala EE CDI bootstraps at run time like Weld, which runs build compatible extensions by translating them into portable extensions (E-C4, E-C5). Supporting both models doubles the SPI; decision (Q-C7, owner, E-C7) **[D]**: portable extensions only. A build compatible extension is rewritten as a portable extension.
 
 ---
 
@@ -612,13 +613,13 @@ CDI Lite's extension model (S ch. 12) was designed so that extensions can run at
 
 ### 11.2 Annotations
 
-Packages follow Jakarta's, merged where the split is historical **[D]** ADR-C11: `com.anjunar.scalaee.cdi.inject` holds what `jakarta.inject` (JSR 330) and `jakarta.enterprise.inject` hold, because a Scala EE developer has no reason to know that two specifications once defined them; `com.anjunar.scalaee.cdi.context`, `.event`, `.interceptor`, `.decorator`, `.spi` and `.se` mirror their Jakarta counterparts. `Priority`, `PostConstruct` and `PreDestroy` come from Jakarta Annotations, which other Scala EE modules will need as well **[Q-C12]**.
+Packages follow Jakarta's, merged where the split is historical **[D]** ADR-C11: `com.anjunar.scalaee.cdi.inject` holds what `jakarta.inject` (JSR 330) and `jakarta.enterprise.inject` hold, because a Scala EE developer has no reason to know that two specifications once defined them; `com.anjunar.scalaee.cdi.context`, `.event`, `.interceptor`, `.decorator`, `.spi` and `.se` mirror their Jakarta counterparts. `Priority`, `PostConstruct` and `PreDestroy` come from Jakarta Annotations, which other Scala EE modules will need as well; they live in the family artifact `scala-ee-annotation`, package `com.anjunar.scalaee.annotation`, cross-built, a module of this repository until it moves out (Q-C12, owner, E-C7) **[D]**.
 
 | Jakarta | Scala EE CDI | Note |
 |---|---|---|
 | `@Inject`, `@Named`, `@Qualifier`, `@Scope`, `@Singleton` | Same names in `cdi.inject` | `@Singleton` bean-defining (4.4) |
 | `@Produces`, `@Disposes`, `@Default`, `@Alternative`, `@Typed`, `@Vetoed`, `@Stereotype` | Same | `@Typed(classOf[A], …)` (4.2) |
-| `@Any` | **[Q-C5]** | Name clash with `scala.Any` |
+| `@Any` | `@Qualifiers.Any` in `cdi.inject` | Name clash with `scala.Any` (Q-C5, decided) |
 | `@New`, `@Specializes`, `@Model` | Dropped | 11.4 |
 | `@ApplicationScoped`, `@RequestScoped`, `@Dependent`, `@NormalScope` | Same, in `cdi.context` | `@NormalScope` without `passivating` |
 | `@SessionScoped`, `@ConversationScoped` | **[Q-C1]** | |
@@ -627,7 +628,7 @@ Packages follow Jakarta's, merged where the split is historical **[D]** ADR-C11:
 | `@Interceptor`, `@InterceptorBinding`, `@AroundInvoke`, `@AroundConstruct`, `@Nonbinding` | Same, in `cdi.interceptor` | `@AroundTimeout` dropped (EJB timers) |
 | `@Interceptors`, `@ExcludeClassInterceptors`, `@ExcludeDefaultInterceptors` | Dropped | Pre-CDI interception (11.4) |
 | `@Decorator`, `@Delegate` | Same, in `cdi.decorator` | |
-| `@PostConstruct`, `@PreDestroy`, `@Priority` | Same names | **[Q-C12]** |
+| `@PostConstruct`, `@PreDestroy`, `@Priority` | Same names, in `com.anjunar.scalaee.annotation` (artifact `scala-ee-annotation`) | Q-C12, decided |
 | `@WithAnnotations`, `@TransientReference` | `@WithAnnotations` kept; `@TransientReference` kept (destroys a dependent after a constructor or initializer call) | |
 | — | `@Inherited` | CDI's own, for Scala annotation classes (4.8) |
 | `@Reserve`, `@Eager`, `@AutoClose` (CDI 5.0) | **[Q-C11]** | |
@@ -647,8 +648,7 @@ trait Provider[+T]:
   def get: T
 
 trait Instance[T] extends Provider[T]:             // not a Scala collection (6.5)
-  def select(qualifiers: scala.annotation.StaticAnnotation*): Instance[T]
-  def select[U <: T](qualifiers: scala.annotation.StaticAnnotation*)(using TypeToken[U]): Instance[U]
+  def select[U <: T](qualifiers: scala.annotation.StaticAnnotation*)(using TypeToken[U]): Instance[U]   // one method, E-C9
   def iterator: Iterator[T]
   def foreach[U](f: T => U): Unit
   def isUnsatisfied: Boolean
@@ -669,8 +669,7 @@ package com.anjunar.scalaee.cdi.event
 trait Event[T]:
   def fire(event: T): Unit
   def fireAsync[U <: T](event: U, options: NotificationOptions = NotificationOptions.Default): Future[U]
-  def select(qualifiers: scala.annotation.StaticAnnotation*): Event[T]
-  def select[U <: T](qualifiers: scala.annotation.StaticAnnotation*)(using TypeToken[U]): Event[U]
+  def select[U <: T](qualifiers: scala.annotation.StaticAnnotation*)(using TypeToken[U]): Event[U]      // one method, E-C9
 
 final case class NotificationOptions(executionContext: Option[ExecutionContext], options: Map[String, Any])
 
@@ -719,7 +718,11 @@ trait InvocationContext:
   def interceptorBindings: Set[Annotation]
 ```
 
-The listing gives the shape, not the final signatures; `BeanManager`, the extension events and the configurators follow S §11 and §23 in the same manner. **State:** design only **[D]**.
+The listing gives the shape, not the final signatures; `BeanManager`, the extension events and the configurators follow S §11 and §23 in the same manner. **State:** the AP0 subset is written in `scala-ee-cdi-api` and compiles against Reflection as published.
+
+**One `select` instead of two [V]** (E-C9). CDI's two forms, `select(qualifiers…)` and `select(type, qualifiers…)`, cannot be two Scala overloads: Scala 3.9 reports every call without a type argument as ambiguous, whichever clause comes first. One polymorphic method covers both, because without a type argument Scala instantiates `U` to its upper bound `T` and the `TypeToken` macro receives `T`: `instances.select(Named("orders"))` keeps the required type, `instances.select[JpaRepository]()` narrows it. A call with a type argument and no qualifier needs its empty argument list (`container.select[OrderService]()`).
+
+**No `null` in exception constructors [D].** Exceptions that take a cause do so through a secondary constructor (`def this(message, cause)`), not through a `cause: Throwable = null` default, which would put `null` into the API.
 
 ### 11.4 Legacy removed
 
@@ -755,7 +758,7 @@ import scala.util.Using
 
 @main def run(): Unit =
   Using.resource(SeContainerInitializer().initialize()) { container =>
-    container.select[OrderService].get.place(userId, 7)
+    container.select[OrderService]().get.place(userId, 7)
   }
 ```
 
@@ -773,7 +776,8 @@ import scala.util.Using
 
 | Module | Platforms | Depends on | Contains | Must not contain |
 |---|---|---|---|---|
-| `scala-ee-cdi-api` | JVM; Scala.js and Scala Native from the start of the build (`projectMatrix`), linked in a check (13.3) | `scala-ee-reflection-api` | The annotations of 11.2; `Instance`, `Provider`, `Handle`, `Event`, `InjectionPoint`, `BeanManager`, `Bean`, `Contextual`, `CreationalContext`, `Context`, the extension SPI and its events (section 10), `SeContainerInitializer` and `SeContainer` (the SE bootstrap of 11.5), the exceptions of 11.6; Reflection directives on the CDI annotation classes (`@reflect`, and `@proxied` from phase 5) | Any JVM-only type in a signature (`java.lang.reflect`, `CompletionStage`, `java.util.stream`); the container implementation |
+| `scala-ee-annotation` (Q-C12) | JVM; Scala.js and Scala Native from phase C1, as the API | `scala-ee-reflection-api`, for the build-time directives `@reflect` and `@notInherited` (4.8, 11.2) | `@Priority` with the constants of Interceptors 2.2 §5.2.1, `@PostConstruct`, `@PreDestroy`; the family's counterpart of Jakarta Annotations, a module of this repository until it moves to a repository of its own | Anything CDI-specific |
+| `scala-ee-cdi-api` | JVM; Scala.js and Scala Native from the start of the build (`projectMatrix`), linked in a check (13.3) | `scala-ee-reflection-api`, `scala-ee-annotation` | The annotations of 11.2; `Instance`, `Provider`, `Handle`, `Event`, `InjectionPoint`, `BeanManager`, `Bean`, `Contextual`, `CreationalContext`, `Context`, the extension SPI and its events (section 10), `SeContainerInitializer` and `SeContainer` (the SE bootstrap of 11.5), the exceptions of 11.6; Reflection directives on the CDI annotation classes (`@reflect`, and `@proxied` from phase 5) | Any JVM-only type in a signature (`java.lang.reflect`, `CompletionStage`, `java.util.stream`); the container implementation |
 | `scala-ee-cdi-runtime` | JVM first; the core without proxies is written to cross-compile (13.3) | `scala-ee-cdi-api`, `scala-ee-reflection-runtime` (run time) | Bootstrap, the extension event bus, bean definitions, resolver, validator, contexts, event notifier, `Instance` and `Event` implementations, interceptor and decorator chains; in a JVM-only source set: client proxies and interception through Reflection's `ProxyFactory` | Generated code, `java.lang.reflect` beyond what Reflection's ADR-007 allows at the proxy boundary (the CDI runtime calls Reflection's proxy API, never `java.lang.reflect.Proxy` itself) |
 | `scala-ee-cdi-validator` | JVM, build time only | `scala-ee-cdi-runtime` | The command-line entry point of the build-time validation run (3.4): bootstraps the container in validation mode over a class path, writes diagnostics, exits 0 or 1 | Anything an application loads at run time |
 | `sbt-scala-ee-cdi` | sbt 2.1 metabuild | `sbt-scala-ee-reflection` | An `AutoPlugin` that `requires` Reflection's plugin, adds `scala-ee-cdi-api` (compile) and `scala-ee-cdi-runtime` (run time), sets Reflection's settings for CDI (12.3) and wires the validation task (12.4) | Container logic |
@@ -804,7 +808,7 @@ Rules **[D]**: application code compiles against `scala-ee-cdi-api` only, as it 
 | `enablePlugins(ScalaEeReflectionPlugin)` | Implied: `sbt-scala-ee-cdi` `requires` it | Every bean class needs a descriptor and a dispatcher (ADR-C02) |
 | `@reflect` on CDI's bean-defining annotation classes (`@ApplicationScoped`, `@RequestScoped`, `@SessionScoped`, `@Dependent`, `@Singleton`, `@Stereotype`, `@Interceptor`, `@Decorator`) and member annotations (`@Produces`, `@Inject`, `@Observes`, `@ObservesAsync`, `@Disposes`) | In `scala-ee-cdi-api`, once | Makes them framework annotations: their argument subset is enforced (Refl. 8.2) and, with `reflectionScope := Annotated`, they are discovery roots (Refl. 9.1). Measured: today a class with a user stereotype is **not** a root, and the traits used as bean types and the qualifier annotation classes are not described (E-C1, `scoped` run); requirement RR-5 |
 | `@proxied` (Reflection phase 5) on `@NormalScope`, `@InterceptorBinding` and `@Decorator`, and on `@Delegate` for the delegate's type | In `scala-ee-cdi-api`, once | Requests proxy shapes for normal-scoped, intercepted and decorated beans and for the delegate proxies of decorators (Refl. 11.4). Needs transitivity through meta-annotations (RR-2), shapes from producer result types (RR-3), no diagnostic for classes without traits (RR-21) and shapes requested from a parameter annotation (RR-22) |
-| `reflectionScope` | Left at Reflection's default; the CDI documentation recommends `Annotated` for native images, once RR-5 is built | Native size (Refl. Q-2, 2.3) |
+| `reflectionScope` | In application and library modules left at Reflection's default; the CDI documentation recommends `Annotated` for native images, once RR-5 is built. In `scala-ee-annotation` and `scala-ee-cdi-api` `Annotated` **[D]**: they describe their annotation classes only (every one carries `@reflect` and is a root) and the enums their arguments reach, 26 classes without a diagnostic instead of 80 with 13 warnings about API traits the container never invokes through Reflection; `subtypesOf[Extension]` needs no descriptor of `Extension` (E-C9) | Native size (Refl. Q-2, 2.3); descriptors of annotation classes for argument defaults and qualifier instances (4.3, A-C7) |
 | `reflectionProxyShapes` | Set by the plugin from `cdiProxyShapes` (12.4), for shapes known only to the application module | Refl. 11.4 |
 
 ### 12.4 Plugin surface
@@ -812,8 +816,8 @@ Rules **[D]**: application code compiles against `scala-ee-cdi-api` only, as it 
 | Key | Default | Purpose |
 |---|---|---|
 | `cdiValidate` | task | Runs the build-time validation (3.4) over `Runtime / fullClasspath` in a forked JVM; cached in sbt 2's action cache by the content hashes of that class path **[D]** ADR-C03 |
-| `cdiApplication` | `false` | Marks the module that assembles a deployment. Only there does `cdiValidate` check deployment problems (unsatisfied, ambiguous, cycles, unproxyable injection points); every other module that enables the plugin, which every module declaring beans does, gets the definition checks only (3.4) **[Q-C3]** |
-| `cdiValidateOn` | `Set(Test, Package, Run)` | Which tasks depend on `cdiValidate` in an application module (working assumption, **[Q-C3]**) |
+| `cdiApplication` | `false` | Marks the module that assembles a deployment. Only there does `cdiValidate` check deployment problems (unsatisfied, ambiguous, cycles, unproxyable injection points); every other module that enables the plugin, which every module declaring beans does, gets the definition checks only (3.4) (Q-C3, decided) |
+| `cdiValidateOn` | `Set(Test, Package, Run)` | Which tasks depend on `cdiValidate` in an application module; not `compile`, so that an edit-compile cycle pays nothing (Q-C3, owner, E-C7) **[D]** |
 | `cdiStrict` | `false` | Warnings become errors |
 | `cdiProxyShapes` | empty | Extra shapes, passed to `reflectionProxyShapes` |
 | `cdiReport` | task | Writes the deployment report: beans with their types, qualifiers, scope, alternatives selected, injection points and what each resolves to, observers, interceptors and decorators per bean, proxy shapes |
@@ -888,7 +892,7 @@ Everything CDI needs from Reflection that is not built on 2026-12-02 (master `72
 | RR-8 | **Skeleton types for classes that occur only in signatures** (Refl. Q-7) and `typeInfo` (Refl. 9.4): base types of a producer's result type when that type has no descriptor | The bean types of a producer are its result type *and all its supertypes* (CDI 4.1, 5.2); a producer returning `ArrayBuffer[String]` must satisfy an injection point `Seq[String]`. Today the probe sees only `Clock` for `given Clock` (E-C1) | 4 | P1 | E-C1 |
 | RR-9 | **An answer to Reflection's Q-6 for CDI: no generator extension point is needed in 1.0.** CDI runs over the registry at run time and validates at build time in a forked JVM (ADR-C02, ADR-C03) | Recorded so that Reflection's roadmap does not build one for CDI | 3 | (none) | 3.2 |
 | RR-10 | **A documented downstream-plugin contract for `sbt-scala-ee-reflection`**: its keys and the order of its tasks are public, so that `sbt-scala-ee-cdi` can `require` it and depend on the second pass; `reflectionProxyShapes` built | 12.3, 12.4 | 3 (follow-up) / 5 | P1 | Reflection phase-3 report 11.7: `reflectionProxyShapes` not built |
-| RR-11 | **Run-time duplicate rules of 9.6** (owning over adopted, equal fingerprints) | An application with a library adopted twice must still bootstrap; today any duplicate stops the registry (Reflection phase-3 report, section 12) | 3 (follow-up) | P2 | idem |
+| RR-11 | **Run-time duplicate rules of 9.6** (owning over adopted, equal fingerprints) | An application with a library adopted twice must still bootstrap; at `72d36b5` any duplicate stopped the registry (Reflection phase-3 report, section 12) | 3 (follow-up) | **Built** in Reflection `a7dee94`, on `master` since `cf90778`, in the published 0.1.0-SNAPSHOT (`RegistryConflictException` present) | Refl. phase-3 report, section 16 |
 | RR-12 | **Source positions for build-time tools**: file and line of each class and member, available to a tool that reads the registry in the validation run (a build-time-only record or a side file next to the manifest), not needed at run time | Diagnostics of `cdiValidate` with positions, as the generator's own (Refl. 12.5) | 3 or 6 | P2 | 12.5 |
 | RR-13 | **Annotation type arguments** in `AnnotationData`, or a rule that framework annotations have none | Not needed if CDI keeps `@Typed(classOf[...])` with raw classes (4.2); needed if the owner prefers `@Typed[A \| B]` | 2 (follow-up) | P3 | Refl. 8.1 (`annotationType: SymbolId` only) |
 | RR-14 | **Registry initialisation at image build time** (Refl. 13.4, A-12) | Container bootstrap at image build time (13.1, phase C5) | 6 | P3 | Refl. 13.4 |
@@ -915,7 +919,7 @@ Context: the brief asked to evaluate CDI Lite and its build-time extensions; the
 **ADR-C02: The container runs over Reflection's registry; CDI generates no code.** *Proposed.*
 Context: 3.2 compares a run-time container, a generator of its own and both. Reflection already supplies discovery from build-time indexes, the annotation model with meta-annotations and provenance, full Scala types and dispatchers for every call CDI makes; E-C1 and E-C3 built a miniature container on it in 100 lines, identical on the JVM and in a native image. Decision: bootstrap, resolution, validation and every call into application code happen at run time through Reflection's public API; CDI has no generator, no generated sources, no third compilation pass and no deployment file. Proxy shapes are generated by Reflection (phase 5) on CDI's request through directives on CDI's annotation classes (12.3). Consequences: no build-time artifact can go stale against the run-time class path; CDI 4.1's run-time extension model is natural (10.1); bootstrap cost is paid at start-up (A-C2, measured in AP0, mitigated in phase C5 by image-build-time initialisation, A-C4). Revisit if AP0's bootstrap measurement misses its budget (17.6): then a precomputed deployment plan, written by the validation run into a string constant of a generated class (which would need Reflection's Q-6 extension point, RR-9), is the prepared fallback.
 
-**ADR-C03: Deployment validation at build time by running the same bootstrap.** *Proposed; activation open (Q-C3).*
+**ADR-C03: Deployment validation at build time by running the same bootstrap.** *Proposed; activation decided (Q-C3, E-C7): `cdiApplication := true`, before `test`, `package` and `run`.*
 Decision: `cdiValidate` bootstraps the container in validation mode in a forked JVM over the application module's run-time class path and fails the build on definition errors and deployment problems (12.5). Library modules get definition checks only, because unsatisfied dependencies of a library may be satisfied by the application, as in every surveyed container that validates at build time: Dagger validates the root component, ArC the application, distage's PlanCheck the whole application (E-C6). Consequences: one implementation of the rules; extensions must be deterministic (10.1); diagnostics name members until RR-12 adds positions.
 
 **ADR-C04: Discovery by bean-defining annotations only; `@Singleton` is bean-defining; no `beans.xml`.** *Proposed.*
@@ -951,7 +955,7 @@ Decision: the table of 11.4.
 **ADR-C14: Contexts without thread-bound assumptions in the API.** *Proposed; mechanism open (Q-C4).*
 Decision: the active context is held behind one internal seam; propagation across threads is explicit (`Contexts.snapshot`, a propagating `ExecutionContext`), 7.5.
 
-**ADR-C15: Portable extensions, executed at bootstrap; found in the registry.** *Proposed; BCE open (Q-C7).*
+**ADR-C15: Portable extensions, executed at bootstrap; found in the registry.** *Proposed; build compatible extensions not supported (Q-C7, decided, E-C7).*
 Decision: section 10. Observers of lifecycle events are ordered by priority, then `SymbolId`. A proxy shape that an extension makes necessary must be registered at build time; `cdiValidate`, which runs the extensions, names the missing shape and the setting that registers it, and the run time treats a missing shape as a deployment problem (10.1). Consequences: the closed world of Reflection holds; extensions cannot create proxy needs unannounced.
 
 **ADR-C16: The primary constructor is the bean constructor.** *Proposed.*
@@ -1014,22 +1018,22 @@ All on Windows 11, Scala 3.9.0, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), with the
 
 ### 16.4 Open questions for the owner
 
-Each with a recommendation. Where the document already proceeds on a recommendation, it says "working assumption" at that place; the owner's answer replaces it.
+Each with a recommendation. Where the document already proceeds on a recommendation, it says "working assumption" at that place; the owner's answer replaces it. On 2026-12-02 the owner answered Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10 and Q-C12, each as recommended (E-C7); the decision is applied where the question was raised. Open: Q-C1, Q-C4, Q-C6, Q-C9, Q-C11.
 
 | Id | Question | Recommendation | Needed by |
 |---|---|---|---|
 | Q-C1 | **Which CDI Full features belong to 1.0?** Decorators, `@SessionScoped`, `@ConversationScoped` (specialization and passivation are dropped under the owner's legacy rule, ADR-C13, where the owner can veto them) | Decorators yes (phase C3, ADR-C09); session scope yes through a web SPI, without passivation (phase C4); conversation scope no in 1.0 | Phase C2 |
-| Q-C2 | **Variance in typesafe resolution.** CDI is invariant (S §5.2.4); Scala has declaration-site variance. Should `Source[Animal]` be satisfied by a bean of type `Source[Dog]` when `Source` is covariant? (E-C1: today it is not) | CDI's invariant rule. Variance would turn many unique resolutions into ambiguous ones and make resolution depend on the conformance algebra for every parameterized type; developers write `Source[? <: Animal]` when they want a family, as in CDI | Phase C1 |
-| Q-C3 | **Activation of the build-time validation.** How the application module is marked, and which tasks fail on a deployment problem | An explicit `cdiApplication := true`; `cdiValidate` runs before `test`, `package` and `run` of that module, not on `compile`, so that an edit-compile cycle pays nothing | Phase C1 |
+| Q-C2 | **Variance in typesafe resolution.** CDI is invariant (S §5.2.4); Scala has declaration-site variance. Should `Source[Animal]` be satisfied by a bean of type `Source[Dog]` when `Source` is covariant? (E-C1: today it is not) | CDI's invariant rule. Variance would turn many unique resolutions into ambiguous ones and make resolution depend on the conformance algebra for every parameterized type; developers write `Source[? <: Animal]` when they want a family, as in CDI | Phase C1; **decided 2026-12-02 as recommended** (E-C7) |
+| Q-C3 | **Activation of the build-time validation.** How the application module is marked, and which tasks fail on a deployment problem | An explicit `cdiApplication := true`; `cdiValidate` runs before `test`, `package` and `run` of that module, not on `compile`, so that an edit-compile cycle pays nothing | Phase C1; **decided 2026-12-02 as recommended** (E-C7) |
 | Q-C4 | **Mechanism for the active context per thread.** `ThreadLocal` or `ScopedValue` | `ThreadLocal` behind the internal seam: CDI's `RequestContextController.activate()` and `deactivate()` are imperative, which `ScopedValue`'s structured binding cannot express (E-C2); a structured `RequestContext.run { … }` can be added on `ScopedValue` later; on Scala.js a single variable | Phase C2 |
-| Q-C5 | **`@Any` clashes with `scala.Any`** under a wildcard import of the package that holds it (4.3) | Keep the CDI name, nested in an object: `@Qualifiers.Any`, next to `@Default` at top level; alternatives are a rename (`@AnyQualifier`) or `Any` at top level with selective imports | Phase C0 |
+| Q-C5 | **`@Any` clashes with `scala.Any`** under a wildcard import of the package that holds it (4.3) | Keep the CDI name, nested in an object: `@Qualifiers.Any`, next to `@Default` at top level; alternatives are a rename (`@AnyQualifier`) or `Any` at top level with selective imports | Phase C0; **decided 2026-12-02 as recommended** (E-C7) |
 | Q-C6 | **Normal scopes on Scala.js and Scala Native**, where no proxy mechanism exists | After 1.0. Proposal for then: on those platforms `@ApplicationScoped` behaves as `@Singleton` (one instance, created lazily, injected directly; no circular references through it), other normal scopes and `@AroundInvoke` are definition errors there | After 1.0 |
-| Q-C7 | **Build compatible extensions** (CDI Lite, S ch. 12) in addition to portable extensions | Not supported. The container bootstraps at run time like Weld; one extension model is enough; a BCE can be rewritten as a portable extension | Phase C1 |
-| Q-C8 | **Are `given` instances beans without `@Produces`?** | No (6.7) | Phase C0 |
+| Q-C7 | **Build compatible extensions** (CDI Lite, S ch. 12) in addition to portable extensions | Not supported. The container bootstraps at run time like Weld; one extension model is enough; a BCE can be rewritten as a portable extension | Phase C1; **decided 2026-12-02 as recommended** (E-C7) |
+| Q-C8 | **Are `given` instances beans without `@Produces`?** | No (6.7) | Phase C0; **decided 2026-12-02 as recommended** (E-C7) |
 | Q-C9 | **Interceptor bindings on trait members.** CDI ignores annotations on interfaces; the JDK proxy implements the trait | Follow CDI in 1.0 (bindings on the bean class and its members), warn on trait annotations; revisit with user feedback | Phase C2 |
-| Q-C10 | **Default arguments of injection points.** Should an unsatisfied constructor parameter with a default value take the default? | No in 1.0: an unsatisfied dependency should fail at build time, and `Instance[T]` expresses optional dependencies explicitly | Phase C1 |
+| Q-C10 | **Default arguments of injection points.** Should an unsatisfied constructor parameter with a default value take the default? | No in 1.0: an unsatisfied dependency should fail at build time, and `Instance[T]` expresses optional dependencies explicitly | Phase C1; **decided 2026-12-02 as recommended** (E-C7) |
 | Q-C11 | **CDI 5.0 additions** (`@Reserve`, `@Eager`, `@AutoClose`, global application scope) before Jakarta EE 12 is final | Stay on 4.1; adopt `@Reserve` and `@AutoClose` early if a Scala EE module needs them, as additions that remove no 4.1 concept | Phase C5 |
-| Q-C12 | **Where `@Priority`, `@PostConstruct` and `@PreDestroy` live** (Jakarta Annotations, used by CDI, REST, validation and others) | A small family artifact `scala-ee-annotation` (package `com.anjunar.scalaee.annotation`), cross-built, on which `scala-ee-cdi-api` depends | Phase C0 |
+| Q-C12 | **Where `@Priority`, `@PostConstruct` and `@PreDestroy` live** (Jakarta Annotations, used by CDI, REST, validation and others) | A small family artifact `scala-ee-annotation` (package `com.anjunar.scalaee.annotation`), cross-built, on which `scala-ee-cdi-api` depends | Phase C0; **decided 2026-12-02 as recommended** (E-C7) |
 
 ### 16.5 Experimental features
 
@@ -1057,6 +1061,7 @@ AP0 proves that a CDI 4.1 container can be built on Reflection *as it is today*,
 ```text
 scala-ee-cdi/
 ├── build.sbt                          sbt 2.1.2, Scala 3.9.0; consumes sbt-scala-ee-reflection 0.1.0-SNAPSHOT
+├── scala-ee-annotation/               @Priority, @PostConstruct, @PreDestroy (Q-C12); JVM only in AP0
 ├── scala-ee-cdi-api/                  the annotations and interfaces AP0 needs (11.2, 11.3); JVM only in AP0, linked for
 │                                      Scala.js and Scala Native from phase C1
 ├── scala-ee-cdi-runtime/              bootstrap, resolver, validator, Dependent and Singleton contexts, events,
@@ -1191,7 +1196,7 @@ About three weeks for one engineer who knows Reflection and CDI; stop and reasse
 | Phase | Goal | Main deliverables | Depends on (Reflection) | Size |
 |---|---|---|---|---|
 | C0 = AP0 | Prove ADR-C02 and ADR-C03 | Section 17 | Phases 1 to 3 (done) | M |
-| C1 | Core container without proxies | The bean model of section 4 for pseudo-scopes; resolution stage 1; injection, lifecycle, producers, disposers, `Instance`, `InjectionPoint`; events; portable extensions and `BeanManager` (the operations of section 10 that need no proxy); lifecycle interceptors and `@AroundConstruct` (9.3); `SeContainer`; `scala-ee-cdi-api` cross-built with a link check; the published `sbt-scala-ee-cdi` with `cdiValidate` and `cdiReport`; diagnostic catalogue; decisions on Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10, Q-C12 | 1 to 3; RR-10, RR-5, RR-20 (none blocks the core) | L |
+| C1 | Core container without proxies | The bean model of section 4 for pseudo-scopes; resolution stage 1; injection, lifecycle, producers, disposers, `Instance`, `InjectionPoint`; events; portable extensions and `BeanManager` (the operations of section 10 that need no proxy); lifecycle interceptors and `@AroundConstruct` (9.3); `SeContainer`; `scala-ee-cdi-api` cross-built with a link check; the published `sbt-scala-ee-cdi` with `cdiValidate` and `cdiReport`; diagnostic catalogue; the decisions on Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10, Q-C12 (taken 2026-12-02, E-C7) implemented | 1 to 3; RR-10, RR-5, RR-20 (none blocks the core) | L |
 | C2 | Normal scopes and interception | `@ApplicationScoped`, `@RequestScoped`, custom normal scopes, client proxies (7.2), `RequestContextController`, `@ActivateRequestContext`, context propagation (7.5), `@AroundInvoke` interceptors (9.1, 9.2), cycles through normal scopes; decisions on Q-C1, Q-C4, Q-C9 | Phase 5: RR-1 to RR-4, RR-18, RR-21 | L |
 | C3 | Type-system depth and decorators | Resolution stage 2 (5.3): bounded wildcards, generic beans, producer bean types with supertypes; decorators (9.4); `InterceptionFactory` (9.6) | Phase 4: RR-6 to RR-8; phase 5: RR-22 | M |
 | C4 | Web-facing scopes and tooling | `@SessionScoped` through a web SPI (7.6); `scala-ee-cdi-testkit`; IDE and BSP behaviour of `cdiValidate`; source positions in diagnostics (RR-12) | RR-12 | M |
@@ -1249,6 +1254,7 @@ Every phase additionally requires: the conformance suite (18.3) green on the JVM
 | E-C6 | doc, src | Prior art: Quarkus ArC guides and sources, Micronaut 5.2 guide, Dagger developer guide and sources, Avaje Inject documentation, MacWire README, distage documentation, Spring Framework AOT and AOP documentation | Appendix B |
 | E-C7 | rec | The owner's rules of 2026-12-01 (in the brief of this work) and decisions of 2026-12-02 (CDI of Jakarta EE 11 with Weld as the template; the CDI API with Scala types for Scala.js, legacy removed) | `docs/evidence/E-C7-owner-decisions.md` |
 | E-C8 | exp | Opaque types with Reflection as built: represented and resolvable, a producer property readable, constructors and methods with opaque-typed parameters not invocable (R101) | `docs/evidence/E-C8-opaque-types.txt`, `docs/evidence/E-C8-opaque-run-raw.txt`, probe lines P7 |
+| E-C9 | exp | `Instance.select` and `Event.select`: CDI's two forms as two Scala overloads are ambiguous; one polymorphic method infers `U = T` without a type argument, also with Reflection's `TypeToken` macro; the API module under `reflectionScope := Annotated` describes its 26 annotation classes and enums without a diagnostic | `docs/evidence/E-C9-select-inference.txt`, `spikes/select-overload/`, `scala-ee-cdi-api/src/test/scala/.../SelectInference.scala` |
 
 Evidence of Scala EE Reflection is cited as "Refl. E-n" and lives in that repository (`docs/ARCHITECTURE.md`, Appendix A).
 
@@ -1285,3 +1291,4 @@ Evidence of Scala EE Reflection is cited as "Refl. E-n" and lives in that reposi
 | Version | Date | Change |
 |---|---|---|
 | Draft 0.1 | 2026-12-02 | First draft: sections 1 to 18, evidence E-C1 to E-C8, requirements RR-1 to RR-22 on Reflection, open questions Q-C1 to Q-C12. Revised the same day after an independent review: interception of container-invoked methods (9.3), decorator routing per member with target-less delegate proxies (9.4), two proxy layers (ADR-C17), empty shapes for classes without traits (RR-21), extensions and proxy shapes (10.1), opaque types measured (E-C8, RR-20), `InjectionPoint` without an injection point (6.6), `Instance` not a collection, `during` kept on `@Observes`, the primary constructor as ADR-C16. The owner's decisions of 2026-12-02 (E-C7) changed the brief's emphasis from CDI Lite with build compatible extensions to CDI 4.1 with Weld as the template |
+| Draft 0.2 | 2026-12-02 | The owner's answers to Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10 and Q-C12, all as recommended (E-C7), applied where each was raised (2.3, 3.5, 4.3, 5.1, 6.1, 6.7, 10.5, 11.2, 12.4, ADR-C03, ADR-C15, 16.4); the module `scala-ee-annotation` added (12.1, 17.2); Reflection re-checked at `master` `cf90778`: RR-11 built. AP0 started: the build, `scala-ee-annotation` and the AP0 subset of `scala-ee-cdi-api` written and compiled; one `select` instead of two overloads (11.3, E-C9); Reflection's `@notInherited` on CDI's non-inherited annotation classes (4.8); the API modules under `reflectionScope := Annotated` (12.3) |

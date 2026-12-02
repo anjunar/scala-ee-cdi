@@ -1,0 +1,79 @@
+package com.anjunar.scalaee.cdi.spi
+
+import scala.annotation.StaticAnnotation
+
+import com.anjunar.scalaee.cdi.event.Event
+import com.anjunar.scalaee.cdi.inject.Instance
+import com.anjunar.scalaee.reflection.{Annotation, SymbolId, Type, TypeToken}
+
+/** How the container was bootstrapped (architecture document 12.5). In `Validate` no contextual instance is created, no
+  * context is activated, no `Startup` event is fired, and `getReference`, `getInjectableReference` and `Instance.get`
+  * are refused; an extension can ask for the mode to stay deterministic (10.1).
+  */
+enum BootstrapMode:
+  case Run, Validate
+
+/** CDI Lite's `BeanContainer` (S §11.1, 10.4), the AP0 subset, in Scala types. Qualifier arguments are Scala annotation
+  * instances (`Named("orders")`); qualifiers in metadata are Reflection's structural [[Annotation]]s.
+  */
+trait BeanContainer:
+
+  /** The beans whose types and qualifiers match (S §5.2), before alternatives are applied. */
+  def getBeans(tpe: Type, qualifiers: StaticAnnotation*): Set[Bean[?]]
+
+  /** The beans with this name (S §5.3). */
+  def getBeans(name: String): Set[Bean[?]]
+
+  /** Applies alternative selection (S §5.2.2): the one bean that remains, or `None` for an empty set.
+    * @throws com.anjunar.scalaee.cdi.inject.AmbiguousResolutionException if more than one remains
+    */
+  def resolve[X](beans: Set[Bean[? <: X]]): Option[Bean[? <: X]]
+
+  /** A contextual reference of `bean` for `beanType` (S §11.3.2): the instance itself for pseudo-scopes. */
+  def getReference(bean: Bean[?], beanType: Type, context: CreationalContext[?]): Any
+
+  /** A new creational context; `None` for one that belongs to no contextual instance. */
+  def createCreationalContext[T](contextual: Option[Contextual[T]]): CreationalContext[T]
+
+  /** The active context of `scope`.
+    * @throws com.anjunar.scalaee.cdi.context.ContextNotActiveException if none is active
+    */
+  def getContext(scope: SymbolId): Context
+
+  def getEvent: Event[Any]
+
+  def createInstance: Instance[Any]
+
+  def isQualifier(annotationType: SymbolId): Boolean
+
+  def isScope(annotationType: SymbolId): Boolean
+
+  def isNormalScope(annotationType: SymbolId): Boolean
+
+  def isStereotype(annotationType: SymbolId): Boolean
+
+  def isInterceptorBinding(annotationType: SymbolId): Boolean
+
+  /** CDI 4.1: whether a bean with these types and qualifiers matches the required type and qualifiers (S §5.2). */
+  def isMatchingBean(beanTypes: Set[Type], beanQualifiers: Set[Annotation], requiredType: Type, requiredQualifiers: Set[Annotation]): Boolean
+
+  /** CDI 4.1: whether an event of this type and these qualifiers is delivered to an observer of the observed type and
+    * qualifiers (S §9.3).
+    */
+  def isMatchingEvent(eventType: Type, eventQualifiers: Set[Annotation], observedType: Type, observedQualifiers: Set[Annotation]): Boolean
+
+/** CDI Full's `BeanManager` (S §23.3, 10.4), the AP0 subset. */
+trait BeanManager extends BeanContainer:
+
+  /** The injectable reference for an injection point (S §11.3.3). */
+  def getInjectableReference(injectionPoint: InjectionPoint, context: CreationalContext[?]): Any
+
+  /** Validates an injection point as the deployment does (S §11.3.4).
+    * @throws DeploymentException if it is unsatisfied or ambiguous
+    */
+  def validate(injectionPoint: InjectionPoint): Unit
+
+  /** The container's instance of an extension (S §23.6). */
+  def getExtension[E <: Extension](using TypeToken[E]): E
+
+  def bootstrapMode: BootstrapMode
