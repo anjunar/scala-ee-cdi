@@ -1,0 +1,133 @@
+[info] welcome to sbt 2.1.2 (Oracle Corporation Java 25.0.4.1)
+[info] loading project definition from C:\Users\Patrick\IdeaProjects\scala-ee-cdi\project
+[info] resolving key references (16762 settings) ...
+[info] set current project to scala-ee-cdi-build (in build file:/C:/Users/Patrick/IdeaProjects/scala-ee-cdi/)
+[success] elapsed time: 1 s, cache 0%, 7 onsite tasks
+[info] [annotation] compiling 1 Scala source to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-annotation\classes ...
+[info] [annotation] done compiling
+[info] reflectionGenerate[com_anjunar_scala_ee_annotation]: classes=3 written=6 unchanged=0 deleted=0 warnings=0 infos=0 encoded-bytes=2147 generator-ms=1862 in 2007 ms (class loader, new, layout ${OUT}/jvm/scala-3.9.0/scala-ee-annotation/src_managed/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-annotation/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-annotation/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-annotation/reflect-archive/com_anjunar_scala_ee_annotation.zip)
+[info] reflectionGenerate[com_anjunar_scala_ee_annotation]: declared the output archive (4199 bytes) in 9 ms; body 2022 ms
+[info] [annotation] compiling 4 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-annotation\reflect-classes ...
+[info] [annotation] done compiling
+[info] [api] compiling 12 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-cdi-api\classes ...
+[info] [api] done compiling
+[info] reflectionGenerate[com_anjunar_scala_ee_cdi_api]: classes=26 written=29 unchanged=0 deleted=0 warnings=0 infos=1 encoded-bytes=17339 generator-ms=1262 in 1264 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/scala-ee-cdi-api/src_managed/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-cdi-api/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-cdi-api/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/scala-ee-cdi-api/reflect-archive/com_anjunar_scala_ee_cdi_api.zip)
+[info] [reflection] info R122 com/anjunar/scalaee/cdi/context/ContextException.tasty: 54 classes are outside the selection and not described (reflectionScope Annotated, reflectionInclude, reflectionExclude, @unreflected): com.anjunar.scalaee.cdi.context.ContextException, com.anjunar.scalaee.cdi.context.ContextNotActiveException, com.anjunar.scalaee.cdi.event.Event, com.anjunar.scalaee.cdi.event.NotificationOptions, com.anjunar.scalaee.cdi.event.NotificationOptions, com.anjunar.scalaee.cdi.event.ObserverException, com.anjunar.scalaee.cdi.event.Shutdown, com.anjunar.scalaee.cdi.event.Startup, com.anjunar.scalaee.cdi.inject.AmbiguousResolutionException, com.anjunar.scalaee.cdi.inject.CreationException, com.anjunar.scalaee.cdi.inject.IllegalProductException, com.anjunar.scalaee.cdi.inject.InjectionException, com.anjunar.scalaee.cdi.inject.Instance, com.anjunar.scalaee.cdi.inject.Instance, com.anjunar.scalaee.cdi.inject.Instance.Handle, com.anjunar.scalaee.cdi.inject.Provider, com.anjunar.scalaee.cdi.inject.Qualifiers, com.anjunar.scalaee.cdi.inject.ResolutionException, com.anjunar.scalaee.cdi.inject.UnproxyableResolutionException, com.anjunar.scalaee.cdi.inject.UnsatisfiedResolutionException, ...
+[info] reflectionGenerate[com_anjunar_scala_ee_cdi_api]: declared the output archive (24766 bytes) in 8 ms; body 1275 ms
+[info] [api] compiling 27 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-cdi-api\reflect-classes ...
+[info] [api] done compiling
+[info] [ap0Broken] compiling 1 Scala source to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-broken\classes ...
+[info] [runtime] compiling 11 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\scala-ee-cdi-runtime\classes ...
+[info] [ap0Broken] done compiling
+[info] reflectionGenerate[com_anjunar_ap0_broken]: classes=12 written=15 unchanged=0 deleted=0 warnings=0 infos=0 encoded-bytes=5059 generator-ms=711 in 713 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/ap0-broken/src_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-broken/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-broken/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/ap0-broken/reflect-archive/com_anjunar_ap0_broken.zip)
+[info] reflectionGenerate[com_anjunar_ap0_broken]: declared the output archive (11113 bytes) in 8 ms; body 726 ms
+[info] [ap0Broken] compiling 13 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-broken\reflect-classes ...
+[info] [ap0Broken] done compiling
+[info] [runtime] done compiling
+[info] running (fork) com.acme.broken.Broken 
+C11 C102 error com.acme.broken.Factory.anything: the result type List[?] contains a wildcard (S §3.2)
+C11 C103 error com.acme.broken.Frozen.wheel: @Inject on a val or a def: only a var can be injected (S §3.6)
+C11 C101 error com.acme.broken.TwoDoors: has 2 constructors annotated @Inject (S §3.1.1)
+C11 C202 error com.acme.broken.Axle(wheel): ambiguous dependency: Wheel @Default resolves to managed bean com.acme.broken.BackWheel, managed bean com.acme.broken.FrontWheel; add a qualifier, or select one with @Alternative @Priority
+C11 C201 error com.acme.broken.Car(engine): unsatisfied dependency: no bean has the type Engine and the qualifiers @Default
+C11 C203 error com.acme.broken.Chicken: circular dependency of pseudo-scoped beans: com.acme.broken.Chicken -> com.acme.broken.Egg -> com.acme.broken.Chicken; break it with Instance[T] or Provider[T]
+[success] elapsed time: 27 s, cache 0%, 32 onsite tasks
+[info] [ap0Lib] compiling 2 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-lib\classes ...
+[info] [ap0Lib] done compiling
+[info] reflectionGenerate[com_anjunar_ap0_lib]: classes=10 written=13 unchanged=0 deleted=0 warnings=0 infos=0 encoded-bytes=6310 generator-ms=673 in 675 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/ap0-lib/src_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-lib/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-lib/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/ap0-lib/reflect-archive/com_anjunar_ap0_lib.zip)
+[info] reflectionGenerate[com_anjunar_ap0_lib]: declared the output archive (10734 bytes) in 6 ms; body 684 ms
+[info] [ap0Lib] compiling 11 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-lib\reflect-classes ...
+[info] [ap0Lib] done compiling
+[info] [ap0App] compiling 2 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-app\classes ...
+[info] [ap0App] done compiling
+[info] reflectionGenerate[com_anjunar_ap0_app]: classes=29 written=32 unchanged=0 deleted=0 warnings=1 infos=0 encoded-bytes=16160 generator-ms=565 in 565 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/ap0-app/src_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-app/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/ap0-app/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/ap0-app/reflect-archive/com_anjunar_ap0_app.zip)
+[warn] [reflection] warning R102 ap0/app/src/main/scala/com/acme/app/Beans.scala:26:7: @scala.throws on com.acme.app.Connection.close: no typed instance, argument outside the supported subset: java.lang.Exception
+[info] reflectionGenerate[com_anjunar_ap0_app]: declared the output archive (27229 bytes) in 7 ms; body 576 ms
+[info] [ap0App] compiling 30 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\target\out\jvm\scala-3.9.0\ap0-app\reflect-classes ...
+[info] [ap0App] done compiling
+[info] running (fork) com.acme.app.Conformance 
+[scala-ee-cdi] C301 warning com.acme.app.DependentByTrait: CDI ignores type-level annotations on traits (S ch. 4): @Dependent; classes that mix the trait in do not inherit them
+[scala-ee-cdi] C302 warning com.acme.app.ImplementsScopedTrait: not a bean: it carries a bean-defining annotation only through a trait, which CDI does not inherit (4.8)
+C0 bootstrap ok
+C8 Metrics (@Singleton) created lazily
+C9 Startup observed
+C1 beans 24
+C1 bean Ap0Extension types=[Any, Ap0Extension, Extension, Object] qualifiers=[@Default, @Qualifiers.Any] scope=ApplicationScoped
+C1 bean Ap0Extension types=[Any, Greeter] qualifiers=[@Default, @Named(value="greeter"), @Qualifiers.Any] scope=Singleton name=greeter
+C1 bean AsyncObservers types=[Any, AsyncObservers, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
+C1 bean AuditLog types=[Any, AuditLog, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean Config types=[Any, AutoCloseable, Connection, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean Config types=[Any, Clock, Object] qualifiers=[@Default, @Named(value="clock"), @Qualifiers.Any] scope=Dependent name=clock
+C1 bean Config types=[Any, Config.type, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
+C1 bean Config types=[Any, DatabaseUrl] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean Config types=[Any, Object, String] qualifiers=[@Default, @Named(value="db"), @Qualifiers.Any] scope=Dependent name=db
+C1 bean EuWarehouse types=[Any, EuWarehouse, Object, Warehouse] qualifiers=[@Qualifiers.Any, @Region(code = Str(eu), note = Str(Frankfurt))] scope=Dependent
+C1 bean FastGateway types=[Any, FastGateway, Object, PaymentGateway] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent alternative
+C1 bean InMemoryOrders types=[Any, InMemoryOrders, Object, OrderRepository] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean JournalOrders types=[Any, JournalOrders, Object, OrderRepository] qualifiers=[@Default, @Named(value="journalOrders"), @Qualifiers.Any] scope=Dependent name=journalOrders
+C1 bean LoudSpeaker types=[Any, Object, Speaker] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean MailNotifier types=[Any, MailNotifier, Notifier, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent alternative
+C1 bean MemoryStore types=[Any, MemoryStore[MemoryStore#0], Object, Store[MemoryStore#0]] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean Metrics types=[Any, Metrics, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
+C1 bean OrderService types=[Any, Object, OrderService] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
+C1 bean PremiumGateway types=[Any, Object, PaymentGateway, PremiumGateway] qualifiers=[@Premium(), @Qualifiers.Any] scope=Dependent
+C1 bean SmsNotifier types=[Any, Notifier, Object, SmsNotifier] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent alternative
+C1 bean Stamp types=[Any, Object, Stamp] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean StandardGateway types=[Any, Object, PaymentGateway, StandardGateway] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean TwoConstructors types=[Any, Object, TwoConstructors] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean UsWarehouse types=[Any, Object, UsWarehouse, Warehouse] qualifiers=[@Qualifiers.Any, @Region(code = Str(us))] scope=Dependent
+C2 Typed LoudSpeaker as Speaker resolvable=true
+C2 Typed LoudSpeaker as Loud unsatisfied=true
+C2 opaque DatabaseUrl=jdbc:h2:mem:ap0
+C2 String beans=jdbc:h2:mem:ap0 (@Named(db) has @Default too, S §2.3.1; the opaque DatabaseUrl is not a String)
+C2 generic MemoryStore as Store[String]=memory
+C3 @Premium PaymentGateway=premium:3
+C3 @Named("clock") Clock zone=Z
+C3 @Region(eu, note ignored)=eu
+C3 @Region(us)=us
+C3 @Region(asia) unsatisfied=true
+C3 @Named default name journalOrders=true
+C3 @Qualifiers.Any PaymentGateway count=3
+C5 producer method made a connection to jdbc:h2:mem:ap0
+C4 constructor of OrderService: gateway, Instance and using clause injected, connection=jdbc:h2:mem:ap0
+C7 AuditLog created, injection point member=audit
+C4 initializer method after fields: audit set=true, events set=true
+C4 @PostConstruct after injection: stamp zone=Z
+C8 same OrderService instance=true
+C4 secondary @Inject constructor=secondary:fast:1
+C9 place=premium:7
+C6 JournalOrders saved premium:7
+C7 AuditLog created, injection point member=<none>
+C9 AuditLog(priority 10) observed premium:7
+C7 @PreDestroy of a dependent AuditLog
+C9 Metrics(default priority) observed DomainEvent premium:7 amount=7
+C7 AuditLog created, injection point member=<none>
+C9 AuditLog(priority 10) observed premium:7/premium
+C7 @PreDestroy of a dependent AuditLog
+C9 Metrics(default priority) observed DomainEvent premium:7/premium amount=70
+C9 Metrics observed @Premium OrderPlaced premium:7/premium amount=70
+C9 conditional observer got late
+C9 async failed with ObserverException, suppressed=1
+C9 async observer ran on a virtual thread=true
+C6 OrderRepository ambiguous=true unsatisfied=false
+C6 iteration=InMemoryOrders,JournalOrders
+C6 handles=InMemoryOrders,JournalOrders
+C6 InMemoryOrders saved via handle
+C7 AuditLog created, injection point member=<none>
+C7 @PreDestroy of a dependent AuditLog
+C6 get on ambiguous=AmbiguousResolutionException
+C10 PaymentGateway=fast:1
+C10 Notifier with two alternatives of priority 5 ambiguous=true
+C13 synthetic Greeter=hello from a synthetic bean
+C13 events BeforeBeanDiscovery x1, ProcessAnnotatedType x20, AfterTypeDiscovery x1, ProcessBean x22, AfterBeanDiscovery x1, ProcessBean x1, AfterDeploymentValidation(Run) x1
+C13 CDI.current is this container=true
+C1 not a bean: Ignored (@Vetoed) true
+C1 not a bean: VetoedByExtension true
+C1 not a bean: ImplementsScopedTrait (scope via trait) true
+C9 Shutdown observed
+C8 @PreDestroy of the @Singleton OrderService at shutdown
+C7 @PreDestroy of a dependent AuditLog
+C5 disposer closed the connection jdbc:h2:mem:ap0
+C13 BeforeShutdown observed
+C0 shutdown done
+[success] elapsed time: 14 s, cache 40%, 17 disk cache hits, 25 onsite tasks, 2 errors

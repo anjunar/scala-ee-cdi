@@ -16,9 +16,12 @@ ThisBuild / organization := "com.anjunar"
 ThisBuild / version      := "0.1.0-SNAPSHOT"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked")
 
+// The version of Scala EE Reflection this build consumes (the plugin's own version, project/plugins.sbt).
+val reflectionRelease = "0.1.0-SNAPSHOT"
+
 lazy val root = project
   .in(file("."))
-  .aggregate(annotation, api)
+  .aggregate(annotation, api, runtime, ap0Lib, ap0App, ap0Broken)
   .settings(
     name           := "scala-ee-cdi-build",
     publish / skip := true
@@ -39,4 +42,50 @@ lazy val api = project
   .settings(
     name            := "scala-ee-cdi-api",
     reflectionScope := ReflectionScope.Annotated
+  )
+
+// The container (12.1). It generates no code and needs no descriptors of its own (ADR-C02), so it does not enable the
+// plugin; it uses Reflection's public API and needs Reflection's runtime at run time.
+lazy val runtime = project
+  .in(file("scala-ee-cdi-runtime"))
+  .dependsOn(api)
+  .settings(
+    name := "scala-ee-cdi-runtime",
+    libraryDependencies += "com.anjunar" %% "scala-ee-reflection-runtime" % reflectionRelease
+  )
+
+// ---- AP0 fixture (17.2, 17.3): two modules contribute beans, so that discovery crosses modules.
+
+lazy val ap0Lib = project
+  .in(file("ap0/lib"))
+  .dependsOn(api)
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(
+    name           := "ap0-lib",
+    publish / skip := true
+  )
+
+lazy val ap0App = project
+  .in(file("ap0/app"))
+  .dependsOn(ap0Lib, runtime % "runtime->compile")
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(
+    name                := "ap0-app",
+    publish / skip      := true,
+    Compile / mainClass := Some("com.acme.app.Conformance"),
+    run / fork          := true,
+    run / javaOptions  ++= Seq("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
+  )
+
+// An application whose bootstrap must fail with the problems of check 11 (17.4).
+lazy val ap0Broken = project
+  .in(file("ap0/broken"))
+  .dependsOn(api, runtime % "runtime->compile")
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(
+    name                := "ap0-broken",
+    publish / skip      := true,
+    Compile / mainClass := Some("com.acme.broken.Broken"),
+    run / fork          := true,
+    run / javaOptions  ++= Seq("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
   )

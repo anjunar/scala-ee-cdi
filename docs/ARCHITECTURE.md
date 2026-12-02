@@ -386,7 +386,7 @@ As S §5.5.1 and §5.5.2: `@AroundConstruct` interceptors around the constructor
 
 ### 6.5 Programmatic lookup
 
-`Instance[T]` and `Provider[T]` as S §5.6, with Scala types (11.3): `get`, `select(qualifiers*)`, `select[U <: T](qualifiers*)` with a `TypeToken`, iteration through `iterator` and `foreach`, `isUnsatisfied`, `isAmbiguous`, `isResolvable`, `destroy`, `handle` and `handles` (lazy handles, `Handle.close()` destroys a dependent instance). `Instance` is deliberately not a Scala collection: `Iterable.toString` iterates, so logging an `Instance` would create every bean it can resolve. A raw `Instance` cannot be written in Scala, so CDI's definition error for it disappears. `@Dependent` instances obtained through an `Instance` are dependents of that `Instance` and live until `destroy`, their handle's `close` or the destruction of the bean that holds the `Instance` (S §6.4.1); a loop over `get` keeps them, as in CDI. `CDI.current` is kept for code outside the container's reach; its use from inside beans is discouraged, as in CDI. `Unmanaged[T]` (CDI's `jakarta.enterprise.inject.spi.Unmanaged`) creates, injects, calls the callbacks of and destroys an instance of a described class that is not a bean, for integration code that owns its objects.
+`Instance[T]` and `Provider[T]` as S §5.6, with Scala types (11.3): `get`, `select(qualifiers*)`, `select[U <: T]` with a `TypeToken` (two methods, E-C9), iteration through `iterator` and `foreach`, `isUnsatisfied`, `isAmbiguous`, `isResolvable`, `destroy`, `handle` and `handles` (lazy handles, `Handle.close()` destroys a dependent instance). `Instance` is deliberately not a Scala collection: `Iterable.toString` iterates, so logging an `Instance` would create every bean it can resolve. A raw `Instance` cannot be written in Scala, so CDI's definition error for it disappears. `@Dependent` instances obtained through an `Instance` are dependents of that `Instance` and live until `destroy`, their handle's `close` or the destruction of the bean that holds the `Instance` (S §6.4.1); a loop over `get` keeps them, as in CDI. `CDI.current` is kept for code outside the container's reach; its use from inside beans is discouraged, as in CDI. `Unmanaged[T]` (CDI's `jakarta.enterprise.inject.spi.Unmanaged`) creates, injects, calls the callbacks of and destroys an instance of a described class that is not a bean, for integration code that owns its objects.
 
 ### 6.6 `InjectionPoint`
 
@@ -567,7 +567,7 @@ S §23.8 (CDI Full): interception of a producer's product. With JDK proxies it i
 
 **Decision [D] ADR-C15:** Weld's model, CDI's portable extensions (S ch. 23), executed during bootstrap, which runs at run time and, for validation, at build time (3.4).
 
-* **Discovery:** an extension is a described class or object that implements `com.anjunar.scalaee.cdi.spi.Extension`, found by `registry.subtypesOf[Extension]`; CDI's `META-INF/services` registration is not needed in a closed world **[D]**. One instance per container (S §23.6); not a bean itself, but injectable as an `@ApplicationScoped` bean as in CDI.
+* **Discovery:** an extension is a described class or object that implements `com.anjunar.scalaee.cdi.spi.Extension`, found by `registry.subtypesOf[Extension]`; CDI's `META-INF/services` registration is not needed in a closed world **[D]**. One instance per container (S §23.6); not a bean itself, but injectable as an `@ApplicationScoped` bean as in CDI. Its one instance is injected directly, without a client proxy: it lives exactly as long as the container, so a proxy would add nothing, and AP0 has none **[D]** (as built in AP0, E-C10). Extensions are discovered also when `SeContainerInitializer.disableDiscovery()` is called, which narrows the bean classes only, as in Weld SE **[A]**.
 * **Observer methods** of extensions observe the container lifecycle events (S §24.2 order): `BeforeBeanDiscovery`, `ProcessAnnotatedType[T]` (with `@WithAnnotations`), `AfterTypeDiscovery`, `ProcessInjectionPoint`, `ProcessInjectionTarget`, `ProcessBeanAttributes`, `ProcessBean` (and `ProcessManagedBean`, `ProcessProducerMethod`, `ProcessProducerField`, `ProcessSyntheticBean`), `ProcessProducer`, `ProcessObserverMethod`, `AfterBeanDiscovery`, `AfterDeploymentValidation`, `BeforeShutdown`. The event types carry Scala types (11.3).
 * **Determinism.** Because the same extensions run in the build-time validation, they must not depend on the environment beyond the class path and system properties the build passes. The documentation says so; strict validation bootstraps twice and compares the deployment.
 * **Order.** Observers of one lifecycle event run by `@Priority` (default `APPLICATION + 500`, as for other observers), then by the `SymbolId` of extension and method, so that the order never depends on discovery order **[D]**.
@@ -648,7 +648,8 @@ trait Provider[+T]:
   def get: T
 
 trait Instance[T] extends Provider[T]:             // not a Scala collection (6.5)
-  def select[U <: T](qualifiers: scala.annotation.StaticAnnotation*)(using TypeToken[U]): Instance[U]   // one method, E-C9
+  def select(qualifiers: scala.annotation.StaticAnnotation*): Instance[T]   // adds qualifiers, keeps the type (E-C9)
+  def select[U <: T](using TypeToken[U]): Instance[U]                      // narrows the type; chains with the above
   def iterator: Iterator[T]
   def foreach[U](f: T => U): Unit
   def isUnsatisfied: Boolean
@@ -669,7 +670,8 @@ package com.anjunar.scalaee.cdi.event
 trait Event[T]:
   def fire(event: T): Unit
   def fireAsync[U <: T](event: U, options: NotificationOptions = NotificationOptions.Default): Future[U]
-  def select[U <: T](qualifiers: scala.annotation.StaticAnnotation*)(using TypeToken[U]): Event[U]      // one method, E-C9
+  def select(qualifiers: scala.annotation.StaticAnnotation*): Event[T]
+  def select[U <: T](using TypeToken[U]): Event[U]
 
 final case class NotificationOptions(executionContext: Option[ExecutionContext], options: Map[String, Any])
 
@@ -720,7 +722,7 @@ trait InvocationContext:
 
 The listing gives the shape, not the final signatures; `BeanManager`, the extension events and the configurators follow S §11 and §23 in the same manner. **State:** the AP0 subset is written in `scala-ee-cdi-api` and compiles against Reflection as published.
 
-**One `select` instead of two [V]** (E-C9). CDI's two forms, `select(qualifiers…)` and `select(type, qualifiers…)`, cannot be two Scala overloads: Scala 3.9 reports every call without a type argument as ambiguous, whichever clause comes first. One polymorphic method covers both, because without a type argument Scala instantiates `U` to its upper bound `T` and the `TypeToken` macro receives `T`: `instances.select(Named("orders"))` keeps the required type, `instances.select[JpaRepository]()` narrows it. A call with a type argument and no qualifier needs its empty argument list (`container.select[OrderService]()`).
+**Two `select` methods with different argument lists [V]** (E-C9). CDI's two forms, `select(qualifiers…)` and `select(type, qualifiers…)`, cannot be two Scala overloads with the same argument list: Scala 3.9 reports every call without a type argument as ambiguous. One polymorphic method `select[U <: T](qualifiers*)(using TypeToken[U])` is no way out either: when its result is used directly (`orders.select(Named("journal")).get.save(…)`), Scala infers `U = Nothing` for the inline `TypeToken` given, which the AP0 fixture showed (E-C9 parts 5 and 5b; draft 0.2 had briefly adopted it on parts 2 and 3, which all had an expected type). The API therefore has `select(qualifiers*)`, which adds qualifiers and keeps the type, and `select[U <: T]`, which narrows the type and takes no value arguments; they chain in either order: `container.select[Warehouse].select(Region("eu"))`, `container.select[OrderService].get`.
 
 **No `null` in exception constructors [D].** Exceptions that take a cause do so through a secondary constructor (`def this(message, cause)`), not through a `cause: Throwable = null` default, which would put `null` into the API.
 
@@ -758,7 +760,7 @@ import scala.util.Using
 
 @main def run(): Unit =
   Using.resource(SeContainerInitializer().initialize()) { container =>
-    container.select[OrderService]().get.place(userId, 7)
+    container.select[OrderService].get.place(userId, 7)
   }
 ```
 
@@ -903,6 +905,7 @@ Everything CDI needs from Reflection that is not built on 2026-12-02 (master `72
 | RR-19 | **A build-time report of self-invocations**: for a class with a proxy shape, the calls in its own method bodies, through `this`, to members of its proxied traits | The only way to warn that such a call is not intercepted (9.5); only the generator sees method bodies, and it does not enter them today (Refl. 4.2) | 5 or 6 | P3 | Refl. 4.2 |
 | RR-20 | **Invocable signatures with opaque types**: constructors and methods with a parameter of opaque type are dispatched (the renderer's "at first" limit of Refl. 16.6) | Injecting opaque-typed dependencies, the Scala alternative to many qualifiers (5.1). Measured: the type is represented and resolvable, a producer property of opaque type is readable, but a constructor or method with an opaque-typed parameter is not invocable, R101 (E-C8) | 4 (or earlier, as a renderer change) | P1 | E-C8 |
 | RR-21 | **No diagnostic and no shape for a class without a proxyable trait** whose annotations request a shape: an empty shape, at most an info, and the judgement left to the downstream framework | A normal-scoped or intercepted bean that no injection point resolves to is legal in CDI (7.2); Refl. 11.5 reports it at build time | 5 | P0 for phase C2 | Refl. 11.5 |
+| RR-23 | **No R102 warning for the `@throws` the compiler records on an override of a Java method** such as `AutoCloseable.close` (its argument is a type argument, outside the subset of 8.6), or a way to tell it from one written in source | Every class that implements `AutoCloseable`, a common CDI producer result and disposer argument, makes the generator warn once (E-C9 part 4, E-C10: `Connection.close` in the AP0 fixture); with `reflectionStrict` the build would fail | 2 (follow-up) | P3 | E-C10 |
 | RR-22 | **Shapes requested by a parameter annotation**: `@Delegate` on a constructor parameter requests the shape of the parameter's type | The delegate proxies of decorators (9.4); RR-2 covers class and member annotations only | 5 | P1 for phase C3 | Refl. 11.4 |
 
 Not required, contrary to what one might expect: a generator extension point (RR-9); Java annotations (CDI never reads `jakarta.inject.*`, ADR-C11); method handles or `java.lang.reflect` invocation (everything goes through dispatchers, E-C1).
@@ -1187,6 +1190,21 @@ Normal scopes and client proxies, interceptors, decorators (they need Reflection
 
 About three weeks for one engineer who knows Reflection and CDI; stop and reassess after five. An estimate, not a commitment.
 
+### 17.9 State
+
+| Part of 17.2 | State (2026-12-02) |
+|---|---|
+| `scala-ee-annotation`, `scala-ee-cdi-api` | The AP0 subset written and compiled (E-C9) |
+| `scala-ee-cdi-runtime` | The core of 3.6 built: bootstrap with the lifecycle events of S §24.2 that AP0 fires (`BeforeBeanDiscovery`, `ProcessAnnotatedType`, `AfterTypeDiscovery`, `ProcessBean`, `AfterBeanDiscovery` with synthetic beans, `AfterDeploymentValidation`, `BeforeShutdown`), discovery by registry query, bean definitions with the definition errors of the catalogue below, stage-1 resolution with alternatives, `@Dependent` and `@Singleton` contexts, events (synchronous, asynchronous on virtual threads, conditional, `EventMetadata`), `Instance`, `InjectionPoint`, `BeanManager` (AP0 subset), the SE bootstrap, `CDI.current`, and `Validation.run`, the entry point for the validation mode (12.5) |
+| `ap0/lib`, `ap0/app`, `ap0/broken` | Written; on the JVM checks 1 to 11 and 13 pass (E-C10) |
+| `scala-ee-cdi-validator`, `project/CdiPlugin.scala` | Not yet: check 12 |
+| `ap0/synth`, measurements of 17.5 | Not yet |
+| Native image, checks 14 and 15 | Not yet |
+
+**Diagnostic catalogue as built** (the codes of 12.5, `Codes` in the runtime): definition errors C101 two `@Inject` constructors, C102 producer with a wildcard, C103 `@Inject` on a `val` or `def`, C104 type variable in a producer's result type (not `@Dependent`), C105 malformed disposer, C106 disposer without producer, C107 conflicting scopes, C108 an object with another scope than `@Singleton`, C109 `InjectionPoint` outside a `@Dependent` bean, C110 by-name parameter, C111 member without a dispatch case (Reflection's reason, e.g. RR-20), C112 malformed or repeated lifecycle callback, C113 malformed observer, C114 conditional observer of a `@Dependent` bean, C115 no described constructor, C116 injection or callbacks on an object, C117 generic bean not `@Dependent`, C118 producer that is also an initializer, disposer or observer, C120 `Instance`, `Provider` or `Event` without an actual type argument, C121 `@Named` without value outside a field, C122 two disposers for a producer, C123 malformed initializer, C124 `@Typed` naming a class that is no bean type, C190 a feature of a later phase (normal scopes, interceptors), C191 extension not instantiable, C192 malformed lifecycle observer or one that threw, C199 problem added by an extension; deployment problems C201 unsatisfied, C202 ambiguous, C203 cycle of pseudo-scoped beans, C204 not decidable before Reflection phase 4, C299 problem added by an extension; warnings C301 CDI annotation on a trait, C302 class that would be a bean only through a trait's annotation.
+
+**Decisions taken while building AP0 [D]:** a bean with definition errors is still built when it has a usable constructor, so that its dependents resolve and the report lists the causes, not their consequences (the container does not start with errors); classes named through `addBeanClasses` or `addPackages` are beans without a bean-defining annotation, as in Weld SE's synthetic archive; warnings of a run-time bootstrap go to standard error with the prefix `[scala-ee-cdi]`, as Reflection's (the runtime has no logger).
+
 ---
 
 ## 18. Roadmap and acceptance criteria
@@ -1254,7 +1272,8 @@ Every phase additionally requires: the conformance suite (18.3) green on the JVM
 | E-C6 | doc, src | Prior art: Quarkus ArC guides and sources, Micronaut 5.2 guide, Dagger developer guide and sources, Avaje Inject documentation, MacWire README, distage documentation, Spring Framework AOT and AOP documentation | Appendix B |
 | E-C7 | rec | The owner's rules of 2026-12-01 (in the brief of this work) and decisions of 2026-12-02 (CDI of Jakarta EE 11 with Weld as the template; the CDI API with Scala types for Scala.js, legacy removed) | `docs/evidence/E-C7-owner-decisions.md` |
 | E-C8 | exp | Opaque types with Reflection as built: represented and resolvable, a producer property readable, constructors and methods with opaque-typed parameters not invocable (R101) | `docs/evidence/E-C8-opaque-types.txt`, `docs/evidence/E-C8-opaque-run-raw.txt`, probe lines P7 |
-| E-C9 | exp | `Instance.select` and `Event.select`: CDI's two forms as two Scala overloads are ambiguous; one polymorphic method infers `U = T` without a type argument, also with Reflection's `TypeToken` macro; the API module under `reflectionScope := Annotated` describes its 26 annotation classes and enums without a diagnostic | `docs/evidence/E-C9-select-inference.txt`, `spikes/select-overload/`, `scala-ee-cdi-api/src/test/scala/.../SelectInference.scala` |
+| E-C9 | exp | `Instance.select` and `Event.select`: CDI's two forms as two Scala overloads with the same argument list are ambiguous; one polymorphic method infers `U = Nothing` under a member selection with an inline token such as `TypeToken`; `select(qualifiers*)` plus `select[U]` without value arguments works in every pattern; the API module under `reflectionScope := Annotated` describes its 26 annotation classes and enums without a diagnostic | `docs/evidence/E-C9-select-inference.txt`, `spikes/select-overload/`, `scala-ee-cdi-api/src/test/scala/.../SelectInference.scala` |
+| E-C10 | exp | The first AP0 run on the JVM: the runtime core over `ap0/lib` and `ap0/app`, checks 1 to 11 and 13 of 17.4 except check 12, and `ap0/broken` failing with the six problems of check 11 | `docs/evidence/E-C10-ap0-jvm.txt`, `docs/evidence/E-C10-ap0-jvm-raw.txt`, `ap0/` |
 
 Evidence of Scala EE Reflection is cited as "Refl. E-n" and lives in that repository (`docs/ARCHITECTURE.md`, Appendix A).
 
@@ -1291,4 +1310,4 @@ Evidence of Scala EE Reflection is cited as "Refl. E-n" and lives in that reposi
 | Version | Date | Change |
 |---|---|---|
 | Draft 0.1 | 2026-12-02 | First draft: sections 1 to 18, evidence E-C1 to E-C8, requirements RR-1 to RR-22 on Reflection, open questions Q-C1 to Q-C12. Revised the same day after an independent review: interception of container-invoked methods (9.3), decorator routing per member with target-less delegate proxies (9.4), two proxy layers (ADR-C17), empty shapes for classes without traits (RR-21), extensions and proxy shapes (10.1), opaque types measured (E-C8, RR-20), `InjectionPoint` without an injection point (6.6), `Instance` not a collection, `during` kept on `@Observes`, the primary constructor as ADR-C16. The owner's decisions of 2026-12-02 (E-C7) changed the brief's emphasis from CDI Lite with build compatible extensions to CDI 4.1 with Weld as the template |
-| Draft 0.2 | 2026-12-02 | The owner's answers to Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10 and Q-C12, all as recommended (E-C7), applied where each was raised (2.3, 3.5, 4.3, 5.1, 6.1, 6.7, 10.5, 11.2, 12.4, ADR-C03, ADR-C15, 16.4); the module `scala-ee-annotation` added (12.1, 17.2); Reflection re-checked at `master` `cf90778`: RR-11 built. AP0 started: the build, `scala-ee-annotation` and the AP0 subset of `scala-ee-cdi-api` written and compiled; one `select` instead of two overloads (11.3, E-C9); Reflection's `@notInherited` on CDI's non-inherited annotation classes (4.8); the API modules under `reflectionScope := Annotated` (12.3) |
+| Draft 0.2 | 2026-12-02 | The owner's answers to Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10 and Q-C12, all as recommended (E-C7), applied where each was raised (2.3, 3.5, 4.3, 5.1, 6.1, 6.7, 10.5, 11.2, 12.4, ADR-C03, ADR-C15, 16.4); the module `scala-ee-annotation` added (12.1, 17.2); Reflection re-checked at `master` `cf90778`: RR-11 built. AP0 started: the build, `scala-ee-annotation` and the AP0 subset of `scala-ee-cdi-api` written and compiled; one `select` instead of two overloads (11.3, E-C9); Reflection's `@notInherited` on CDI's non-inherited annotation classes (4.8); the API modules under `reflectionScope := Annotated` (12.3). Then, the same day: the runtime core of AP0 and the fixture `ap0/lib`, `ap0/app`, `ap0/broken`, passing checks 1 to 11 and 13 on the JVM (17.9, E-C10); the one `select` withdrawn for two methods, `select(qualifiers*)` and `select[U]`, after the fixture showed `U = Nothing` (11.3, E-C9 parts 5 to 7); the diagnostic catalogue as built (17.9); RR-23 |

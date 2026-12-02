@@ -43,10 +43,11 @@ trait Event[T]:
     */
   def fireAsync[U <: T](event: U, options: NotificationOptions = NotificationOptions.Default): Future[U]
 
-  /** A child `Event` for the event type `U` and these qualifiers in addition to the current ones. As for
-    * `Instance.select`, Scala infers `U = T` when no type argument is given (E-C9).
-    */
-  def select[U <: T](qualifiers: StaticAnnotation*)(using TypeToken[U]): Event[U]
+  /** A child `Event` with these qualifiers in addition to the current ones. As `Instance.select` (E-C9). */
+  def select(qualifiers: StaticAnnotation*): Event[T]
+
+  /** A child `Event` for the narrower event type `U`, with the current qualifiers. */
+  def select[U <: T](using TypeToken[U]): Event[U]
 
 /** Options of an asynchronous notification (S §9.5.1). */
 final case class NotificationOptions(executionContext: Option[ExecutionContext], options: Map[String, Any]):

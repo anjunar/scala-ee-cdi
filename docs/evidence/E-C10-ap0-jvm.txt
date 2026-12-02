@@ -1,0 +1,62 @@
+E-C10, 2026-12-02, Windows 11, sbt 2.1.2, Scala 3.9.0, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1),
+com.anjunar:sbt-scala-ee-reflection, scala-ee-reflection-api/-runtime 0.1.0-SNAPSHOT from the local Ivy repository
+(published from Reflection master cf90778; nothing of the Reflection repository was changed).
+
+What: the first run of the AP0 container (architecture document 17) on the JVM: the runtime core of
+scala-ee-cdi-runtime over the fixture ap0/lib + ap0/app (17.3) with the conformance program
+com.acme.app.Conformance, and the fixture ap0/broken for check 11. Not yet: the native image, the validator and
+cdiValidate (check 12), the forbidden-API scan (14), the synthetic module and the measurements (17.5).
+
+Command (Git Bash, a fresh private SBT_LOCAL_CACHE):
+  sbt --server -batch "clean" "ap0Broken/run" "ap0App/run"
+Raw output: docs/evidence/E-C10-ap0-jvm-raw.txt (133 lines, exit 0)
+
+Generator: scala-ee-annotation 3 classes, scala-ee-cdi-api 26, ap0-lib 10, ap0-app 29 (1 warning: R102 for the
+@scala.throws on Connection.close, an override of AutoCloseable.close, see RR-23), ap0-broken 12; no other diagnostic.
+
+Results by check of 17.4 (line prefixes of the raw output):
+  1  C1: 24 beans across ap0-lib and ap0-app, among them the @Singleton object Config, the stereotyped OrderService
+        (@Service = @Stereotype @Singleton), producers (method, parameterless def, given), a synthetic bean and the
+        extension; not beans: the @Vetoed class, the class vetoed by the extension, the class whose @Dependent comes
+        from a trait (warnings C301 on the trait, C302 on the class).
+  2  C2: @Typed(classOf[Speaker]) restricts the bean types (Loud unsatisfied); the opaque DatabaseUrl is a bean type
+        of the given producer and resolves by equality; MemoryStore[T] resolves for Store[String] through its unbounded
+        type parameter (5.3 stage 1). Injecting an opaque type into a constructor is still pending (RR-20).
+  3  C3: @Premium, @Named("clock"), @Region("eu") with its @Nonbinding member ignored, @Region("asia") unsatisfied,
+        the default name journalOrders, @Qualifiers.Any; all through qualifier instances given to select (A-C7 holds).
+  4  C4: primary constructor with a qualified parameter, an Instance and a using clause; @Inject var; private
+        @Inject var through derives PrivateAccess; @Inject initializer method after the fields; @PostConstruct last;
+        a secondary @Inject constructor (ADR-C16).
+  5  C5: the producer method made the connection on first use; the disposer closed it when its parent, the
+        @Singleton OrderService, was destroyed at shutdown.
+  6  C6: ambiguous OrderRepository (two beans; @Named keeps @Default, S §2.3.1), iteration, handles and
+        Handle.close(), Instance.destroy of a dependent AuditLog (its @PreDestroy ran), get on the ambiguous Instance
+        raising AmbiguousResolutionException.
+  7  C7: the dependent AuditLog sees its injection point (member=audit) when injected, none (member=<none>) when it
+        is created to receive an observer call, and is destroyed after that call.
+  8  C8: one OrderService instance across lookups; Metrics created lazily (on the Startup event); @PreDestroy of the
+        singletons at shutdown, in reverse order of creation, dependents after their parent.
+  9  C9: Startup and Shutdown; a synchronous event to observers of its type and of its supertype, by priority
+        (10 before the default 2500); a @Premium event; a conditional observer (Reception.IfExists); an asynchronous
+        event on virtual threads whose failing observer makes the Future fail with ObserverException, 1 suppressed.
+ 10  C10: @Alternative @Priority(100) FastGateway selected over StandardGateway; two alternatives of priority 5
+        ambiguous.
+ 11  C11: the bootstrap of ap0-broken fails with one DeploymentException that lists C102 (producer with a wildcard),
+        C103 (@Inject val), C101 (two @Inject constructors), C202 (ambiguous), C201 (unsatisfied), C203 (cycle of
+        pseudo-scoped beans Chicken -> Egg -> Chicken).
+ 13  C13: the extension saw BeforeBeanDiscovery, ProcessAnnotatedType x20, AfterTypeDiscovery, ProcessBean x22,
+        AfterBeanDiscovery, ProcessBean x1 (the synthetic bean), AfterDeploymentValidation(Run), and BeforeShutdown
+        after every context was destroyed, in the order of S §24.2; its veto and its synthetic @Singleton bean work;
+        CDI.current is the container.
+
+Findings:
+1. The container core of 3.6 works on Reflection as published, with every call into application code through
+   Reflection's dispatchers (Constructor.newInstance, Property.setAny, Property.get, Method.invoke).
+2. E-C9 had to be revised while compiling this fixture: one polymorphic select infers Nothing under a member
+   selection; the API now has select(qualifiers*) and select[U] (E-C9 parts 5 to 7).
+3. A bean with @Named("x") also has @Default (S §2.3.1); the first version of the conformance program expected
+   otherwise. The container was right.
+4. Every class that overrides AutoCloseable.close gets an R102 warning from Reflection's generator for the @throws
+   the compiler adds (RR-23).
+5. Console output of the forked JVM is in the console's code page unless stdout.encoding is set; the fixture's run
+   settings set UTF-8, so that "§" in diagnostics prints.

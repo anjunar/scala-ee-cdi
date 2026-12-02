@@ -1,0 +1,123 @@
+package com.anjunar.scalaee.cdi.runtime
+
+import com.anjunar.scalaee.annotation.{PostConstruct, PreDestroy, Priority}
+import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent, NormalScope, RequestScoped}
+import com.anjunar.scalaee.cdi.event.{Event, Observes, ObservesAsync, Shutdown, Startup}
+import com.anjunar.scalaee.cdi.inject.*
+import com.anjunar.scalaee.cdi.interceptor.{Interceptor, InterceptorBinding, Nonbinding}
+import com.anjunar.scalaee.cdi.spi.{
+  AfterBeanDiscovery,
+  AfterDeploymentValidation,
+  AfterTypeDiscovery,
+  BeanContainer,
+  BeanManager,
+  BeforeBeanDiscovery,
+  BeforeShutdown,
+  EventMetadata,
+  Extension,
+  InjectionPoint,
+  ProcessAnnotatedType,
+  ProcessBean
+}
+import com.anjunar.scalaee.reflection.{Reflection, SymbolId, Type}
+
+/** The symbols the container recognises, taken from the classes themselves through Reflection's `TypeToken` macro, so
+  * that no symbol is spelled as a string (architecture document 11.2).
+  */
+private[runtime] object Sym:
+
+  private def of(t: Type): SymbolId = t match
+    case Type.Opaque(s, _) => s
+    case other             => other.classSymbol.getOrElse(throw new IllegalStateException("no class symbol: " + other.show))
+
+  // ---- annotations of scala-ee-cdi-api and scala-ee-annotation
+  val Inject: SymbolId             = of(Reflection.typeOf[Inject])
+  val Named: SymbolId              = of(Reflection.typeOf[Named])
+  val Qualifier: SymbolId          = of(Reflection.typeOf[Qualifier])
+  val Scope: SymbolId              = of(Reflection.typeOf[Scope])
+  val Singleton: SymbolId          = of(Reflection.typeOf[Singleton])
+  val Stereotype: SymbolId         = of(Reflection.typeOf[Stereotype])
+  val Inherited: SymbolId          = of(Reflection.typeOf[Inherited])
+  val Produces: SymbolId           = of(Reflection.typeOf[Produces])
+  val Disposes: SymbolId           = of(Reflection.typeOf[Disposes])
+  val TransientReference: SymbolId = of(Reflection.typeOf[TransientReference])
+  val Alternative: SymbolId        = of(Reflection.typeOf[Alternative])
+  val Typed: SymbolId              = of(Reflection.typeOf[Typed])
+  val Vetoed: SymbolId             = of(Reflection.typeOf[Vetoed])
+  val Default: SymbolId            = of(Reflection.typeOf[Default])
+  val AnyQualifier: SymbolId       = of(Reflection.typeOf[Qualifiers.Any])
+  val Dependent: SymbolId          = of(Reflection.typeOf[Dependent])
+  val NormalScope: SymbolId        = of(Reflection.typeOf[NormalScope])
+  val ApplicationScoped: SymbolId  = of(Reflection.typeOf[ApplicationScoped])
+  val RequestScoped: SymbolId      = of(Reflection.typeOf[RequestScoped])
+  val Observes: SymbolId           = of(Reflection.typeOf[Observes])
+  val ObservesAsync: SymbolId      = of(Reflection.typeOf[ObservesAsync])
+  val Interceptor: SymbolId        = of(Reflection.typeOf[Interceptor])
+  val InterceptorBinding: SymbolId = of(Reflection.typeOf[InterceptorBinding])
+  val Nonbinding: SymbolId         = of(Reflection.typeOf[Nonbinding])
+  val Priority: SymbolId           = of(Reflection.typeOf[Priority])
+  val PostConstruct: SymbolId      = of(Reflection.typeOf[PostConstruct])
+  val PreDestroy: SymbolId         = of(Reflection.typeOf[PreDestroy])
+
+  /** The annotations whose occurrence on a trait CDI ignores (4.8): reported as warning C301. */
+  val TypeLevel: Set[SymbolId] = Set(Singleton, Dependent, ApplicationScoped, RequestScoped, Alternative, Typed, Vetoed, Named)
+
+  // ---- built-in bean types (4.1)
+  val Instance: SymbolId       = of(Reflection.typeOf[Instance[?]])
+  val Provider: SymbolId       = of(Reflection.typeOf[Provider[?]])
+  val Event: SymbolId          = of(Reflection.typeOf[Event[?]])
+  val InjectionPoint: SymbolId = of(Reflection.typeOf[InjectionPoint])
+  val BeanManager: SymbolId    = of(Reflection.typeOf[BeanManager])
+  val BeanContainer: SymbolId  = of(Reflection.typeOf[BeanContainer])
+  val EventMetadata: SymbolId  = of(Reflection.typeOf[EventMetadata])
+  val Extension: SymbolId      = of(Reflection.typeOf[Extension])
+
+  // ---- container lifecycle events (S §24.2)
+  val BeforeBeanDiscovery: SymbolId       = of(Reflection.typeOf[BeforeBeanDiscovery])
+  val ProcessAnnotatedType: SymbolId      = of(Reflection.typeOf[ProcessAnnotatedType[?]])
+  val AfterTypeDiscovery: SymbolId        = of(Reflection.typeOf[AfterTypeDiscovery])
+  val ProcessBean: SymbolId               = of(Reflection.typeOf[ProcessBean[?]])
+  val AfterBeanDiscovery: SymbolId        = of(Reflection.typeOf[AfterBeanDiscovery])
+  val AfterDeploymentValidation: SymbolId = of(Reflection.typeOf[AfterDeploymentValidation])
+  val BeforeShutdown: SymbolId            = of(Reflection.typeOf[BeforeShutdown])
+
+  val Lifecycle: Set[SymbolId] =
+    Set(BeforeBeanDiscovery, ProcessAnnotatedType, AfterTypeDiscovery, ProcessBean, AfterBeanDiscovery, AfterDeploymentValidation, BeforeShutdown)
+
+  val StartupType: Type  = Reflection.typeOf[Startup]
+  val ShutdownType: Type = Reflection.typeOf[Shutdown]
+
+  // ---- Scala and Java types
+  val AnyType: Type    = Type.Class(Type.AnySymbol)
+  val AnyRefType: Type = Reflection.typeOf[AnyRef]
+  val AnyRef: SymbolId = of(AnyRefType)
+
+  /** Compiler-added markers removed from bean types (4.2). */
+  val Markers: Set[SymbolId] = Set(
+    of(Reflection.typeOf[Matchable]),
+    of(Reflection.typeOf[Product]),
+    of(Reflection.typeOf[Equals]),
+    of(Reflection.typeOf[java.io.Serializable])
+  )
+
+  /** The base classes that make a class an annotation class. */
+  val AnnotationClasses: Set[SymbolId] =
+    Set(of(Reflection.typeOf[scala.annotation.StaticAnnotation]), of(Reflection.typeOf[scala.annotation.Annotation]))
+
+  /** Boxes normalised to their primitive types: `Int` and `java.lang.Integer` are one bean type (S §2.2.1, 4.2). */
+  val Boxes: Map[SymbolId, SymbolId] = Map(
+    of(Reflection.typeOf[java.lang.Integer])   -> of(Reflection.typeOf[Int]),
+    of(Reflection.typeOf[java.lang.Long])      -> of(Reflection.typeOf[Long]),
+    of(Reflection.typeOf[java.lang.Short])     -> of(Reflection.typeOf[Short]),
+    of(Reflection.typeOf[java.lang.Byte])      -> of(Reflection.typeOf[Byte]),
+    of(Reflection.typeOf[java.lang.Character]) -> of(Reflection.typeOf[Char]),
+    of(Reflection.typeOf[java.lang.Float])     -> of(Reflection.typeOf[Float]),
+    of(Reflection.typeOf[java.lang.Double])    -> of(Reflection.typeOf[Double]),
+    of(Reflection.typeOf[java.lang.Boolean])   -> of(Reflection.typeOf[Boolean])
+  )
+
+  /** The primitive types: no `AnyRef` among their bean types. */
+  val Primitives: Set[SymbolId] = Boxes.values.toSet + of(Reflection.typeOf[Unit])
+
+  /** The default priority of an observer method: `Interceptor.Priority.Application + 500` (S §9.5.2). */
+  final val DefaultObserverPriority = com.anjunar.scalaee.cdi.interceptor.Interceptor.Priority.Application + 500
