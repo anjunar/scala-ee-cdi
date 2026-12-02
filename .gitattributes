@@ -1,0 +1,16 @@
+# Line endings: LF in the repository and in every working tree, on Windows too. Shell scripts (scripts/*.sh) must run
+# on Linux CI, and Reflection's CI found generated class files differing between Linux and Windows, probably through
+# CRLF in sources (Reflection's phase-3 report, section 16). This overrides core.autocrlf for this repository.
+* text=auto eol=lf
+
+# Windows command scripts need CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files, never converted.
+*.jar binary
+*.exe binary
+*.zip binary
+*.aot binary
+*.png binary
+*.jpg binary
