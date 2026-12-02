@@ -1,0 +1,46 @@
+P1 modules: com_anjunar_probe_app/24, com_anjunar_probe_stub/12
+P1 described: Animal ApplicationScoped AuditLog Dependent Dog DogSource ImplementsScopedTrait InMemoryRepo Inject JpaUserRepository MiniContainer Named NormalScope Observes OrderPlaced OrderService PaymentGateway PostConstruct Premium PremiumGateway Probe Producers Produces Qualifier Repository ScopedByTrait Service Singleton Source StandardGateway Stereotype SystemInfo TwoCtors User UserRepository beanDefining
+P2 metaAnnotatedWith[beanDefining]: AuditLog:Class DogSource:Class ImplementsScopedTrait:Class InMemoryRepo:Class JpaUserRepository:Class OrderService:Class PremiumGateway:Class ScopedByTrait:Trait Service:Class StandardGateway:Class SystemInfo:Object TwoCtors:Class ApplicationScoped:Class Dependent:Class NormalScope:Class Stereotype:Class
+P2 bean candidates: AuditLog DogSource ImplementsScopedTrait InMemoryRepo JpaUserRepository OrderService PremiumGateway StandardGateway SystemInfo TwoCtors
+P2 inherited from trait: ImplementsScopedTrait [ApplicationScoped<-ScopedByTrait@Class] declared=0
+P3 baseTypes JpaUserRepository: JpaUserRepository, UserRepository, Repository[User], Object, Matchable, Any
+P3 Repository[User] in baseTypes: true
+P3 typeArgumentsOf[Repository[?]]: Some(ArraySeq(User))
+P3 subtypesOf[Repository[?]]: InMemoryRepo JpaUserRepository UserRepository
+P3 subtypesOf[Repository[User]]: JpaUserRepository UserRepository
+P3 DogSource baseTypes: DogSource, Source[Dog], Object, Matchable, Any
+P3 Source[Animal] in DogSource.baseTypes (needs variance): false
+P3 InMemoryRepo[T] baseTypes: InMemoryRepo[InMemoryRepo#0], Repository[InMemoryRepo#0], Object, Matchable, Any
+P4 ctor primary=true [] lists=Regular(repo:UserRepository[], gateway:PaymentGateway[Premium@ConstructorParameter])Using(clock:Clock[])
+P4 property audit:AuditLog kind=Var writable=true [Inject@Field]
+P4 property initialized:Boolean kind=Var writable=true []
+P4 method init [PostConstruct@Method] params=
+P4 method place [] params=user:UUID[],amount:Int[]
+P4 method onOrder [] params=event:OrderPlaced[Observes@Parameter]
+P4 TwoCtors ctor primary=true [] String
+P4 TwoCtors ctor primary=false [Inject@Constructor] Int
+P5 Producers kind=Object
+P5 property given_Clock:Clock kind=LazyVal [Produces@Field]
+P5 method greeting:String [Produces@Method,Named@Method] params=Clock
+P5 SystemInfo kind=Object [ApplicationScoped@Class] instance.name=probe
+P6 bean AuditLog quals=Default types=AuditLog,Object,Matchable,Any
+P6 bean DogSource quals=Default types=DogSource,Source[Dog],Object,Matchable,Any
+P6 bean ImplementsScopedTrait quals=Default types=ImplementsScopedTrait,ScopedByTrait,Object,Matchable,Any
+P6 bean InMemoryRepo quals=Default types=InMemoryRepo[InMemoryRepo#0],Repository[InMemoryRepo#0],Object,Matchable,Any
+P6 bean JpaUserRepository quals=Default types=JpaUserRepository,UserRepository,Repository[User],Object,Matchable,Any
+P6 bean OrderService quals=Default types=OrderService,Object,Matchable,Any
+P6 bean PremiumGateway quals=Premium types=PremiumGateway,PaymentGateway,Object,Matchable,Any
+P6 bean StandardGateway quals=Default types=StandardGateway,PaymentGateway,Object,Matchable,Any
+P6 bean SystemInfo quals=Default types=SystemInfo.type,Object,Matchable,Any
+P6 bean TwoCtors quals=Default types=TwoCtors,Object,Matchable,Any
+P6 bean Producers.given_Clock quals=Default types=Clock
+P6 bean Producers.greeting quals=Named types=String
+P6 resolve PaymentGateway -> [StandardGateway]
+P6 resolve @Premium PaymentGateway -> [PremiumGateway]
+P6 resolve UserRepository -> [JpaUserRepository]
+P6 resolve Clock -> [Producers.given_Clock]
+P6 resolve Source[Animal] -> []
+P6 resolve Repository[User] -> [JpaUserRepository]
+P6 initialized=true place=premium:7
+P6 audit=order by Alice | observed 42
+run-exit=0

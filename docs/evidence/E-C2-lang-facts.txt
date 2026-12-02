@@ -1,0 +1,18 @@
+E-C2, 2026-12-02, Windows 11, scala-cli 1.16.0, Scala 3.9.0, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1)
+Source: spikes/lang-facts/Lang.scala
+Command (PowerShell): scala-cli run spikes/lang-facts/Lang.scala
+
+Output:
+export decorator: HI X / bye x / simple
+scoped value: req-1
+child thread bound: false
+java 25.0.4.1
+
+Findings:
+1. An export clause in a concrete class implements abstract members of the trait it extends: LoudGreeter overrides
+   greet and forwards bye and name with `export delegate.{bye, name}`. A decorator therefore never needs to be an
+   abstract class that a container subclasses.
+2. java.lang.ScopedValue compiles and runs without --enable-preview on JDK 25 (final, JEP 506); a value bound with
+   ScopedValue.where(..).run(..) is not visible in a thread started inside the scope (Thread.ofVirtual().start), so
+   context propagation to other threads must be explicit (or use StructuredTaskScope, still a preview API in JDK 25,
+   not tested here).

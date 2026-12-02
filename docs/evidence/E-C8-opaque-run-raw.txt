@@ -1,0 +1,71 @@
+[info] welcome to sbt 2.1.2 (Oracle Corporation Java 25.0.4.1)
+[info] loading project definition from C:\Users\Patrick\IdeaProjects\scala-ee-cdi\spikes\registry-probe\project
+[info] resolving key references (10030 settings) ...
+[info] set current project to registry-probe-root (in build file:/C:/Users/Patrick/IdeaProjects/scala-ee-cdi/spikes/registry-probe/)
+[info] [app] compiling 1 Scala source to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\spikes\registry-probe\target\out\jvm\scala-3.9.0\app\classes ...
+[info] [app] done compiling
+[info] reflectionGenerate[com_anjunar_probe_app]: classes=26 written=0 unchanged=29 deleted=0 warnings=2 infos=4 encoded-bytes=11863 generator-ms=1148 in 1235 ms (class loader, new, layout ${OUT}/jvm/scala-3.9.0/app/src_managed/reflect;${OUT}/jvm/scala-3.9.0/app/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/app/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/app/reflect-archive/com_anjunar_probe_app.zip)
+[warn] [reflection] warning R101 app/src/main/scala/probe/app/Beans.scala:78:17: method probe/app/OpaqueProducers.describe(). is not invocable: parameter url: DatabaseUrl is outside the renderable subset
+[warn] [reflection] warning R101 app/src/main/scala/probe/app/Beans.scala:80:28: constructor probe/app/UsesOpaque#`<init>`(). is not invocable: parameter url: DatabaseUrl is outside the renderable subset
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:16:16: class probe.app.MiniContainer.Bean is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:20:20: class probe.app.MiniContainer.ClassBean is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:24:20: class probe.app.MiniContainer.PropertyProducer is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:28:20: class probe.app.MiniContainer.MethodProducer is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] reflectionGenerate[com_anjunar_probe_app]: declared the output archive (23743 bytes) in 1 ms; body 1239 ms
+[info] running (fork) probe.app.Probe 
+P1 modules: com_anjunar_probe_app/26, com_anjunar_probe_stub/12
+P1 described: Animal ApplicationScoped AuditLog Dependent Dog DogSource ImplementsScopedTrait InMemoryRepo Inject JpaUserRepository MiniContainer Named NormalScope Observes OpaqueProducers OrderPlaced OrderService PaymentGateway PostConstruct Premium PremiumGateway Probe Producers Produces Qualifier Repository ScopedByTrait Service Singleton Source StandardGateway Stereotype SystemInfo TwoCtors User UserRepository UsesOpaque beanDefining
+P2 metaAnnotatedWith[beanDefining]: AuditLog:Class DogSource:Class ImplementsScopedTrait:Class InMemoryRepo:Class JpaUserRepository:Class OrderService:Class PremiumGateway:Class ScopedByTrait:Trait Service:Class StandardGateway:Class SystemInfo:Object TwoCtors:Class UsesOpaque:Class ApplicationScoped:Class Dependent:Class NormalScope:Class Stereotype:Class
+P2 bean candidates: AuditLog DogSource ImplementsScopedTrait InMemoryRepo JpaUserRepository OrderService PremiumGateway StandardGateway SystemInfo TwoCtors UsesOpaque
+P2 inherited from trait: ImplementsScopedTrait [ApplicationScoped<-ScopedByTrait@Class] declared=0
+P3 baseTypes JpaUserRepository: JpaUserRepository, UserRepository, Repository[User], Object, Matchable, Any
+P3 Repository[User] in baseTypes: true
+P3 typeArgumentsOf[Repository[?]]: Some(ArraySeq(User))
+P3 subtypesOf[Repository[?]]: InMemoryRepo JpaUserRepository UserRepository
+P3 subtypesOf[Repository[User]]: JpaUserRepository UserRepository
+P3 DogSource baseTypes: DogSource, Source[Dog], Object, Matchable, Any
+P3 Source[Animal] in DogSource.baseTypes (needs variance): false
+P3 InMemoryRepo[T] baseTypes: InMemoryRepo[InMemoryRepo#0], Repository[InMemoryRepo#0], Object, Matchable, Any
+P4 ctor primary=true [] lists=Regular(repo:UserRepository[], gateway:PaymentGateway[Premium@ConstructorParameter])Using(clock:Clock[])
+P4 property audit:AuditLog kind=Var writable=true [Inject@Field]
+P4 property initialized:Boolean kind=Var writable=true []
+P4 method init [PostConstruct@Method] params=
+P4 method place [] params=user:UUID[],amount:Int[]
+P4 method onOrder [] params=event:OrderPlaced[Observes@Parameter]
+P4 TwoCtors ctor primary=true [] String
+P4 TwoCtors ctor primary=false [Inject@Constructor] Int
+P5 Producers kind=Object
+P5 property given_Clock:Clock kind=LazyVal [Produces@Field]
+P5 method greeting:String [Produces@Method,Named@Method] params=Clock
+P5 SystemInfo kind=Object [ApplicationScoped@Class] instance.name=probe
+P7 property given_DatabaseUrl:Opaque(probe/app/Beans$package.DatabaseUrl#,ArraySeq()) kind=LazyVal readable=true
+P7 method describe params=Opaque(probe/app/Beans$package.DatabaseUrl#,ArraySeq()) invocability=NotInvocable(parameter url: DatabaseUrl is outside the renderable subset)
+P7 ctor label:Class(java/lang/String#),url:Opaque(probe/app/Beans$package.DatabaseUrl#,ArraySeq()) invocability=NotInvocable(parameter url: DatabaseUrl is outside the renderable subset)
+P7 typeOf[DatabaseUrl]=Opaque(probe/app/Beans$package.DatabaseUrl#,ArraySeq()) equalsCtorParam=true
+P7 produced value read: jdbc:h2:mem:probe
+P7 failed: NotInvocableException: probe.app.UsesOpaque.<init>(label: String, url: DatabaseUrl) is not invocable: parameter url: DatabaseUrl is outside the renderable subset
+P6 bean AuditLog quals=Default types=AuditLog,Object,Matchable,Any
+P6 bean DogSource quals=Default types=DogSource,Source[Dog],Object,Matchable,Any
+P6 bean ImplementsScopedTrait quals=Default types=ImplementsScopedTrait,ScopedByTrait,Object,Matchable,Any
+P6 bean InMemoryRepo quals=Default types=InMemoryRepo[InMemoryRepo#0],Repository[InMemoryRepo#0],Object,Matchable,Any
+P6 bean JpaUserRepository quals=Default types=JpaUserRepository,UserRepository,Repository[User],Object,Matchable,Any
+P6 bean OrderService quals=Default types=OrderService,Object,Matchable,Any
+P6 bean PremiumGateway quals=Premium types=PremiumGateway,PaymentGateway,Object,Matchable,Any
+P6 bean StandardGateway quals=Default types=StandardGateway,PaymentGateway,Object,Matchable,Any
+P6 bean SystemInfo quals=Default types=SystemInfo.type,Object,Matchable,Any
+P6 bean TwoCtors quals=Default types=TwoCtors,Object,Matchable,Any
+P6 bean UsesOpaque quals=Default types=UsesOpaque,Object,Matchable,Any
+P6 bean OpaqueProducers.given_DatabaseUrl quals=Default types=DatabaseUrl
+P6 bean OpaqueProducers.describe quals=Default types=String
+P6 bean Producers.given_Clock quals=Default types=Clock
+P6 bean Producers.greeting quals=Named types=String
+P6 resolve PaymentGateway -> [StandardGateway]
+P6 resolve @Premium PaymentGateway -> [PremiumGateway]
+P6 resolve UserRepository -> [JpaUserRepository]
+P6 resolve Clock -> [Producers.given_Clock]
+P6 resolve Source[Animal] -> []
+P6 resolve Repository[User] -> [JpaUserRepository]
+P6 initialized=true place=premium:7
+P6 audit=order by Alice | observed 42
+[success] elapsed time: 6 s, cache 72%, 13 disk cache hits, 5 onsite tasks
+exit=0

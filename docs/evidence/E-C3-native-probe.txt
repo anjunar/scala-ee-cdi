@@ -1,0 +1,14 @@
+E-C3, 2026-12-02, Windows 11, Oracle GraalVM 25.3.4.1 native-image, the probe of E-C1 (app project)
+Class path: target/native-cp.txt written by the sbt task app/writeClasspath (6 entries: app and stub JARs with their
+generated metadata, scala3-library, scala-library, scala-ee-reflection-api and -runtime from the local Ivy repository).
+Command (PowerShell): native-image -cp <cp> -J-Xmx8g --exact-reachability-metadata -H:+ReportExceptionStackTraces -o probe probe.app.Probe
+No metadata file, no agent run, no configuration.
+
+Build:
+GraalVM Native Image: Generating 'probe.exe' (executable)...
+ C:\Users\Patrick\IdeaProjects\scala-ee-cdi\spikes\registry-probe\target\native\probe.exe (executable, 15,58MiB)
+Finished generating 'probe' in 22,4s.
+build-exit=0 wall-ms=25234
+
+Run: probe.exe, exit 0. Its 45 P-lines are byte-identical to the 45 P-lines of the JVM run of E-C1
+(diff of the two line sets: no difference).

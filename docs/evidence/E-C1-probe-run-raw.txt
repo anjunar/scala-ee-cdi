@@ -1,0 +1,97 @@
+[info] welcome to sbt 2.1.2 (Oracle Corporation Java 25.0.4.1)
+[info] loading project definition from C:\Users\Patrick\IdeaProjects\scala-ee-cdi\spikes\registry-probe\project
+[info] resolving key references (10029 settings) ...
+[info] set current project to registry-probe-root (in build file:/C:/Users/Patrick/IdeaProjects/scala-ee-cdi/spikes/registry-probe/)
+[info] [app] compiling 1 Scala source to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\spikes\registry-probe\target\out\jvm\scala-3.9.0\app\classes ...
+[info] [app] done compiling
+[info] reflectionGenerate[com_anjunar_probe_app]: classes=24 written=0 unchanged=27 deleted=0 warnings=0 infos=4 encoded-bytes=10765 generator-ms=1390 in 1500 ms (class loader, new, layout ${OUT}/jvm/scala-3.9.0/app/src_managed/reflect;${OUT}/jvm/scala-3.9.0/app/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/app/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/app/reflect-archive/com_anjunar_probe_app.zip)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:16:16: class probe.app.MiniContainer.Bean is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:20:20: class probe.app.MiniContainer.ClassBean is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:24:20: class probe.app.MiniContainer.PropertyProducer is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:28:20: class probe.app.MiniContainer.MethodProducer is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] reflectionGenerate[com_anjunar_probe_app]: declared the output archive (21822 bytes) in 2 ms; body 1506 ms
+[info] running (fork) probe.app.Probe 
+P1 modules: com_anjunar_probe_app/24, com_anjunar_probe_stub/12
+P1 described: Animal ApplicationScoped AuditLog Dependent Dog DogSource ImplementsScopedTrait InMemoryRepo Inject JpaUserRepository MiniContainer Named NormalScope Observes OrderPlaced OrderService PaymentGateway PostConstruct Premium PremiumGateway Probe Producers Produces Qualifier Repository ScopedByTrait Service Singleton Source StandardGateway Stereotype SystemInfo TwoCtors User UserRepository beanDefining
+P2 metaAnnotatedWith[beanDefining]: AuditLog:Class DogSource:Class ImplementsScopedTrait:Class InMemoryRepo:Class JpaUserRepository:Class OrderService:Class PremiumGateway:Class ScopedByTrait:Trait Service:Class StandardGateway:Class SystemInfo:Object TwoCtors:Class ApplicationScoped:Class Dependent:Class NormalScope:Class Stereotype:Class
+P2 bean candidates: AuditLog DogSource ImplementsScopedTrait InMemoryRepo JpaUserRepository OrderService PremiumGateway StandardGateway SystemInfo TwoCtors
+P2 inherited from trait: ImplementsScopedTrait [ApplicationScoped<-ScopedByTrait@Class] declared=0
+P3 baseTypes JpaUserRepository: JpaUserRepository, UserRepository, Repository[User], Object, Matchable, Any
+P3 Repository[User] in baseTypes: true
+P3 typeArgumentsOf[Repository[?]]: Some(ArraySeq(User))
+P3 subtypesOf[Repository[?]]: InMemoryRepo JpaUserRepository UserRepository
+P3 subtypesOf[Repository[User]]: JpaUserRepository UserRepository
+P3 DogSource baseTypes: DogSource, Source[Dog], Object, Matchable, Any
+P3 Source[Animal] in DogSource.baseTypes (needs variance): false
+P3 InMemoryRepo[T] baseTypes: InMemoryRepo[InMemoryRepo#0], Repository[InMemoryRepo#0], Object, Matchable, Any
+P4 ctor primary=true [] lists=Regular(repo:UserRepository[], gateway:PaymentGateway[Premium@ConstructorParameter])Using(clock:Clock[])
+P4 property audit:AuditLog kind=Var writable=true [Inject@Field]
+P4 property initialized:Boolean kind=Var writable=true []
+P4 method init [PostConstruct@Method] params=
+P4 method place [] params=user:UUID[],amount:Int[]
+P4 method onOrder [] params=event:OrderPlaced[Observes@Parameter]
+P4 TwoCtors ctor primary=true [] String
+P4 TwoCtors ctor primary=false [Inject@Constructor] Int
+P5 Producers kind=Object
+P5 property given_Clock:Clock kind=LazyVal [Produces@Field]
+P5 method greeting:String [Produces@Method,Named@Method] params=Clock
+P5 SystemInfo kind=Object [ApplicationScoped@Class] instance.name=probe
+P6 bean AuditLog quals=Default types=AuditLog,Object,Matchable,Any
+P6 bean DogSource quals=Default types=DogSource,Source[Dog],Object,Matchable,Any
+P6 bean ImplementsScopedTrait quals=Default types=ImplementsScopedTrait,ScopedByTrait,Object,Matchable,Any
+P6 bean InMemoryRepo quals=Default types=InMemoryRepo[InMemoryRepo#0],Repository[InMemoryRepo#0],Object,Matchable,Any
+P6 bean JpaUserRepository quals=Default types=JpaUserRepository,UserRepository,Repository[User],Object,Matchable,Any
+P6 bean OrderService quals=Default types=OrderService,Object,Matchable,Any
+P6 bean PremiumGateway quals=Premium types=PremiumGateway,PaymentGateway,Object,Matchable,Any
+P6 bean StandardGateway quals=Default types=StandardGateway,PaymentGateway,Object,Matchable,Any
+P6 bean SystemInfo quals=Default types=SystemInfo.type,Object,Matchable,Any
+P6 bean TwoCtors quals=Default types=TwoCtors,Object,Matchable,Any
+P6 bean Producers.given_Clock quals=Default types=Clock
+P6 bean Producers.greeting quals=Named types=String
+P6 resolve PaymentGateway -> [StandardGateway]
+P6 resolve @Premium PaymentGateway -> [PremiumGateway]
+P6 resolve UserRepository -> [JpaUserRepository]
+P6 resolve Clock -> [Producers.given_Clock]
+P6 resolve Source[Animal] -> []
+P6 resolve Repository[User] -> [JpaUserRepository]
+P6 initialized=true place=premium:7
+P6 audit=order by Alice | observed 42
+[success] elapsed time: 6 s, cache 72%, 13 disk cache hits, 5 onsite tasks
+[info] [scoped] compiling 3 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\spikes\registry-probe\target\out\jvm\scala-3.9.0\scoped\classes ...
+[info] [scoped] done compiling
+[info] reflectionGenerate[com_anjunar_probe_scoped]: classes=13 written=16 unchanged=0 deleted=0 warnings=0 infos=5 encoded-bytes=5742 generator-ms=891 in 893 ms (class loader, cached, layout ${OUT}/jvm/scala-3.9.0/scoped/src_managed/reflect;${OUT}/jvm/scala-3.9.0/scoped/resource_managed/reflect;${OUT}/jvm/scala-3.9.0/scoped/reflect-diagnostics/reflect;${OUT}/jvm/scala-3.9.0/scoped/reflect-archive/com_anjunar_probe_scoped.zip)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:16:16: class probe.app.MiniContainer.Bean is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:20:20: class probe.app.MiniContainer.ClassBean is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:24:20: class probe.app.MiniContainer.PropertyProducer is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R104 app/src/main/scala/probe/app/MiniContainer.scala:28:20: class probe.app.MiniContainer.MethodProducer is not described: an inner class of instances of probe.app.MiniContainer (7.4)
+[info] [reflection] info R122 probe/app/Animal.tasty: 11 classes are outside the selection and not described (reflectionScope Annotated, reflectionInclude, reflectionExclude, @unreflected): probe.app.Animal, probe.app.MiniContainer, probe.app.OrderPlaced, probe.app.OrderService, probe.app.PaymentGateway, probe.app.Premium, probe.app.Probe, probe.app.Producers, probe.app.Repository, probe.app.Source, probe.app.UserRepository
+[info] reflectionGenerate[com_anjunar_probe_scoped]: declared the output archive (12725 bytes) in 7 ms; body 905 ms
+[info] [scoped] compiling 14 Scala sources to C:\Users\Patrick\IdeaProjects\scala-ee-cdi\spikes\registry-probe\target\out\jvm\scala-3.9.0\scoped\reflect-classes ...
+[info] [scoped] done compiling
+[info] running (fork) probe.app.Probe 
+P1 modules: com_anjunar_probe_scoped/13, com_anjunar_probe_stub/12
+P1 described: ApplicationScoped AuditLog Dependent Dog DogSource ImplementsScopedTrait InMemoryRepo Inject JpaUserRepository Named NormalScope Observes PostConstruct PremiumGateway Produces Qualifier ScopedByTrait Service Singleton StandardGateway Stereotype SystemInfo TwoCtors User beanDefining
+P2 metaAnnotatedWith[beanDefining]: AuditLog:Class DogSource:Class ImplementsScopedTrait:Class InMemoryRepo:Class JpaUserRepository:Class PremiumGateway:Class ScopedByTrait:Trait Service:Class StandardGateway:Class SystemInfo:Object TwoCtors:Class ApplicationScoped:Class Dependent:Class NormalScope:Class Stereotype:Class
+P2 bean candidates: AuditLog DogSource ImplementsScopedTrait InMemoryRepo JpaUserRepository PremiumGateway StandardGateway SystemInfo TwoCtors
+P2 inherited from trait: ImplementsScopedTrait [ApplicationScoped<-ScopedByTrait@Class] declared=0
+P3 baseTypes JpaUserRepository: JpaUserRepository, UserRepository, Repository[User], Object, Matchable, Any
+P3 Repository[User] in baseTypes: true
+P3 typeArgumentsOf[Repository[?]]: Some(ArraySeq(User))
+P3 subtypesOf[Repository[?]]: InMemoryRepo JpaUserRepository
+P3 subtypesOf[Repository[User]]: JpaUserRepository
+P3 DogSource baseTypes: DogSource, Source[Dog], Object, Matchable, Any
+P3 Source[Animal] in DogSource.baseTypes (needs variance): false
+P3 InMemoryRepo[T] baseTypes: InMemoryRepo[InMemoryRepo#0], Repository[InMemoryRepo#0], Object, Matchable, Any
+Exception in thread "main" com.anjunar.scalaee.reflection.UnknownTypeException: OrderService (probe/app/OrderService#) is not registered; modules: com_anjunar_probe_scoped, com_anjunar_probe_stub. The module that declares it must be built with the sbt plugin sbt-scala-ee-reflection (enablePlugins(ScalaEeReflectionPlugin)), and its settings must include it: reflectionScope (Annotated describes only classes that carry @reflect or an annotation marked @reflect, and the types their signatures reach), reflectionInclude, reflectionExclude, @unreflected. Only public classes, traits, objects and enums, top-level or nested in objects, are described, not inner classes of class instances, local or anonymous classes, nor the wrappers of top-level definitions (7.4).
+	at com.anjunar.scalaee.reflection.runtime.Registry.resolve(Registry.scala:101)
+	at com.anjunar.scalaee.reflection.Reflection$.of(Reflection.scala:15)
+	at probe.app.Probe$.main(Probe.scala:41)
+	at probe.app.Probe.main(Probe.scala)
+[error] nonzero exit code returned from runner: 1
+[error] (scoped / Compile / run) nonzero exit code returned from runner: 1
+[error] elapsed time: 9 s, cache 57%, 11 disk cache hits, 8 onsite tasks, 1 error
+
+real	0m18.893s
+user	0m0.484s
+sys	0m0.395s
+exit=1

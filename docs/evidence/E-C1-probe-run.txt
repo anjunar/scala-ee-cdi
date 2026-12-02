@@ -1,0 +1,96 @@
+E-C1, 2026-12-02, Windows 11, sbt 2.1.2, Scala 3.9.0, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1),
+com.anjunar:sbt-scala-ee-reflection, scala-ee-reflection-api/-runtime 0.1.0-SNAPSHOT from the local Ivy repository
+(Reflection master 72d36b5; nothing of the Reflection repository was changed or published).
+
+Build: spikes/registry-probe (stub: stand-in CDI annotations; app: beans, probe, miniature container;
+scoped: the same sources with reflectionScope := Annotated).
+Command (Git Bash, private action cache): sbt --server -batch "app/run" "scoped/run"
+Raw log: docs/evidence/E-C1-probe-run-raw.txt
+
+Generator: stub 12 classes, app 24 classes (4 infos R104 for inner classes of MiniContainer, as expected),
+scoped 13 classes (R122: 11 classes outside the selection).
+
+== app (reflectionScope All): every probe line (P1..P6), exit 0 ==
+P1 modules: com_anjunar_probe_app/24, com_anjunar_probe_stub/12
+P1 described: Animal ApplicationScoped AuditLog Dependent Dog DogSource ImplementsScopedTrait InMemoryRepo Inject JpaUserRepository MiniContainer Named NormalScope Observes OrderPlaced OrderService PaymentGateway PostConstruct Premium PremiumGateway Probe Producers Produces Qualifier Repository ScopedByTrait Service Singleton Source StandardGateway Stereotype SystemInfo TwoCtors User UserRepository beanDefining
+P2 metaAnnotatedWith[beanDefining]: AuditLog:Class DogSource:Class ImplementsScopedTrait:Class InMemoryRepo:Class JpaUserRepository:Class OrderService:Class PremiumGateway:Class ScopedByTrait:Trait Service:Class StandardGateway:Class SystemInfo:Object TwoCtors:Class ApplicationScoped:Class Dependent:Class NormalScope:Class Stereotype:Class
+P2 bean candidates: AuditLog DogSource ImplementsScopedTrait InMemoryRepo JpaUserRepository OrderService PremiumGateway StandardGateway SystemInfo TwoCtors
+P2 inherited from trait: ImplementsScopedTrait [ApplicationScoped<-ScopedByTrait@Class] declared=0
+P3 baseTypes JpaUserRepository: JpaUserRepository, UserRepository, Repository[User], Object, Matchable, Any
+P3 Repository[User] in baseTypes: true
+P3 typeArgumentsOf[Repository[?]]: Some(ArraySeq(User))
+P3 subtypesOf[Repository[?]]: InMemoryRepo JpaUserRepository UserRepository
+P3 subtypesOf[Repository[User]]: JpaUserRepository UserRepository
+P3 DogSource baseTypes: DogSource, Source[Dog], Object, Matchable, Any
+P3 Source[Animal] in DogSource.baseTypes (needs variance): false
+P3 InMemoryRepo[T] baseTypes: InMemoryRepo[InMemoryRepo#0], Repository[InMemoryRepo#0], Object, Matchable, Any
+P4 ctor primary=true [] lists=Regular(repo:UserRepository[], gateway:PaymentGateway[Premium@ConstructorParameter])Using(clock:Clock[])
+P4 property audit:AuditLog kind=Var writable=true [Inject@Field]
+P4 property initialized:Boolean kind=Var writable=true []
+P4 method init [PostConstruct@Method] params=
+P4 method place [] params=user:UUID[],amount:Int[]
+P4 method onOrder [] params=event:OrderPlaced[Observes@Parameter]
+P4 TwoCtors ctor primary=true [] String
+P4 TwoCtors ctor primary=false [Inject@Constructor] Int
+P5 Producers kind=Object
+P5 property given_Clock:Clock kind=LazyVal [Produces@Field]
+P5 method greeting:String [Produces@Method,Named@Method] params=Clock
+P5 SystemInfo kind=Object [ApplicationScoped@Class] instance.name=probe
+P6 bean AuditLog quals=Default types=AuditLog,Object,Matchable,Any
+P6 bean DogSource quals=Default types=DogSource,Source[Dog],Object,Matchable,Any
+P6 bean ImplementsScopedTrait quals=Default types=ImplementsScopedTrait,ScopedByTrait,Object,Matchable,Any
+P6 bean InMemoryRepo quals=Default types=InMemoryRepo[InMemoryRepo#0],Repository[InMemoryRepo#0],Object,Matchable,Any
+P6 bean JpaUserRepository quals=Default types=JpaUserRepository,UserRepository,Repository[User],Object,Matchable,Any
+P6 bean OrderService quals=Default types=OrderService,Object,Matchable,Any
+P6 bean PremiumGateway quals=Premium types=PremiumGateway,PaymentGateway,Object,Matchable,Any
+P6 bean StandardGateway quals=Default types=StandardGateway,PaymentGateway,Object,Matchable,Any
+P6 bean SystemInfo quals=Default types=SystemInfo.type,Object,Matchable,Any
+P6 bean TwoCtors quals=Default types=TwoCtors,Object,Matchable,Any
+P6 bean Producers.given_Clock quals=Default types=Clock
+P6 bean Producers.greeting quals=Named types=String
+P6 resolve PaymentGateway -> [StandardGateway]
+P6 resolve @Premium PaymentGateway -> [PremiumGateway]
+P6 resolve UserRepository -> [JpaUserRepository]
+P6 resolve Clock -> [Producers.given_Clock]
+P6 resolve Source[Animal] -> []
+P6 resolve Repository[User] -> [JpaUserRepository]
+P6 initialized=true place=premium:7
+P6 audit=order by Alice | observed 42
+
+== scoped (reflectionScope Annotated) ==
+[reflection] info R122 probe/app/Animal.tasty: 11 classes are outside the selection and not described (reflectionScope Annotated, reflectionInclude, reflectionExclude, @unreflected): probe.app.Animal, probe.app.MiniContainer, probe.app.OrderPlaced, probe.app.OrderService, probe.app.PaymentGateway, probe.app.Premium, probe.app.Probe, probe.app.Producers, probe.app.Repository, probe.app.Source, prob
+P1 modules: com_anjunar_probe_scoped/13, com_anjunar_probe_stub/12
+P1 described: ApplicationScoped AuditLog Dependent Dog DogSource ImplementsScopedTrait InMemoryRepo Inject JpaUserRepository Named NormalScope Observes PostConstruct PremiumGateway Produces Qualifier ScopedByTrait Service Singleton StandardGateway Stereotype SystemInfo TwoCtors User beanDefining
+P2 metaAnnotatedWith[beanDefining]: AuditLog:Class DogSource:Class ImplementsScopedTrait:Class InMemoryRepo:Class JpaUserRepository:Class PremiumGateway:Class ScopedByTrait:Trait Service:Class StandardGateway:Class SystemInfo:Object TwoCtors:Class ApplicationScoped:Class Dependent:Class NormalScope:Class Stereotype:Class
+P2 bean candidates: AuditLog DogSource ImplementsScopedTrait InMemoryRepo JpaUserRepository PremiumGateway StandardGateway SystemInfo TwoCtors
+P2 inherited from trait: ImplementsScopedTrait [ApplicationScoped<-ScopedByTrait@Class] declared=0
+P3 baseTypes JpaUserRepository: JpaUserRepository, UserRepository, Repository[User], Object, Matchable, Any
+P3 Repository[User] in baseTypes: true
+P3 typeArgumentsOf[Repository[?]]: Some(ArraySeq(User))
+P3 subtypesOf[Repository[?]]: InMemoryRepo JpaUserRepository
+P3 subtypesOf[Repository[User]]: JpaUserRepository
+P3 DogSource baseTypes: DogSource, Source[Dog], Object, Matchable, Any
+P3 Source[Animal] in DogSource.baseTypes (needs variance): false
+P3 InMemoryRepo[T] baseTypes: InMemoryRepo[InMemoryRepo#0], Repository[InMemoryRepo#0], Object, Matchable, Any
+Exception in thread "main" com.anjunar.scalaee.reflection.UnknownTypeException: OrderService (probe/app/OrderService#) is not registered; mo
+
+Findings:
+1. Discovery by a transitive meta-annotation works from the module indexes: metaAnnotatedWith[beanDefining] finds
+   classes through a scope annotation (two levels) and through a user stereotype (three levels). The result also
+   contains the annotation classes themselves and a trait; a container filters them.
+2. Reflection's effective view inherits a class annotation from a trait (ImplementsScopedTrait gets
+   @ApplicationScoped with source ScopedByTrait); CDI does not inherit annotations from interfaces, so a container
+   must read declared annotations along the superclass chain.
+3. Bean types = baseTypes with substituted arguments; Type equality decides Repository[User]; Source[Animal] does
+   not match Source[Dog] (no conformance before Reflection phase 4); a generic bean keeps its type parameter.
+4. Injection points: constructor parameters in every clause, `using` included, with qualifier annotations (site
+   ConstructorParameter); @Inject on a secondary constructor (site Constructor); @Inject var (site Field);
+   @PostConstruct method; @Observes parameter (site Parameter).
+5. A `@Produces given` in an object is a LazyVal property; a @Produces def a method; the object's instance and a
+   parameterless def (a property, not a method) are reachable.
+6. The miniature container (MiniContainer.scala, ~100 lines, public Reflection API only) resolves by type and
+   qualifier with @Default semantics, builds OrderService with a qualified dependency, a using-clause dependency
+   satisfied by a given producer, a field injection and @PostConstruct, and delivers an event to an observer.
+7. Under reflectionScope Annotated (scoped run) a class with a user stereotype (OrderService), an object with only
+   member-level @Produces (Producers) and the traits used as bean types (PaymentGateway, UserRepository,
+   Repository) are not described; Reflection.of[OrderService] fails with UnknownTypeException. Requirement RR-5.

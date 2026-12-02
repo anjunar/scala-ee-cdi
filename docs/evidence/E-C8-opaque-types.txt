@@ -1,0 +1,28 @@
+E-C8, 2026-12-02, Windows 11, same setup as E-C1 (Reflection 0.1.0-SNAPSHOT, master 72d36b5)
+Question (review finding 4): can AP0 use opaque types as bean types and in injection points with Reflection as built?
+Fixture added to spikes/registry-probe/app/.../Beans.scala: opaque type DatabaseUrl = String;
+object OpaqueProducers { @Produces given DatabaseUrl = ...; @Produces def describe(url: DatabaseUrl): String };
+@Dependent class UsesOpaque(val label: String)(using url: DatabaseUrl). Probe lines P7 in Probe.scala.
+Command: sbt --server -batch "app/run"; raw log docs/evidence/E-C8-opaque-run-raw.txt
+
+Generator:
+[reflection] warning R101 app/src/main/scala/probe/app/Beans.scala:78:17: method probe/app/OpaqueProducers.describe(). is not invocable: parameter url: DatabaseUrl is outside the renderable subset
+[reflection] warning R101 app/src/main/scala/probe/app/Beans.scala:80:28: constructor probe/app/UsesOpaque#`<init>`(). is not invocable: parameter url: DatabaseUrl is outside the renderable subset
+
+Run:
+P7 property given_DatabaseUrl:Opaque(probe/app/Beans$package.DatabaseUrl#,ArraySeq()) kind=LazyVal readable=true
+P7 method describe params=Opaque(probe/app/Beans$package.DatabaseUrl#,ArraySeq()) invocability=NotInvocable(parameter url: DatabaseUrl is outside the renderable subset)
+P7 ctor label:Class(java/lang/String#),url:Opaque(probe/app/Beans$package.DatabaseUrl#,ArraySeq()) invocability=NotInvocable(parameter url: DatabaseUrl is outside the renderable subset)
+P7 typeOf[DatabaseUrl]=Opaque(probe/app/Beans$package.DatabaseUrl#,ArraySeq()) equalsCtorParam=true
+P7 produced value read: jdbc:h2:mem:probe
+P7 failed: NotInvocableException: probe.app.UsesOpaque.<init>(label: String, url: DatabaseUrl) is not invocable: parameter url: DatabaseUrl is outside the renderable subset
+
+Findings:
+1. The generator and the TypeToken macro both represent the opaque type as Type.Opaque, and they are equal
+   (typeOf[DatabaseUrl] equals the constructor parameter's type): representation and resolution by equality work.
+2. A producer property of opaque type (a `given`) is readable: the produced value can be obtained.
+3. A constructor or method with a parameter of opaque type is NOT invocable: R101 "outside the renderable subset";
+   Constructor.newInstance raises NotInvocableException. Reflection's 16.6 lists members with opaque types in their
+   signature as unsupported "at first"; ADR-026 assigns closing such limits to its phases 1 and 4.
+Consequence: injecting an opaque-typed dependency needs a Reflection renderer change (RR-20 of the CDI document);
+AP0 must not depend on it.
