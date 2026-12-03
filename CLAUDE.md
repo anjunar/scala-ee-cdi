@@ -7,8 +7,10 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-03): architecture draft 0.11; AP0 and phase C1 are built (the document's status line,
-`docs/phase-c1/report.md`). Everything starts from `docs/ARCHITECTURE.md`.
+State (2026-12-03): architecture draft 0.12; AP0 and phase C1 are built, the bean metadata of S §5.5.8 included (the
+document's status line, `docs/phase-c1/report.md`); the first CI run (Linux and Windows) waits for the owner's push.
+Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the session that built
+phase C1 (state, open items, how to verify, measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
 requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
@@ -105,7 +107,7 @@ so far are recorded in `docs/evidence/E-C7-owner-decisions.md`.
 ## Repository and commits
 
 The owner manages the repository and its remote himself. **Do not create repositories, add remotes or push.** Commit
-only when the owner asks for it.
+only when the owner asks for it, directly on `master`: never create a branch (the owner's rule of 2026-12-02).
 
 ## Agents and models
 
@@ -118,6 +120,7 @@ only when the owner asks for it.
 
 ## Next step
 
-AP0 (section 17) and phase C1 (18.4) are built. Phase C2 (normal scopes, interception) waits for Reflection's
-generated proxies (decided 2026-12-03) and starts with a check of RR-1 to RR-4, RR-18, RR-21, RR-22, RR-26 and RR-27
-against them (section 14).
+AP0 (section 17) and phase C1 (18.4) are built; open for phase C1 is the first CI run on Linux and Windows after the
+owner's push (`docs/phase-c1/report.md`, section 6, which also lists what was left for later phases). Phase C2 (normal
+scopes, interception) waits for Reflection's generated proxies (decided 2026-12-03) and starts with a check of RR-1 to
+RR-4, RR-18, RR-21, RR-22, RR-26 and RR-27 against them (section 14).
