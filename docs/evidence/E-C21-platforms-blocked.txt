@@ -1,0 +1,53 @@
+E-C21, 2026-12-03, Windows 11, Git Bash; Scala EE Reflection read only (git show, git log, git merge-base, ls of the
+local Ivy repository).
+
+What: phase C1, milestone M5 (architecture document 18.4): scala-ee-annotation and scala-ee-cdi-api cross-built for
+Scala.js and Scala Native, with a link check per platform (13.3, 18.2 phase C1). Result: not buildable with the
+artifacts Reflection publishes; requirement RR-25 raised; the owner decided to have Reflection publish first.
+
+== What M5 needs from Reflection ==
+Both modules depend on scala-ee-reflection-api (the API takes Reflection's Type, TypeToken, Annotation, Member,
+ClassDescriptor; scala-ee-annotation takes @reflect and @notInherited), and both enable Reflection's plugin
+(reflectionScope Annotated). On Scala.js and Scala Native they need scala-ee-reflection-api_sjs1_3 and
+scala-ee-reflection-api_native0.5_3, and the link check's program needs the runtime as well.
+
+== What Reflection publishes ==
+1. The local Ivy repository holds, of Reflection, only scala-ee-reflection-api_3, -runtime_3, -compiler_3 and
+   sbt-scala-ee-reflection_sbt2_3 (ls ~/.ivy2/local/com.anjunar/); the plugin JAR is dated 2026-12-02 21:52.
+2. Reflection's build.sbt at cf90778 (the commit CI pins) and at master f40e476 (git show <commit>:build.sbt):
+     lazy val otherPlatformSettings = Seq(
+       publish / skip                  := true,
+       Test / unmanagedSourceDirectories := Nil
+     )
+   used by the .jsPlatform and .nativePlatform rows of scalaEeReflectionApiMatrix and scalaEeReflectionRuntimeMatrix;
+   its comment: the JVM rows "are the published, tested ones; the Scala.js and Scala Native rows (...JS, ...Native) are
+   linked into the link-check program ap0LinkCheck". The cross-build itself exists since Reflection's phase 3,
+   milestones 3 and 7 (28b5dc5, 2026-12-02 16:23), with the link pass of the plugin (the local plugin JAR has
+   reflectionModuleList, ReflectLink and reflect-link: checked with unzip and strings).
+3. So the capability is built, only not published: RR-25 (section 14), Reflection phase 3 (packaging), P0 for phase C1.
+
+== What in the API is JVM-only (grep over scala-ee-annotation/src and scala-ee-cdi-api/src) ==
+- spi/CDI.scala: CDIProvider.load() uses java.util.ServiceLoader with classOf[CDIProvider]. Scala.js has no
+  ServiceLoader; on both platforms the runtime is not part of phase C1 anyway (13.3: "written to cross-compile; linked
+  and tested after 1.0"). This is the one place that needs a platform seam, as Reflection's Discovery has one
+  (src/main/scalajvm, src/main/scalajs, src/main/scalanative).
+- Class[?] in @Typed(classOf[A]) and @WithAnnotations(classOf[A]): classOf exists on Scala.js and Scala Native; the
+  container reads the values through Reflection's ClassRef. No change needed.
+- Nothing else: no java.util.concurrent, threads, @volatile or synchronized in either module; Events.scala mentions
+  CompletionStage and Executor only in a comment (ADR-C10: Future and ExecutionContext).
+
+== Decision ==
+The owner was asked, in German, with three options: (1) have Reflection publish its master into the local Ivy
+repository, the Scala.js and Scala Native rows included (RR-25), which also brings Reflection's phase 5 that phase C2
+waits for; M5 pauses until then; recommended. (2) prepare M5 on the JVM: the provider lookup platform-neutral, checked on
+the JVM and in a native image, cross-build and link check later. (3) put M5 back and continue with M6.
+Answer: "Reflection publizieren lassen (Empfohlen)".
+This project does not change Reflection's repository (CLAUDE.md); publishing Reflection is the owner's or Reflection's
+session's.
+
+== What M5 does once RR-25 is published ==
+- scala-ee-annotation and scala-ee-cdi-api as projectMatrix (JVM rows keeping their project ids annotation and api),
+  sbt-scalajs 1.23.0 and sbt-scala-native 0.5.13 as Reflection uses them.
+- The provider lookup behind a platform seam: ServiceLoader on the JVM as today (the native image and the agent trace of
+  check 14 rely on it); on Scala.js and Scala Native the module lists Reflection generates for linked programs.
+- A link-check program over the API on the three platforms with identical lines, in scripts/verify-ap0.sh and CI.
