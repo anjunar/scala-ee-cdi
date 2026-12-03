@@ -1,0 +1,6 @@
+C11 C102 error com.acme.broken.Factory.anything:
+C11 C103 error com.acme.broken.Frozen.wheel:
+C11 C101 error com.acme.broken.TwoDoors:
+C11 C202 error com.acme.broken.Axle(wheel):
+C11 C201 error com.acme.broken.Car(engine):
+C11 C203 error com.acme.broken.Chicken:

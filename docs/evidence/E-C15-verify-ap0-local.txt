@@ -1,0 +1,18 @@
+== compile every module
+== checks 1 to 11 and 13: the conformance program on the JVM
+   82 lines as expected
+== check 11: the broken application's bootstrap
+== check 12: build-time validation
+== check 14: forbidden-API scan
+summary classes=243 forbidden=0
+== check 15: the deployment report, twice
+   byte-identical, 27 lines
+== native image of the conformance program (no metadata file)
+   82 lines identical to the JVM's
+== check 14: agent trace of the JVM run
+verify-ap0: every check passed (with the native image)
+
+real	2m8.153s
+user	0m4.065s
+sys	0m4.579s
+script-exit=0

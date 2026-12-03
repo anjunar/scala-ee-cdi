@@ -1,0 +1,82 @@
+C0 bootstrap ok
+C8 Metrics (@Singleton) created lazily
+C9 Startup observed
+C1 beans 24
+C1 bean Ap0Extension types=[Any, Ap0Extension, Extension, Object] qualifiers=[@Default, @Qualifiers.Any] scope=ApplicationScoped
+C1 bean Ap0Extension types=[Any, Greeter] qualifiers=[@Default, @Named(value="greeter"), @Qualifiers.Any] scope=Singleton name=greeter
+C1 bean AsyncObservers types=[Any, AsyncObservers, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
+C1 bean AuditLog types=[Any, AuditLog, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean Config types=[Any, AutoCloseable, Connection, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean Config types=[Any, Clock, Object] qualifiers=[@Default, @Named(value="clock"), @Qualifiers.Any] scope=Dependent name=clock
+C1 bean Config types=[Any, Config.type, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
+C1 bean Config types=[Any, DatabaseUrl] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean Config types=[Any, Object, String] qualifiers=[@Default, @Named(value="db"), @Qualifiers.Any] scope=Dependent name=db
+C1 bean EuWarehouse types=[Any, EuWarehouse, Object, Warehouse] qualifiers=[@Qualifiers.Any, @Region(code = Str(eu), note = Str(Frankfurt))] scope=Dependent
+C1 bean FastGateway types=[Any, FastGateway, Object, PaymentGateway] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent alternative
+C1 bean InMemoryOrders types=[Any, InMemoryOrders, Object, OrderRepository] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean JournalOrders types=[Any, JournalOrders, Object, OrderRepository] qualifiers=[@Default, @Named(value="journalOrders"), @Qualifiers.Any] scope=Dependent name=journalOrders
+C1 bean LoudSpeaker types=[Any, Object, Speaker] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean MailNotifier types=[Any, MailNotifier, Notifier, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent alternative
+C1 bean MemoryStore types=[Any, MemoryStore[MemoryStore#0], Object, Store[MemoryStore#0]] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean Metrics types=[Any, Metrics, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
+C1 bean OrderService types=[Any, Object, OrderService] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
+C1 bean PremiumGateway types=[Any, Object, PaymentGateway, PremiumGateway] qualifiers=[@Premium(), @Qualifiers.Any] scope=Dependent
+C1 bean SmsNotifier types=[Any, Notifier, Object, SmsNotifier] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent alternative
+C1 bean Stamp types=[Any, Object, Stamp] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean StandardGateway types=[Any, Object, PaymentGateway, StandardGateway] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean TwoConstructors types=[Any, Object, TwoConstructors] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
+C1 bean UsWarehouse types=[Any, Object, UsWarehouse, Warehouse] qualifiers=[@Qualifiers.Any, @Region(code = Str(us))] scope=Dependent
+C2 Typed LoudSpeaker as Speaker resolvable=true
+C2 Typed LoudSpeaker as Loud unsatisfied=true
+C2 opaque DatabaseUrl=jdbc:h2:mem:ap0
+C2 String beans=jdbc:h2:mem:ap0 (@Named(db) has @Default too, S §2.3.1; the opaque DatabaseUrl is not a String)
+C2 generic MemoryStore as Store[String]=memory
+C3 @Premium PaymentGateway=premium:3
+C3 @Named("clock") Clock zone=Z
+C3 @Region(eu, note ignored)=eu
+C3 @Region(us)=us
+C3 @Region(asia) unsatisfied=true
+C3 @Named default name journalOrders=true
+C3 @Qualifiers.Any PaymentGateway count=3
+C5 producer method made a connection to jdbc:h2:mem:ap0
+C4 constructor of OrderService: gateway, Instance and using clause injected, connection=jdbc:h2:mem:ap0
+C7 AuditLog created, injection point member=audit
+C4 initializer method after fields: audit set=true, events set=true
+C4 @PostConstruct after injection: stamp zone=Z
+C8 same OrderService instance=true
+C4 secondary @Inject constructor=secondary:fast:1
+C9 place=premium:7
+C6 JournalOrders saved premium:7
+C7 AuditLog created, injection point member=<none>
+C9 AuditLog(priority 10) observed premium:7
+C7 @PreDestroy of a dependent AuditLog
+C9 Metrics(default priority) observed DomainEvent premium:7 amount=7
+C7 AuditLog created, injection point member=<none>
+C9 AuditLog(priority 10) observed premium:7/premium
+C7 @PreDestroy of a dependent AuditLog
+C9 Metrics(default priority) observed DomainEvent premium:7/premium amount=70
+C9 Metrics observed @Premium OrderPlaced premium:7/premium amount=70
+C9 conditional observer got late
+C9 async failed with ObserverException, suppressed=1
+C9 async observer ran on a virtual thread=true
+C6 OrderRepository ambiguous=true unsatisfied=false
+C6 iteration=InMemoryOrders,JournalOrders
+C6 handles=InMemoryOrders,JournalOrders
+C6 InMemoryOrders saved via handle
+C7 AuditLog created, injection point member=<none>
+C7 @PreDestroy of a dependent AuditLog
+C6 get on ambiguous=AmbiguousResolutionException
+C10 PaymentGateway=fast:1
+C10 Notifier with two alternatives of priority 5 ambiguous=true
+C13 synthetic Greeter=hello from a synthetic bean
+C13 events BeforeBeanDiscovery x1, ProcessAnnotatedType x20, AfterTypeDiscovery x1, ProcessBean x22, AfterBeanDiscovery x1, ProcessBean x1, AfterDeploymentValidation(Run) x1
+C13 CDI.current is this container=true
+C1 not a bean: Ignored (@Vetoed) true
+C1 not a bean: VetoedByExtension true
+C1 not a bean: ImplementsScopedTrait (scope via trait) true
+C9 Shutdown observed
+C8 @PreDestroy of the @Singleton OrderService at shutdown
+C7 @PreDestroy of a dependent AuditLog
+C5 disposer closed the connection jdbc:h2:mem:ap0
+C13 BeforeShutdown observed
+C0 shutdown done

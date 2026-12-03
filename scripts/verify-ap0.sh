@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Runs the checks of AP0 (architecture document 17.4) and compares their results with the expected files in
+# ap0/expected/. The same script runs locally (Git Bash on Windows) and in CI (Linux and Windows, .github/workflows/ci.yml).
+#
+#   checks 1 to 11, 13  the conformance program on the JVM: its C-lines equal ap0/expected/conformance.txt
+#   check 11            the broken application's bootstrap fails with the problems of ap0/expected/broken.txt
+#   check 12            cdiValidate passes ap0-lib (library level) and ap0-app, and fails ap0-broken with the same problems
+#   check 14            the forbidden-API scan (scripts/forbidden-api.sh); with --native also the agent trace
+#   check 15            cdiReport twice, byte for byte; with --native the native image's lines equal the JVM's
+#
+# Usage: scripts/verify-ap0.sh [--native]
+# Environment: SBT (default "sbt --server -batch"); NATIVE_IMAGE (default: native-image, else native-image.cmd).
+# Logs go to target/verify-ap0/. Exit 0 when every check passes.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+SBT="${SBT:-sbt --server -batch}"
+out="target/verify-ap0"
+mkdir -p "$out"
+native=false
+[ "${1:-}" = "--native" ] && native=true
+
+step() { echo "== $*"; }
+fail() { echo "FAILED: $*"; exit 1; }
+# Runs sbt with the given commands; on failure shows the end of the log. Usage: sbtrun <log> <command>...
+sbtrun() {
+  local log="$1"; shift
+  if ! $SBT "$@" > "$log" 2>&1; then tail -40 "$log"; return 1; fi
+}
+lines() { grep -E "$1" "$2" | sed 's/\r$//' || true; }
+
+step "compile every module"
+sbtrun "$out/compile.log" compile Test/compile || fail "compile"
+
+step "checks 1 to 11 and 13: the conformance program on the JVM"
+sbtrun "$out/app-run.log" ap0App/run || fail "ap0App/run"
+lines '^C[0-9]' "$out/app-run.log" > "$out/jvm-lines.txt"
+diff ap0/expected/conformance.txt "$out/jvm-lines.txt" || fail "conformance lines differ from ap0/expected/conformance.txt"
+echo "   $(wc -l < "$out/jvm-lines.txt") lines as expected"
+
+step "check 11: the broken application's bootstrap"
+sbtrun "$out/broken-run.log" ap0Broken/run || fail "ap0Broken/run"
+lines '^C11 ' "$out/broken-run.log" | awk '{print $1, $2, $3, $4}' > "$out/broken-lines.txt"
+diff ap0/expected/broken.txt "$out/broken-lines.txt" || fail "broken lines differ from ap0/expected/broken.txt"
+
+step "check 12: build-time validation"
+# `show` prints the task's result, also on a cache hit (ap0App/run has already validated ap0-app), when nothing is logged.
+sbtrun "$out/validate.log" "show ap0Lib/cdiValidate" "show ap0App/cdiValidate" || fail "cdiValidate of ap0-lib or ap0-app"
+grep -q "summary level=library beans=5 errors=0" "$out/validate.log" || fail "ap0-lib: unexpected summary"
+grep -q "summary level=application beans=24 errors=0" "$out/validate.log" || fail "ap0-app: unexpected summary"
+if $SBT ap0Broken/cdiValidate > "$out/validate-broken.log" 2>&1; then fail "cdiValidate passed ap0-broken"; fi
+# "[error] C102 error <subject>: ..." from the forked validator, in the order of ap0/expected/broken.txt
+grep -E '^\[error\] C[0-9]{3} error ' "$out/validate-broken.log" | sed 's/\r$//' | awk '{print "C11", $2, $3, $4}' | awk '!seen[$0]++' > "$out/validate-broken-lines.txt"
+diff ap0/expected/broken.txt "$out/validate-broken-lines.txt" || fail "cdiValidate of ap0-broken reports other problems than the bootstrap"
+
+step "check 14: forbidden-API scan"
+sbtrun "$out/package.log" annotation/package api/package runtime/package validator/package || fail "package"
+scripts/forbidden-api.sh | tee "$out/forbidden-api.txt" | tail -1
+
+step "check 15: the deployment report, twice"
+report="target/out/jvm/scala-3.9.0/ap0-app/cdi-report.txt"
+sbtrun "$out/report-1.log" ap0App/cdiReport || fail "cdiReport"
+cp "$report" "$out/cdi-report-1.txt"
+sbtrun "$out/report-2.log" ap0App/cdiReport || fail "cdiReport"
+cp "$report" "$out/cdi-report-2.txt"
+cmp "$out/cdi-report-1.txt" "$out/cdi-report-2.txt" || fail "the deployment report differs between two runs"
+echo "   byte-identical, $(wc -l < "$out/cdi-report-1.txt") lines"
+
+if $native; then
+  step "native image of the conformance program (no metadata file)"
+  sbtrun "$out/classpath.log" ap0App/writeClasspath || fail "writeClasspath"
+  cp="$(cat target/native/ap0-app.cp)"
+  tool="${NATIVE_IMAGE:-$(command -v native-image || command -v native-image.cmd || true)}"
+  [ -n "$tool" ] || fail "native-image not found (set NATIVE_IMAGE)"
+  "$tool" -cp "$cp" -J-Xmx6g --exact-reachability-metadata -H:+ReportExceptionStackTraces -o target/native/ap0 \
+    com.acme.app.Conformance > "$out/native-build.log" 2>&1 || { tail -40 "$out/native-build.log"; fail "native-image"; }
+  exe="target/native/ap0"; [ -f "$exe.exe" ] && exe="$exe.exe"
+  "$exe" > "$out/native-run.log" 2> "$out/native-run.err" || fail "the native image failed"
+  lines '^C[0-9]' "$out/native-run.log" > "$out/native-lines.txt"
+  diff "$out/jvm-lines.txt" "$out/native-lines.txt" || fail "native lines differ from the JVM's"
+  echo "   $(wc -l < "$out/native-lines.txt") lines identical to the JVM's"
+
+  step "check 14: agent trace of the JVM run"
+  rm -rf target/agent
+  java -agentlib:native-image-agent=config-output-dir=target/agent -cp "$cp" com.acme.app.Conformance > "$out/agent-run.log" 2>&1 \
+    || fail "the JVM run under the agent"
+  grep -o '"glob": *"[^"]*"' target/agent/reachability-metadata.json | sed 's/"glob": *//; s/"//g' | sort > "$out/agent-resources.txt"
+  printf '%s\n' META-INF/services/com.anjunar.scalaee.cdi.spi.CDIProvider \
+    META-INF/services/com.anjunar.scalaee.reflection.spi.MetadataModule \
+    META-INF/services/com.anjunar.scalaee.reflection.spi.ReflectionProvider | sort > "$out/agent-expected.txt"
+  diff "$out/agent-expected.txt" "$out/agent-resources.txt" || fail "the agent recorded other resources"
+fi
+
+echo "verify-ap0: every check passed$($native && echo ' (with the native image)')"

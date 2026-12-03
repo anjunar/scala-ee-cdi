@@ -1,0 +1,55 @@
+E-C15, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash,
+Scala EE Reflection 0.1.0-SNAPSHOT (master cf90778541c1477efeee73150f71879e24c90a80).
+
+What: the AP0 checks as one script with expected results in the repository, and a CI workflow that runs it on Linux and
+Windows (17.6 criterion 1), since this machine cannot run Linux (E-C14).
+
+== scripts/verify-ap0.sh [--native] ==
+Expected results: ap0/expected/conformance.txt (the 82 C-lines of E-C12) and ap0/expected/broken.txt (code and subject
+of the six problems of check 11, without the message text, which carries "§" and so depends on the console encoding).
+Steps: compile; ap0App/run, C-lines against conformance.txt; ap0Broken/run, C11 lines against broken.txt;
+`show ap0Lib/cdiValidate` and `show ap0App/cdiValidate` (their summaries: library 5 beans, application 24 beans, no
+error), ap0Broken/cdiValidate must fail with the problems of broken.txt; the forbidden-API scan; ap0App/cdiReport twice,
+cmp; with --native: native-image without metadata, its C-lines against the JVM's, and the agent trace's resources
+against the three ServiceLoader files.
+
+First local run: stopped at check 12, "FAILED: ap0-app: unexpected summary". ap0App/run had already run cdiValidate
+(an application's run depends on it), so the second call was a cache hit and logged no summary. The script now reads
+the task's result with `show`, which sbt prints also on a cache hit.
+
+Second local run (Git Bash, private SBT_LOCAL_CACHE, NATIVE_IMAGE=D:\Development\graalvm-25.3.4.1+1.1\bin\native-image.cmd):
+Command: scripts/verify-ap0.sh --native
+Output (docs/evidence/E-C15-verify-ap0-local.txt):
+  == compile every module
+  == checks 1 to 11 and 13: the conformance program on the JVM
+     82 lines as expected
+  == check 11: the broken application's bootstrap
+  == check 12: build-time validation
+  == check 14: forbidden-API scan
+  summary classes=243 forbidden=0
+  == check 15: the deployment report, twice
+     byte-identical, 27 lines
+  == native image of the conformance program (no metadata file)
+     82 lines identical to the JVM's
+  == check 14: agent trace of the JVM run
+  verify-ap0: every check passed (with the native image)
+  real 2m8.153s, exit 0
+
+== .github/workflows/ci.yml ==
+One job per runner (ubuntu-latest, windows-latest): check out this repository and Scala EE Reflection side by side
+(Reflection at cf90778541c1477efeee73150f71879e24c90a80, with the token of the secret REFLECTION_TOKEN: Reflection's
+repository is private, `gh repo view anjunar/scala-ee-reflection --json visibility` answers PRIVATE, so the job's own
+token cannot check it out); GraalVM for
+JDK 25 with native-image (graalvm/setup-graalvm v1); sbt 2.1.2 (sbt/setup-sbt v1); on Linux build-essential and
+zlib1g-dev; publishLocal of scalaEeReflectionApi, -Runtime, -Compiler and sbtScalaEeReflection into the runner's local
+Ivy repository, as Reflection's own scripts/verify-sample.ps1 does; scripts/verify-ap0.sh --native; the logs as an
+artifact. Toolchain steps and action versions follow Reflection's CI, which passed on both runners (Reflection's
+phase-3 report, section 16).
+Not run: it runs when the owner pushes; nothing is pushed from here (CLAUDE.md).
+
+Findings:
+1. Every AP0 check runs from one command and compares against expected files in the repository; locally on Windows all
+   pass in about two minutes with the native image.
+2. A check that needs a task's output must ask for the task's result (`show`), not parse its log: sbt 2 replays a
+   cached result without the log lines.
+3. Linux is covered by the workflow once it runs; until then 17.6 criterion 1 is met for Windows only.

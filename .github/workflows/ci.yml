@@ -1,0 +1,98 @@
+# Continuous integration of the AP0 checks (architecture document 17.4, 17.6 criterion 1: Windows and Linux).
+# Scala EE CDI consumes Scala EE Reflection's published 0.1.0-SNAPSHOT artifacts from the local Ivy repository
+# (project/plugins.sbt). CI has no such repository, so each job checks out Reflection at the commit this build was
+# verified against, publishes its four artifacts into the runner's local Ivy repository, and then runs
+# scripts/verify-ap0.sh --native, the same script as on a developer's machine.
+#
+# Reflection is read-only for this project: CI only builds and publishes it on the runner. Its repository is private
+# (checked 2026-12-03), so the secret REFLECTION_TOKEN must hold a token with read access to its contents; the job's
+# own token cannot read another private repository.
+#
+# Toolchain as in Reflection's CI (its .github/workflows/ci.yml): GraalVM for JDK 25 with native-image, sbt 2.1.2,
+# one-shot `sbt --server -batch` invocations; action versions as Reflection's CI documents them (checkout v7,
+# setup-graalvm v1, setup-sbt v1, upload-artifact v7).
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Scala EE Reflection master after the phase-3 follow-up (architecture document 3.1, "Builds on").
+  REFLECTION_REF: cf90778541c1477efeee73150f71879e24c90a80
+
+jobs:
+  ap0:
+    name: AP0 checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      SBT_OPTS: -Xmx4g -Xss4M
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out Scala EE CDI
+        uses: actions/checkout@v7
+        with:
+          path: scala-ee-cdi
+
+      - name: Check out Scala EE Reflection
+        uses: actions/checkout@v7
+        with:
+          repository: anjunar/scala-ee-reflection
+          ref: ${{ env.REFLECTION_REF }}
+          path: scala-ee-reflection
+          token: ${{ secrets.REFLECTION_TOKEN || github.token }}
+
+      - name: GraalVM for JDK 25 with native-image
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: 'sbt'
+
+      - name: sbt launcher
+        uses: sbt/setup-sbt@v1
+        with:
+          sbt-runner-version: 2.1.2
+          disk-cache: false
+
+      - name: Native toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential zlib1g-dev
+
+      - name: Toolchain versions
+        run: |
+          java -version
+          if [ "$RUNNER_OS" = "Windows" ]; then native-image.cmd --version; else native-image --version; fi
+          git config --get core.autocrlf || true
+
+      - name: Publish Scala EE Reflection into the runner's local Ivy repository
+        working-directory: scala-ee-reflection
+        run: >-
+          sbt --server -batch
+          'scalaEeReflectionApi/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal'
+
+      - name: AP0 checks 1 to 15, JVM and native image
+        working-directory: scala-ee-cdi
+        run: scripts/verify-ap0.sh --native
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-ap0-${{ matrix.os }}
+          path: |
+            scala-ee-cdi/target/verify-ap0/
+            scala-ee-cdi/target/agent/
+          if-no-files-found: ignore
