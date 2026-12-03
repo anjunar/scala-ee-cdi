@@ -33,6 +33,9 @@ private[runtime] object Codes:
   final val TwoDisposers            = "C122" // S §3.4.2
   final val InitializerParameters   = "C123" // S §3.7
   final val TypedNotBeanType        = "C124" // S §2.2.2
+  final val BindingNotInterceptable = "C125" // 9.5: a binding on a method neither the container calls nor a proxy reaches
+  final val InterceptorMethod       = "C126" // Interceptors 2.2 §2.5: one InvocationContext parameter
+  final val InterceptorDefinition   = "C127" // S §9.2: bindings, one method per kind, no producers or observers
   final val NotSupportedYet         = "C190" // a feature of a later phase (normal scopes, interceptors: phase C2)
   final val ExtensionInstance       = "C191" // 10.1
   final val ExtensionObserver       = "C192" // S §11.5
@@ -46,6 +49,7 @@ private[runtime] object Codes:
   // warnings
   final val TraitAnnotation         = "C301" // 4.8: CDI ignores type-level annotations on traits
   final val ScopeFromTraitOnly      = "C302" // 4.8: a class that would be a bean only through a trait's annotation
+  final val BusinessInterception    = "C303" // 9.3: @AroundInvoke on application calls needs proxies (phase C2)
 
 /** Collects the diagnostics of one bootstrap, in the order they are found. */
 private[runtime] final class Problems:

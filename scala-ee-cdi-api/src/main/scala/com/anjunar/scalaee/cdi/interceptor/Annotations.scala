@@ -2,13 +2,24 @@ package com.anjunar.scalaee.cdi.interceptor
 
 import scala.annotation.StaticAnnotation
 
+import com.anjunar.scalaee.reflection.{Annotation, Constructor, Member}
 import com.anjunar.scalaee.reflection.annotation.{notInherited, reflect}
 
-// jakarta.interceptor in Scala types (architecture document 9, 11.2), the part AP0 needs: `@Nonbinding` for qualifier
-// members and the priority constants. Interceptors themselves are phase C1 (lifecycle, @AroundConstruct) and C2
-// (@AroundInvoke, which needs Reflection phase 5); AP0 reports an `@Interceptor` class as not supported yet.
+// jakarta.interceptor in Scala types (architecture document 9, 11.2, 11.3). Phase C1 runs interceptors without any
+// proxy (9.3): @AroundConstruct, @PostConstruct and @PreDestroy around a bean's creation and destruction, and
+// @AroundInvoke around the business methods the container calls itself (producers, disposers, observers). Interceptors
+// of business methods that application code calls need Reflection's proxies (phase C2).
 
-/** Marks an interceptor class (Interceptors 2.2 §2.1); enabled by `@Priority` (9.1). Bean-defining (S §2.5.1). */
+/** Marks an interceptor class (Interceptors 2.2 §2.1); enabled by `@Priority` (9.1). Bean-defining (S §2.5.1).
+  *
+  * {{{
+  * @Interceptor @Logged @Priority(Interceptor.Priority.Application)
+  * class LoggingInterceptor(log: Logger):
+  *   @AroundInvoke def around(ctx: InvocationContext): Any =
+  *     log.info("enter " + ctx.member.map(_.name).getOrElse("?"))
+  *     ctx.proceed()
+  * }}}
+  */
 @reflect @notInherited
 final class Interceptor extends StaticAnnotation
 
@@ -32,3 +43,48 @@ final class InterceptorBinding extends StaticAnnotation
 /** A member of a qualifier or interceptor binding that is ignored when instances are compared (S §5.2.6, §8.4). */
 @reflect @notInherited
 final class Nonbinding extends StaticAnnotation
+
+/** Marks the method of an interceptor class that interposes on business methods (Interceptors 2.2 §2.5): one parameter
+  * of type [[InvocationContext]], result `Any`.
+  */
+@reflect @notInherited
+final class AroundInvoke extends StaticAnnotation
+
+/** Marks the method of an interceptor class that interposes on the construction of the target (Interceptors 2.2 §2.4):
+  * one parameter of type [[InvocationContext]]; `proceed()` creates the target and returns it.
+  */
+@reflect @notInherited
+final class AroundConstruct extends StaticAnnotation
+
+/** The context of an interception (Interceptors 2.2 §2.4, 11.3), in Scala types. Each interceptor gets its own context
+  * object; `proceed` passes on to the next interceptor, the last calls the target.
+  */
+trait InvocationContext:
+
+  /** The target instance; `None` in `@AroundConstruct` before `proceed()`. */
+  def target: Option[Any]
+
+  /** The intercepted method or property: Reflection's member, never `java.lang.reflect.Method`. `None` for
+    * `@AroundConstruct`, and for a lifecycle callback when the target class declares no callback method.
+    */
+  def member: Option[Member]
+
+  /** The constructor, in `@AroundConstruct` only. */
+  def constructor: Option[Constructor[?]]
+
+  /** The arguments of the call: the constructor's for `@AroundConstruct`, empty for lifecycle callbacks. */
+  def parameters: Seq[Any]
+
+  /** Proceeds with the current arguments. */
+  def proceed(): Any
+
+  /** Proceeds with other arguments (Jakarta's `setParameters` followed by `proceed`): their number and run-time classes
+    * are checked by Reflection's dispatcher when the target is called.
+    */
+  def proceedWith(parameters: Seq[Any]): Any
+
+  /** Data shared by the interceptors of one call. */
+  def contextData: scala.collection.concurrent.Map[String, Any]
+
+  /** The interceptor bindings of the intercepted method and class (Interceptors 2.2 §2.4, CDI 4.0). */
+  def interceptorBindings: Set[Annotation]

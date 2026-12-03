@@ -1,0 +1,53 @@
+E-C17, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash,
+Scala EE Reflection 0.1.0-SNAPSHOT (master cf90778).
+
+What: phase C1, milestone M2 (architecture document 18.4): interception without proxies (9.3).
+
+Built:
+- scala-ee-cdi-api, package cdi.interceptor: @AroundInvoke, @AroundConstruct and the trait InvocationContext (target,
+  member: Option[Member], constructor, parameters, proceed(), proceedWith(parameters), contextData,
+  interceptorBindings); the 11.3 listing had `member: Member`, which cannot express @AroundConstruct and a lifecycle
+  callback without a target method, where Jakarta returns null.
+- scala-ee-cdi-runtime, Interception.scala: InterceptorInfo (an interceptor class as a @Dependent managed bean, its
+  bindings as keys with @Nonbinding members removed, its priority and interceptor methods), Chain (the interceptors of
+  one interception point by priority, run through Reflection's dispatchers, a context object per interceptor sharing
+  contextData and the target), BeanInterception (the interceptors one bean's instances need and its lifecycle chains).
+- Bootstrap: interceptor classes are defined before the beans (S §9.5 needs every enabled interceptor); an interceptor
+  without @Priority is not enabled; bindings come from the class (its own, inherited by CDI's rules, its
+  stereotypes') and from the method; @AroundConstruct, @PostConstruct and @PreDestroy chains from the class's
+  bindings; @AroundInvoke chains around producer methods, disposer methods and observer methods. Checks: C125 (a
+  binding on a method the container does not call: needs a proxy, phase C2), C126 (an interceptor method without one
+  InvocationContext parameter), C127 (an interceptor without binding, with two methods of a kind, or with a producer
+  or observer), warning C303 (a class-level binding to an @AroundInvoke interceptor intercepts only the container's
+  own calls until phase C2).
+- Instances (ADR-C17): each intercepted instance gets one instance of each interceptor its chains need, created before
+  the target, as dependents of the target's creational context, and registered by the target's identity; producer,
+  disposer and observer calls look them up there. Objects are receivers through the singleton context, so their
+  interceptors are created once.
+
+Command (Git Bash, private SBT_LOCAL_CACHE): sbt "tests/run"; then scripts/verify-ap0.sh --native.
+First run of the new cases: every one passed. One formatting fix in the suite (section labels "S S §7.2").
+The lines of the new cases (from scala-ee-cdi-tests/expected.txt):
+  S Interceptors 2.2 §2.4, §2.6 ok @AroundConstruct around the constructor, then @PostConstruct of the interceptor before the target's: Vector(around construct: target before=false, constructor=true, target constructed, around con
+  S Interceptors 2.2 §2.6 ok @PreDestroy of the interceptor before the target's: Vector(interceptor @PreDestroy, target @PreDestroy)
+  S §7.2, Interceptors 2.2 §5 ok an observer call is intercepted: interceptors by priority, shared contextData, proceedWith: Vector(first around on(1 argument(s)), bindings=Invoked, second around on, contextData=first, observed AB
+  S §7.2 ok a producer method call is intercepted (class-level binding of an object): Vector(first around make(1 argument(s)), bindings=Invoked, second around make, contextData=first)
+  S §7.2 ok a disposer method call is intercepted: Vector(first around dispose(1 argument(s)), bindings=Invoked, second around dispose, contextData=first, disposed 2)
+  S §9.5 ok a method-level binding with a @Nonbinding member: (made,Vector(audit around make))
+  N C112 ok two @PostConstruct methods in one class (Interceptors 2.2 §2.7) bootstrap=[C112] validate=[C112] subject=com.anjunar.scalaee.cdi.tests.negative.C112TwoPostConstructs
+  N C125 ok interceptor binding on a method the container does not call (9.5) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125BindingOnBusinessMethod.work
+  N C126 ok interceptor method without an InvocationContext (Interceptors 2.2 §2.5) bootstrap=[C126] validate=[C126] subject=com.anjunar.scalaee.cdi.tests.negative.C126BadSignature.around
+  N C127 ok interceptor without a binding (S §9.2) bootstrap=[C127] validate=[C127] subject=com.anjunar.scalaee.cdi.tests.negative.C127NoBinding
+  N C303 ok @AroundInvoke bound to a class before phase C2, warning (9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ClassBound
+Warnings C303 on standard error for InvokedObserver, InvokedFactory and C303ClassBound, as intended.
+
+Everything together: docs/evidence/E-C17-verify-local.txt: every AP0 check, the forbidden-API scan over 260 classes
+with no finding, "T summary conformance=52 failed=0 negative=39 failed=0", the native test program's 92 lines as
+expected; "verify-ap0: every check passed (with the native image)"; real 2m39.080s, exit 0.
+
+Findings:
+1. Interceptors run without any proxy around construction, the lifecycle callbacks and every business method the
+   container calls itself, on the JVM and in a native image without metadata (9.3 holds as designed).
+2. ADR-C17's structure works without the proxy layer: interceptor instances belong to the intercepted instance and
+   are found by its identity; phase C2's interception proxy will hold the same instances.
+3. InvocationContext.member is an Option in the API (11.3 changed).

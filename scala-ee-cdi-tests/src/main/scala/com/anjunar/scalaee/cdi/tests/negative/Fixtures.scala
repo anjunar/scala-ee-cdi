@@ -4,7 +4,8 @@ import com.anjunar.scalaee.annotation.PostConstruct
 import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent}
 import com.anjunar.scalaee.cdi.event.{Observes, Reception}
 import com.anjunar.scalaee.cdi.inject.*
-import com.anjunar.scalaee.cdi.interceptor.Interceptor
+import com.anjunar.scalaee.annotation.Priority
+import com.anjunar.scalaee.cdi.interceptor.{AroundInvoke, Interceptor, InterceptorBinding, InvocationContext}
 import com.anjunar.scalaee.cdi.spi.*
 
 // The fixtures of the negative suite (architecture document 18.3, 18.4 M1): for each code of the diagnostic catalogue
@@ -107,9 +108,8 @@ object C111Types:
 // C124: @Typed naming a class that is not a bean type (S §2.2.2)
 @Typed(classOf[Service]) @Dependent class C124TypedForeign
 
-// C190: features of later phases: a normal scope, an interceptor
+// C190: a feature of a later phase: a normal scope
 @ApplicationScoped class C190NormalScoped
-@Interceptor class C190Interceptor
 
 // C192: lifecycle observers: one that injects something else than BeanManager, one that throws (S §11.5)
 final class C192InjectingExtension extends Extension:
@@ -147,3 +147,24 @@ trait Box[T]
 // C301: a CDI annotation on a trait (4.8), warning
 @Dependent trait C301AnnotatedTrait
 @Dependent class C301Implementation extends C301AnnotatedTrait
+
+// Interceptors (9.1 to 9.5, phase C1 M2)
+@InterceptorBinding final class Bound extends scala.annotation.StaticAnnotation
+@Interceptor @Bound @Priority(Interceptor.Priority.Application) class BoundInterceptor:
+  @AroundInvoke def around(ctx: InvocationContext): Any = ctx.proceed()
+
+// C125: a binding on a method the container does not call: it needs a proxy (9.5, phase C2)
+@Dependent class C125BindingOnBusinessMethod:
+  @Bound def work(): Unit = ()
+
+// C126: an interceptor method without an InvocationContext parameter (Interceptors 2.2 §2.5)
+@Interceptor @Bound @Priority(Interceptor.Priority.Application) class C126BadSignature:
+  @AroundInvoke def around(): Any = ()
+
+// C127: an interceptor without an interceptor binding (S §9.2)
+@Interceptor @Priority(Interceptor.Priority.Application) class C127NoBinding:
+  @AroundInvoke def around(ctx: InvocationContext): Any = ctx.proceed()
+
+// C303: @AroundInvoke bound to a class: before phase C2 only the container's own calls are intercepted, warning
+@Bound @Dependent class C303ClassBound:
+  def work(): Unit = ()

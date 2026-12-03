@@ -86,7 +86,10 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
     val beans     = ArrayBuffer.empty[BeanImpl[?]]
     val disposers = ArrayBuffer.empty[Disposer]
-    discovered.foreach(d => define(d, beans, observers, disposers))
+    // Interceptors first: every bean's chains are resolved against the complete set of enabled interceptors (S §9.5).
+    val (interceptorClasses, beanClasses) = discovered.partition(isInterceptorClass)
+    interceptorClasses.foreach(defineInterceptor)
+    beanClasses.foreach(d => define(d, beans, observers, disposers))
     phase("bean definitions")
     if observes(Sym.ProcessBean) then beans.toVector.foreach(processBean)
     phase("ProcessBean")
@@ -256,8 +259,6 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         d.fullName,
         "not a bean: it carries a bean-defining annotation only through a trait, which CDI does not inherit (4.8)"
       )
-    else if anns.exists(_.annotationType == Sym.Interceptor) then
-      problems.error(Codes.NotSupportedYet, d.fullName, "interceptors are not supported before phase C1 (lifecycle) and C2 (@AroundInvoke)")
     else
       val isObject     = d.kind == ClassKind.Object
       val defaultScope = if isObject then Sym.Singleton else Sym.Dependent
@@ -269,10 +270,128 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           val produced = producers(b, d)
           produced.foreach(p => p.ips.foreach(_.attach(p)))
           beans ++= produced
-          disposers ++= disposersOf(b, d, produced)
-          for m <- observerMethods(d) do observer(b, m, lifecycleEvent = false).foreach(observers += _)
+          val disposed = disposersOf(b, d, produced)
+          disposers ++= disposed
+          val observing = observerMethods(d).flatMap(m => observer(b, m, lifecycleEvent = false))
+          observers ++= observing
+          intercept(b, d, anns, produced, disposed, observing)
         }
       }
+
+  // ---- interceptors (9.1 to 9.3, phase C1 M2)
+
+  /** The enabled interceptors, known before any bean is defined. */
+  private val interceptors     = ArrayBuffer.empty[InterceptorInfo]
+  private val interceptorBeans = ArrayBuffer.empty[BeanImpl[?]]
+
+  private def isInterceptorClass(d: ClassDescriptor[?]): Boolean = has(d, Sym.Interceptor)
+
+  /** An interceptor class (S §9.2, Interceptors 2.2 §2): its bindings, its priority (no priority: not enabled, S §9.4),
+    * one interceptor method per kind, each with one `InvocationContext` parameter.
+    */
+  private def defineInterceptor(d: ClassDescriptor[?]): Unit =
+    val subject  = d.fullName
+    val anns     = typeLevel(d)
+    val bindings = anns.filter(meta.isInterceptorBinding) ++ anns.filter(meta.isStereotype).flatMap(meta.stereotype(_).bindings)
+    val priority = anns.find(_.annotationType == Sym.Priority).flatMap(Meta.intValue(_, "value"))
+    var ok       = true
+    if bindings.isEmpty then
+      problems.error(Codes.InterceptorDefinition, subject, "an interceptor declares at least one interceptor binding (S §9.2)")
+      ok = false
+    if d.declared.methods.exists(m => has(m, Sym.Produces) || m.parameters.exists(isEventParameter)) ||
+      d.declared.properties.exists(has(_, Sym.Produces))
+    then
+      problems.error(Codes.InterceptorDefinition, subject, "an interceptor declares no producer or observer (S §9.2)")
+      ok = false
+    def method(annotation: SymbolId): Option[Method[?]] =
+      val found = d.methods.filter(has(_, annotation))
+      if found.size > 1 then
+        problems.error(Codes.InterceptorDefinition, subject, "more than one @" + annotation.simpleName + " method: " + found.map(_.name).mkString(", "))
+        ok = false
+      found.headOption.flatMap { m =>
+        val s = subject + "." + m.name
+        if m.parameters.size != 1 || !types.key(m.parameters.head.tpe).contains(Sym.InvocationContext) then
+          problems.error(Codes.InterceptorMethod, s, "an interceptor method takes exactly one InvocationContext (Interceptors 2.2 §2.5)")
+          ok = false
+          None
+        else if !invocable(s, m) then None
+        else Some(m)
+      }
+    val aroundInvoke    = method(Sym.AroundInvoke)
+    val aroundConstruct = method(Sym.AroundConstruct)
+    val postConstruct   = method(Sym.PostConstruct)
+    val preDestroy      = method(Sym.PreDestroy)
+    if ok && priority.isDefined then
+      attributes(subject, anns.filterNot(meta.isInterceptorBinding), beanTypes(d), decapitalize(d.name), Sym.Dependent, None).foreach { attrs =>
+        managedBean(d, attrs, interceptorClass = true).foreach { b =>
+          b.ips.foreach(_.attach(b))
+          interceptorBeans += b
+          interceptors += InterceptorInfo(
+            b.asInstanceOf[ManagedBean[Any]],
+            bindings.map(a => meta.key(a)).toSet,
+            priority.get,
+            aroundInvoke,
+            aroundConstruct,
+            postConstruct,
+            preDestroy
+          )
+        }
+      }
+
+  /** The interceptors bound by `bindings` (S §9.5): enabled, every binding of the interceptor among them, with equal
+    * members but `@Nonbinding` ones; by priority, then by class.
+    */
+  private def chain(kind: InterceptionKind, bindings: Seq[Annotation]): Chain =
+    val keys    = bindings.map(a => meta.key(a)).toSet
+    val matched = interceptors.filter(i => kind.methodOf(i).isDefined && i.bindings.subsetOf(keys)).sortBy(i => (i.priority, i.id))
+    Chain(kind, matched.toVector, bindings.toSet)
+
+  /** Wires the interception of a bean (9.3): lifecycle chains from the class's bindings (its own, inherited by CDI's
+    * rules, and its stereotypes'), `@AroundInvoke` chains for the business methods the container calls itself from the
+    * class's and the method's bindings. A binding on any other method needs a proxy (phase C2): C125; class-level
+    * `@AroundInvoke` interceptors reach application calls only with proxies: warning C303.
+    */
+  private def intercept(
+      b: BeanImpl[?],
+      d: ClassDescriptor[?],
+      anns: Seq[Annotation],
+      produced: Seq[ProducerBean[?]],
+      disposed: Seq[Disposer],
+      observing: Seq[ObserverImpl]
+  ): Unit =
+    val classBindings = anns.filter(meta.isInterceptorBinding) ++ anns.filter(meta.isStereotype).flatMap(meta.stereotype(_).bindings)
+    def bindingsOf(m: Method[?]): Seq[Annotation] = classBindings ++ m.declaredAnnotations.filter(meta.isInterceptorBinding)
+    for p <- produced do
+      p.member match
+        case m: Method[?] => p.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(m))
+        case _            => ()
+    for x <- disposed do x.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(x.method))
+    for o <- observing do o.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(o.method))
+    val containerCalled =
+      produced.map(_.member).collect { case m: Method[?] => m.name } ++ disposed.map(_.method.name) ++ observing.map(_.method.name)
+    for m <- d.declared.methods if m.declaredAnnotations.exists(meta.isInterceptorBinding) && !containerCalled.contains(m.name) do
+      problems.error(
+        Codes.BindingNotInterceptable,
+        b.id + "." + m.name,
+        "an interceptor binding on a method the container does not call itself needs a proxy over a trait that declares it (9.5, phase C2)"
+      )
+    val methodChains = produced.map(_.chain) ++ disposed.map(_.chain) ++ observing.map(_.chain)
+    if chain(InterceptionKind.AroundInvoke, classBindings).interceptors.nonEmpty then
+      problems.warning(
+        Codes.BusinessInterception,
+        b.id,
+        "@AroundInvoke interceptors bound to the class intercept the methods the container calls; calls from application code need proxies (phase C2)"
+      )
+    b match
+      case m: ManagedBean[?] =>
+        val around = chain(InterceptionKind.AroundConstruct, classBindings)
+        val post   = chain(InterceptionKind.PostConstruct, classBindings)
+        val pre    = chain(InterceptionKind.PreDestroy, classBindings)
+        val needed = (Seq(around, post, pre) ++ methodChains).flatMap(_.interceptors).distinct
+        m.interception = BeanInterception(needed, around, post, pre)
+      case o: ObjectBean[?] =>
+        o.interception = BeanInterception.None.copy(needed = methodChains.flatMap(_.interceptors).distinct)
+      case _ => ()
 
   /** The attributes of a class or producer (S §2): scope, qualifiers with `@Qualifiers.Any` and `@Default`, name,
     * stereotypes, alternative and priority, bean types restricted by `@Typed`.
@@ -367,7 +486,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       if injected.nonEmpty || callbacks.nonEmpty then None
       else Some(ObjectBean[Any](rt, attrs, d.asInstanceOf[ObjectDescriptor[Any]]))
 
-  private def managedBean(d0: ClassDescriptor[?], attrs: Attributes): Option[BeanImpl[?]] =
+  private def managedBean(d0: ClassDescriptor[?], attrs: Attributes, interceptorClass: Boolean = false): Option[BeanImpl[?]] =
     val d       = d0.asInstanceOf[ClassDescriptor[Any]]
     val subject = d.fullName
     // A bean with definition errors is still built when it has a usable constructor, so that its dependents resolve and
@@ -413,7 +532,9 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val steps = (fields ++ initializers).sortBy(t => (t._1, t._2)).map(_._3)
 
     def callbacks(annotation: SymbolId): Seq[Method[Any]] =
-      val found = d.methods.filter(has(_, annotation))
+      // An interceptor's @PostConstruct and @PreDestroy methods take an InvocationContext and intercept its targets'
+      // callbacks (Interceptors 2.2 §2.6); they are not callbacks of the interceptor instance.
+      val found = if interceptorClass then Seq.empty else d.methods.filter(has(_, annotation))
       for (owner, ms) <- found.groupBy(_.declaringClass.fullName) if ms.size > 1 do
         problems.error(Codes.TwoCallbacks, owner, "more than one @" + annotation.simpleName + " method: " + ms.map(_.name).mkString(", "))
       for m <- found if m.parameters.nonEmpty do
@@ -628,7 +749,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   // ---- validation (S §5.2, 6.9, 12.5)
 
   private def validate(beans: Seq[BeanImpl[?]], observers: Seq[ObserverImpl], disposers: Seq[Disposer]): Unit =
-    for b <- beans; ip <- b.ips do resolveTarget(ip, Some(b))
+    for b <- beans ++ interceptorBeans; ip <- b.ips do resolveTarget(ip, Some(b))
     for o <- observers; ip <- o.ips if ip.target == Target.Unresolved do resolveTarget(ip, None)
     for d <- disposers; ip <- d.ips do resolveTarget(ip, None)
     if level == Level.Deployment then cycles(beans)

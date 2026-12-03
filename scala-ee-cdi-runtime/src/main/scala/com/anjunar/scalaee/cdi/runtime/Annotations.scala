@@ -62,7 +62,8 @@ private[runtime] final case class StereotypeInfo(
     scopes: Seq[Annotation],
     named: Boolean,
     alternative: Boolean,
-    priority: Option[Int]
+    priority: Option[Int],
+    bindings: Seq[Annotation]
 )
 
 /** The annotation model over Reflection's registry: what kind of CDI annotation an annotation class is, through its
@@ -168,12 +169,13 @@ private[runtime] final class Meta(registry: ClassRegistry):
   def stereotype(a: Annotation): StereotypeInfo = stereotype(a, Set.empty)
 
   private def stereotype(a: Annotation, seen: Set[SymbolId]): StereotypeInfo =
-    var info = StereotypeInfo(Set(a.annotationType), Seq.empty, named = false, alternative = false, priority = None)
+    var info = StereotypeInfo(Set(a.annotationType), Seq.empty, named = false, alternative = false, priority = None, bindings = Seq.empty)
     for m <- metaOf(a) do
       if isScope(m) then info = info.copy(scopes = info.scopes :+ m)
       else if m.annotationType == Sym.Named then info = info.copy(named = true)
       else if m.annotationType == Sym.Alternative then info = info.copy(alternative = true)
       else if m.annotationType == Sym.Priority then info = info.copy(priority = info.priority.orElse(Meta.intValue(m, "value")))
+      else if isInterceptorBinding(m) then info = info.copy(bindings = info.bindings :+ m)
       else if isStereotype(m) && !seen.contains(m.annotationType) then
         val nested = stereotype(m, seen + a.annotationType)
         info = StereotypeInfo(
@@ -181,7 +183,8 @@ private[runtime] final class Meta(registry: ClassRegistry):
           info.scopes ++ nested.scopes,
           info.named || nested.named,
           info.alternative || nested.alternative,
-          info.priority.orElse(nested.priority)
+          info.priority.orElse(nested.priority),
+          info.bindings ++ nested.bindings
         )
     info
 

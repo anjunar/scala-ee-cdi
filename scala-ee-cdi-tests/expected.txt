@@ -37,6 +37,12 @@ S §9.3 ok a qualified event reaches observers of a subset of its qualifiers: Ve
 S §9.5.1 ok an asynchronous observer: Vector(async: 3)
 S §9.4.4 ok a conditional observer without an instance is not notified: Vector()
 S §9.4.4 ok and is notified once its instance exists: Vector(conditional receiver created, conditional: 2)
+S Interceptors 2.2 §2.4, §2.6 ok @AroundConstruct around the constructor, then @PostConstruct of the interceptor before the target's: Vector(around construct: target before=false, constructor=true, target constructed, around construct: target after=true, interceptor @PostConstruct, member=init, target @PostConstruct)
+S Interceptors 2.2 §2.6 ok @PreDestroy of the interceptor before the target's: Vector(interceptor @PreDestroy, target @PreDestroy)
+S §7.2, Interceptors 2.2 §5 ok an observer call is intercepted: interceptors by priority, shared contextData, proceedWith: Vector(first around on(1 argument(s)), bindings=Invoked, second around on, contextData=first, observed ABC)
+S §7.2 ok a producer method call is intercepted (class-level binding of an object): Vector(first around make(1 argument(s)), bindings=Invoked, second around make, contextData=first)
+S §7.2 ok a disposer method call is intercepted: Vector(first around dispose(1 argument(s)), bindings=Invoked, second around dispose, contextData=first, disposed 2)
+S §9.5 ok a method-level binding with a @Nonbinding member: (made,Vector(audit around make))
 S §11.5 ok lifecycle events in the order of S §24.2: Vector(BeforeBeanDiscovery, ProcessAnnotatedType Kept, ProcessAnnotatedType ShutdownWatcher, ProcessAnnotatedType Vetoed, AfterTypeDiscovery, ProcessBean Kept, ProcessBean ShutdownWatcher, AfterBeanDiscovery, ProcessBean Recorder, AfterDeploymentValidation)
 S §11.5.6 ok a vetoed type is no bean: true
 S §11.5.3 ok a synthetic bean: made by an extension
@@ -68,8 +74,10 @@ N C121 ok @Named without a value on a constructor parameter (S §3.11) bootstrap
 N C122 ok two disposers for one producer (S §3.4.2) bootstrap=[C122] validate=[C122] subject=com.anjunar.scalaee.cdi.tests.negative.C122Factory.text
 N C123 ok generic initializer method (S §3.7) bootstrap=[C123] validate=[C123] subject=com.anjunar.scalaee.cdi.tests.negative.C123GenericInitializer.init
 N C124 ok @Typed naming a class that is no bean type (S §2.2.2) bootstrap=[C124] validate=[C124] subject=com.anjunar.scalaee.cdi.tests.negative.C124TypedForeign
+N C125 ok interceptor binding on a method the container does not call (9.5) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125BindingOnBusinessMethod.work
+N C126 ok interceptor method without an InvocationContext (Interceptors 2.2 §2.5) bootstrap=[C126] validate=[C126] subject=com.anjunar.scalaee.cdi.tests.negative.C126BadSignature.around
+N C127 ok interceptor without a binding (S §9.2) bootstrap=[C127] validate=[C127] subject=com.anjunar.scalaee.cdi.tests.negative.C127NoBinding
 N C190 ok normal scope before phase C2 bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalScoped
-N C190 ok interceptor before phase C1 M2 bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190Interceptor
 N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validate=[C191] subject=com.anjunar.scalaee.cdi.tests.NegativeSuite$$anon$1
 N C192 ok lifecycle observer that injects something else than BeanManager (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192InjectingExtension.on(text)
 N C192 ok lifecycle observer that throws (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ThrowingExtension.on
@@ -80,4 +88,5 @@ N C203 ok cycle of pseudo-scoped beans (6.9) bootstrap=[C203] validate=[C203] su
 N C204 ok bounded wildcard, not decidable before Reflection phase 4 (5.3) bootstrap=[C204] validate=[C204] subject=com.anjunar.scalaee.cdi.tests.negative.C204BoundedWildcard(box)
 N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
 N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
-T summary conformance=46 failed=0 negative=36 failed=0
+N C303 ok @AroundInvoke bound to a class before phase C2, warning (9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ClassBound
+T summary conformance=52 failed=0 negative=39 failed=0

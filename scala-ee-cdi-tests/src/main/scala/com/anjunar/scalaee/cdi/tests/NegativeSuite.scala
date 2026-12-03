@@ -48,8 +48,10 @@ object NegativeSuite:
     Case("C122", "two disposers for one producer (S §3.4.2)", Seq("C122Factory")),
     Case("C123", "generic initializer method (S §3.7)", Seq("C123GenericInitializer")),
     Case("C124", "@Typed naming a class that is no bean type (S §2.2.2)", Seq("C124TypedForeign")),
+    Case("C125", "interceptor binding on a method the container does not call (9.5)", Seq("C125BindingOnBusinessMethod", "BoundInterceptor")),
+    Case("C126", "interceptor method without an InvocationContext (Interceptors 2.2 §2.5)", Seq("C126BadSignature")),
+    Case("C127", "interceptor without a binding (S §9.2)", Seq("C127NoBinding")),
     Case("C190", "normal scope before phase C2", Seq("C190NormalScoped")),
-    Case("C190", "interceptor before phase C1 M2", Seq("C190Interceptor")),
     Case("C191", "extension whose class is not described (10.1)", Seq.empty, Seq(new Extension {})),
     Case("C192", "lifecycle observer that injects something else than BeanManager (S §11.5)", Seq.empty, Seq(C192InjectingExtension())),
     Case("C192", "lifecycle observer that throws (S §11.5)", Seq.empty, Seq(C192ThrowingExtension())),
@@ -59,7 +61,8 @@ object NegativeSuite:
     Case("C203", "cycle of pseudo-scoped beans (6.9)", Seq("C203Chicken", "C203Egg")),
     Case("C204", "bounded wildcard, not decidable before Reflection phase 4 (5.3)", Seq("C204BoundedWildcard", "DogBox")),
     Case("C299", "deployment problem added by an extension (S §11.5.4)", Seq.empty, Seq(C299Extension())),
-    Case("C301", "CDI annotation on a trait, warning (4.8)", Seq("C301AnnotatedTrait", "C301Implementation"))
+    Case("C301", "CDI annotation on a trait, warning (4.8)", Seq("C301AnnotatedTrait", "C301Implementation")),
+    Case("C303", "@AroundInvoke bound to a class before phase C2, warning (9.3)", Seq("C303ClassBound", "BoundInterceptor"))
   )
 
   private def codes(ds: Seq[Diagnostic]): String = ds.map(_.code).distinct.sorted.mkString("[", ",", "]")

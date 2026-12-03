@@ -59,7 +59,8 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
 
   def receiver(bean: BeanImpl[?], conditional: Boolean): Option[Receiver] = bean match
     case e: ExtensionBean[?] => Some(Receiver(e.instance.asInstanceOf[AnyRef], Runtime.Noop))
-    case o: ObjectBean[?]    => Some(Receiver(o.descriptor.instance.asInstanceOf[AnyRef], Runtime.Noop))
+    // Through the singleton context, so that the object's interceptors are created once (ADR-C17).
+    case o: ObjectBean[?]    => Some(Receiver(contextual(o).asInstanceOf[AnyRef], Runtime.Noop))
     case b if b.isDependent =>
       requireRun("Creating " + b)
       val cc       = CreationalContextImpl[Any](Some(b.asInstanceOf[Contextual[Any]]))
@@ -72,6 +73,24 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
 
   def emptyInjectionPoint(tpe: Type): InjectionPoint =
     SyntheticInjectionPoint(tpe, Set(meta.defaultAnnotation), None, None, None)
+
+  // The interceptor instances of every intercepted instance, by identity (ADR-C17); removed when it is destroyed.
+  private val interceptorRegistry = new java.util.IdentityHashMap[AnyRef, Map[InterceptorInfo, AnyRef]]()
+
+  def createInterceptor(info: InterceptorInfo, cc: CreationalContextImpl[?]): AnyRef =
+    val child    = CreationalContextImpl[Any](Some(info.bean.asInstanceOf[Contextual[Any]]))
+    val instance = info.bean.createIn(child, emptyInjectionPoint(info.bean.attributes.typeSeq.head))
+    cc.addDependent(info.bean, instance, child)
+    instance.asInstanceOf[AnyRef]
+
+  def interceptorsOf(target: AnyRef): Map[InterceptorInfo, AnyRef] =
+    interceptorRegistry.synchronized(Option(interceptorRegistry.get(target)).getOrElse(Map.empty))
+
+  def registerInterceptors(target: AnyRef, instances: Map[InterceptorInfo, AnyRef]): Unit =
+    interceptorRegistry.synchronized { val _ = interceptorRegistry.put(target, instances) }
+
+  def unregisterInterceptors(target: AnyRef): Unit =
+    interceptorRegistry.synchronized { val _ = interceptorRegistry.remove(target) }
 
   def instanceOwnedBy(cc: CreationalContextImpl[?]): Instance[Any] =
     InstanceImpl[Any](this, Sym.AnyType, Set.empty, Seq.empty, cc, None)

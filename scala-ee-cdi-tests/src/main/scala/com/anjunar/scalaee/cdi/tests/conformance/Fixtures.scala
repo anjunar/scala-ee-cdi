@@ -8,7 +8,7 @@ import com.anjunar.scalaee.annotation.{PostConstruct, PreDestroy, Priority}
 import com.anjunar.scalaee.cdi.context.Dependent
 import com.anjunar.scalaee.cdi.event.{Event, Observes, ObservesAsync, Reception}
 import com.anjunar.scalaee.cdi.inject.*
-import com.anjunar.scalaee.cdi.interceptor.Nonbinding
+import com.anjunar.scalaee.cdi.interceptor.{AroundConstruct, AroundInvoke, Interceptor, InterceptorBinding, InvocationContext, Nonbinding}
 import com.anjunar.scalaee.cdi.spi.*
 import com.anjunar.scalaee.reflection.{PrivateAccess, Reflection}
 
@@ -174,3 +174,63 @@ final class Recorder extends Extension:
 @Singleton class ShutdownWatcher:
   def on(@Observes e: com.anjunar.scalaee.cdi.event.Shutdown): Unit = Log.add("Shutdown event")
   @PreDestroy def gone(): Unit = Log.add("singleton destroyed")
+
+// ---- Interceptors 2.2 and S §9 without proxies: lifecycle and the container's own calls (9.3, phase C1 M2) ----------
+
+@InterceptorBinding final class Lifecycle extends StaticAnnotation
+@InterceptorBinding final class Invoked extends StaticAnnotation
+@InterceptorBinding final class Audited(@Nonbinding val note: String = "") extends StaticAnnotation
+
+/** An interceptor with a dependency of its own, around construction and the lifecycle callbacks. */
+@Interceptor @Lifecycle @Priority(Interceptor.Priority.Application)
+class LifecycleInterceptor(engine: Engine):
+  @AroundConstruct def construct(ctx: InvocationContext): Any =
+    Log.add("around construct: target before=" + ctx.target.isDefined + ", constructor=" + ctx.constructor.isDefined)
+    val result = ctx.proceed()
+    Log.add("around construct: target after=" + ctx.target.isDefined)
+    result
+  @PostConstruct def post(ctx: InvocationContext): Any =
+    Log.add("interceptor @PostConstruct, member=" + ctx.member.map(_.name).getOrElse("-"))
+    ctx.proceed()
+  @PreDestroy def pre(ctx: InvocationContext): Any =
+    Log.add("interceptor @PreDestroy")
+    ctx.proceed()
+
+@Lifecycle @Dependent class LifecycleTarget:
+  Log.add("target constructed")
+  @PostConstruct def init(): Unit = Log.add("target @PostConstruct")
+  @PreDestroy def gone(): Unit    = Log.add("target @PreDestroy")
+
+@Interceptor @Invoked @Priority(Interceptor.Priority.Application)
+class FirstInvoke:
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    ctx.contextData.put("seen-by", "first")
+    Log.add("first around " + ctx.member.map(_.name).getOrElse("-") + "(" + ctx.parameters.size + " argument(s)), bindings=" +
+      ctx.interceptorBindings.map(_.annotationType.simpleName).toSeq.sorted.mkString(","))
+    ctx.proceed()
+
+@Interceptor @Invoked @Priority(Interceptor.Priority.Application + 10)
+class SecondInvoke:
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    Log.add("second around " + ctx.member.map(_.name).getOrElse("-") + ", contextData=" + ctx.contextData.get("seen-by").getOrElse("-"))
+    ctx.proceedWith(ctx.parameters.map {
+      case s: String => s.toUpperCase
+      case other     => other
+    })
+
+@Invoked @Singleton class InvokedObserver:
+  def on(@Observes event: String): Unit = Log.add("observed " + event)
+
+final class Lease(val id: Int)
+@Invoked @Singleton object InvokedFactory:
+  @Produces def make(engine: Engine): Lease = Lease(2)
+  def dispose(@Disposes p: Lease): Unit     = Log.add("disposed " + p.id)
+
+@Interceptor @Audited @Priority(Interceptor.Priority.Application + 20)
+class AuditInvoke:
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    Log.add("audit around " + ctx.member.map(_.name).getOrElse("-"))
+    ctx.proceed()
+
+@Singleton object AuditedFactory:
+  @Produces @Audited("method level, note is @Nonbinding") @Named("audited") def make(engine: Engine): String = "made"

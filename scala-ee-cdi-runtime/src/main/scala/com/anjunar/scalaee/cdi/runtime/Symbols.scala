@@ -4,7 +4,7 @@ import com.anjunar.scalaee.annotation.{PostConstruct, PreDestroy, Priority}
 import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent, NormalScope, RequestScoped}
 import com.anjunar.scalaee.cdi.event.{Event, Observes, ObservesAsync, Shutdown, Startup}
 import com.anjunar.scalaee.cdi.inject.*
-import com.anjunar.scalaee.cdi.interceptor.{Interceptor, InterceptorBinding, Nonbinding}
+import com.anjunar.scalaee.cdi.interceptor.{AroundConstruct, AroundInvoke, Interceptor, InterceptorBinding, InvocationContext, Nonbinding}
 import com.anjunar.scalaee.cdi.spi.{
   AfterBeanDiscovery,
   AfterDeploymentValidation,
@@ -55,6 +55,9 @@ private[runtime] object Sym:
   val Interceptor: SymbolId        = of(Reflection.typeOf[Interceptor])
   val InterceptorBinding: SymbolId = of(Reflection.typeOf[InterceptorBinding])
   val Nonbinding: SymbolId         = of(Reflection.typeOf[Nonbinding])
+  val AroundInvoke: SymbolId       = of(Reflection.typeOf[AroundInvoke])
+  val AroundConstruct: SymbolId    = of(Reflection.typeOf[AroundConstruct])
+  val InvocationContext: SymbolId  = of(Reflection.typeOf[InvocationContext])
   val Priority: SymbolId           = of(Reflection.typeOf[Priority])
   val PostConstruct: SymbolId      = of(Reflection.typeOf[PostConstruct])
   val PreDestroy: SymbolId         = of(Reflection.typeOf[PreDestroy])

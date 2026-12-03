@@ -163,6 +163,39 @@ object ConformanceSuite:
       check("§9.4.4", "and is notified once its instance exists", Log.take(), Vector("conditional receiver created", "conditional: 2"))
     }
 
+    deploy("LifecycleTarget", "LifecycleInterceptor", "Engine")() { c =>
+      val t = c.select[LifecycleTarget].get
+      check("Interceptors 2.2 §2.4, §2.6", "@AroundConstruct around the constructor, then @PostConstruct of the interceptor before the target's",
+        Log.take().filterNot(_ == "Engine created"),
+        Vector("around construct: target before=false, constructor=true", "target constructed", "around construct: target after=true",
+          "interceptor @PostConstruct, member=init", "target @PostConstruct"))
+      c.destroy(t)
+      check("Interceptors 2.2 §2.6", "@PreDestroy of the interceptor before the target's", Log.take(),
+        Vector("interceptor @PreDestroy", "target @PreDestroy"))
+    }
+
+    deploy("InvokedObserver", "FirstInvoke", "SecondInvoke")() { c =>
+      c.beanManager.getEvent.select[String].fire("abc")
+      check("§7.2, Interceptors 2.2 §5", "an observer call is intercepted: interceptors by priority, shared contextData, proceedWith",
+        Log.take(), Vector("first around on(1 argument(s)), bindings=Invoked", "second around on, contextData=first", "observed ABC"))
+    }
+
+    deploy("InvokedFactory", "FirstInvoke", "SecondInvoke", "Engine")() { c =>
+      val leases = c.select[Lease]
+      val lease  = leases.get
+      check("§7.2", "a producer method call is intercepted (class-level binding of an object)", Log.take().filterNot(_ == "Engine created"),
+        Vector("first around make(1 argument(s)), bindings=Invoked", "second around make, contextData=first"))
+      leases.destroy(lease)
+      check("§7.2", "a disposer method call is intercepted", Log.take(),
+        Vector("first around dispose(1 argument(s)), bindings=Invoked", "second around dispose, contextData=first", "disposed 2"))
+    }
+
+    deploy("AuditedFactory", "AuditInvoke", "Engine")() { c =>
+      val made = c.select[String].select(Named("audited")).get
+      check("§9.5", "a method-level binding with a @Nonbinding member", (made, Log.take().filterNot(_ == "Engine created")),
+        ("made", Vector("audit around make")))
+    }
+
     val recorder = Recorder()
     deploy("Vetoed", "Kept", "ShutdownWatcher")(recorder) { c =>
       check("§11.5", "lifecycle events in the order of S §24.2", recorder.seen.toVector,
