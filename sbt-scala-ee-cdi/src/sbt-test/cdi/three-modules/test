@@ -1,0 +1,10 @@
+# Each library passes alone: libraries get definition checks only (ADR-C03, Q-C3).
+> lib1/cdiValidate
+> lib2/cdiValidate
+# Compiling the application does not validate (Q-C3).
+> app/compile
+# Its class path holds EmailSender and SmsSender: the injection point of Notifier is ambiguous (C202).
+-> app/cdiValidate
+-> app/package
+-> app/run
+> app/checkAmbiguous

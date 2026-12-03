@@ -1,0 +1,76 @@
+E-C20, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash,
+Scala EE Reflection 0.1.0-SNAPSHOT from the local Ivy repository (published 2026-12-02 21:52).
+
+What: phase C1, milestone M4 (architecture document 18.4): the published sbt plugin, an external sample build with one
+line, three-module validation, scripted tests.
+
+== Decision first ==
+CLAUDE.md forbids publishing into ~/.ivy2/local/com.anjunar/... in its section on Scala EE Reflection; M4 needs a
+published plugin. The owner decided (E-C7, 2026-12-03): publishLocal of this build's own modules only, never an
+artifact of Reflection.
+
+== Built ==
+- Module sbt-scala-ee-cdi (build.sbt project sbtScalaEeCdi, enablePlugins(SbtPlugin), addSbtPlugin of
+  sbt-scala-ee-reflection, a generated PluginInfo with organisation and version), not aggregated, as Reflection's
+  plugin module. Source: sbt-scala-ee-cdi/src/main/scala/com/anjunar/scalaee/cdi/sbt/ScalaEeCdiPlugin.scala, the former
+  project/CdiPlugin.scala as object ScalaEeCdiPlugin, plus cdiVersion, cdiManagedDependencies and the hidden
+  configuration cdi-tool: api (compile), runtime (Runtime) and scala-ee-cdi-validator_3 (cdi-tool) as managed
+  dependencies; cdiValidatorClasspath is the managed JARs of cdi-tool.
+- The metabuild compiles the same sources (project/plugins.sbt: unmanagedSourceDirectories and PluginInfo from
+  version.sbt, which now holds ThisBuild / version); project/CdiPlugin.scala is deleted. The AP0 fixtures enable
+  ScalaEeCdiPlugin with cdiManagedDependencies := false and this build's validator class path.
+- cdiProxyShapes of 12.4 is not offered: the first compile against the published Reflection plugin failed with
+  "value reflectionProxyShapes is not a member of object ... ScalaEeReflectionPlugin.autoImport". The local Reflection
+  plugin JAR is dated 2026-12-02 21:52; in Reflection's history the key comes with 01c4ea2 (2026-12-02 23:40, "Phase 5,
+  milestones 2 to 5"), which is not an ancestor of cf90778, the commit CI pins (git merge-base --is-ancestor, read-only).
+- Scripted tests in sbt-scala-ee-cdi/src/sbt-test/cdi (each a fresh build with a private action cache, as Reflection's;
+  scriptedDependencies publishes annotation, api, runtime and validator locally first, the plugin itself by default):
+    basic          lib and app, nothing configured but enablePlugins(ScalaEeCdiPlugin) and cdiApplication := true:
+                   compile; app/run (validates first, then the program starts the container through ServiceLoader and
+                   writes what a library bean says); lib/cdiValidate; app/checkReport (both beans, no problem).
+    three-modules  lib1 (trait Sender, EmailSender), lib2 (SmsSender, depends on lib1), app (Notifier(sender: Sender),
+                   depends on both): lib1/cdiValidate and lib2/cdiValidate pass; app/compile passes; app/cdiValidate,
+                   app/package and app/run fail; app/checkAmbiguous finds "C202 error app.Notifier(sender)" in the report.
+- samples/hello: an external build with project/plugins.sbt holding one line,
+    addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % sys.props.getOrElse("plugin.version", "0.1.0-SNAPSHOT"))
+  and build.sbt holding scalaVersion and the project with enablePlugins(ScalaEeCdiPlugin) and cdiApplication := true;
+  a trait with a @Singleton implementation, a @Produces @Named property of an object, a @Dependent bean with both.
+- scripts/verify-ap0.sh: a step that runs sbtScalaEeCdi/scripted and samples/hello's run; .github/workflows/ci.yml
+  names it.
+
+== Runs ==
+1. sbt --server -batch "reload" "compile" "sbtScalaEeCdi/compile" "ap0App/cdiValidate" "ap0Lib/cdiValidate" (after
+   removing cdiProxyShapes): success; "summary level=application beans=24 errors=0 warnings=2", "summary level=library
+   beans=5 errors=0 warnings=0", as in E-C11.
+2. sbt --server -batch "sbtScalaEeCdi/scripted": exit 0 in 85 s. Published into ~/.ivy2/local/com.anjunar/:
+   scala-ee-annotation_3, scala-ee-cdi-api_3, scala-ee-cdi-runtime_3, scala-ee-cdi-validator_3,
+   sbt-scala-ee-cdi_sbt2_3 (each ivy.xml, pom, jar, sources, javadoc), nothing else. "+ cdi/basic", "+ cdi/three-modules".
+   From three-modules: "cdiValidate[lib1]: forked JVM in 543 ms, exit 0", "cdiValidate[lib2]: ... exit 0",
+   "C202 error app.Notifier(sender): ambiguous dependency: Sender @Default resolves to managed bean lib1.EmailSender,
+   managed bean lib2.SmsSender; add a qualifier, or select one with @Alternative @Priority",
+   "summary level=application beans=3 errors=1 warnings=0".
+3. cd samples/hello; sbt --server -batch "run" "shutdown" (private SBT_LOCAL_CACHE): the generator described 5 classes,
+   "summary level=application beans=4 errors=0 warnings=0", "cdiValidate[hello]: forked JVM in 401 ms, exit 0",
+   "running hello.Main", "Hello, Scala EE CDI!".
+Both scripted tests and the sample passed on their first run.
+
+== Seen in Reflection's repository (read-only: git log, git merge-base) ==
+Its master is at f40e476, which merges "Merge phase 5: JDK interface proxies and interception" (a6944ac) and contains
+"Phase 5: ProxyFactory.shapeFor, the registered shape of an interface set" (58b7b74). RR-1 to RR-4 and RR-21 may
+therefore be built; they are not checked here. This build keeps consuming the local artifacts of 2026-12-02 and CI
+keeps cf90778 until Reflection is published at a commit with phase 5, which is Reflection's to do.
+
+Findings:
+1. The plugin's behaviour is AP0's (E-C11); packaging it as a module needed no change to cdiValidate, cdiReport or the
+   hooks of test, package and run.
+2. The phase C1 criteria of 18.2 on the plugin hold: one addSbtPlugin line and cdiApplication := true (samples/hello);
+   a three-module build fails on a deployment problem only the application's class path shows and passes each library
+   module alone (cdi/three-modules).
+3. cdiProxyShapes waits for a published Reflection with phase 5 (12.4, 14).
+
+== Verification ==
+scripts/verify-ap0.sh --native with the new step (raw: docs/evidence/E-C20-verify-local.txt): checks 1 to 15 pass (82
+lines on the JVM and in the native image, forbidden-API scan 0 findings in 315 classes, deployment report
+byte-identical, agent trace as expected); the phase C1 suites give 123 lines identical to scala-ee-cdi-tests/expected.txt
+on the JVM and in the native image (conformance=77 failed=0, negative=45 failed=0); "2 scripted tests passed";
+"samples/hello: Hello, Scala EE CDI!".

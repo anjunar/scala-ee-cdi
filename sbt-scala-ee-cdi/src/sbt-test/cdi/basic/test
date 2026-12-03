@@ -1,0 +1,8 @@
+# Compiling does not validate (Q-C3).
+> compile
+# run validates the application first, then the program starts the container through ServiceLoader.
+> app/run hello.txt
+$ exists hello.txt
+# The library alone gets definition checks; the application's report lists the beans of both modules.
+> lib/cdiValidate
+> app/checkReport

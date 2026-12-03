@@ -2,7 +2,8 @@
 # Scala EE CDI consumes Scala EE Reflection's published 0.1.0-SNAPSHOT artifacts from the local Ivy repository
 # (project/plugins.sbt). CI has no such repository, so each job checks out Reflection at the commit this build was
 # verified against, publishes its four artifacts into the runner's local Ivy repository, and then runs
-# scripts/verify-ap0.sh --native, the same script as on a developer's machine.
+# scripts/verify-ap0.sh --native, the same script as on a developer's machine; its scripted tests publish this build's own
+# modules into the runner's local Ivy repository too.
 #
 # Reflection is read-only for this project: CI only builds and publishes it on the runner. Its repository is public
 # (checked 2026-12-03), so the job's own token checks it out; a secret REFLECTION_TOKEN, if set, is used instead (for a
@@ -83,7 +84,7 @@ jobs:
           sbt --server -batch
           'scalaEeReflectionApi/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal'
 
-      - name: AP0 checks 1 to 15 and the phase C1 test suites, JVM and native image
+      - name: AP0 checks 1 to 15, the phase C1 test suites (JVM and native image), the plugin's scripted tests and the sample
         working-directory: scala-ee-cdi
         run: scripts/verify-ap0.sh --native
 

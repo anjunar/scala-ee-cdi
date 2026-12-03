@@ -57,3 +57,19 @@ Answer: "C"
 
 Decision: the budget for the cold JVM becomes 750 ms for the bootstrap of `ap0/synth`, registry included; ADR-C02
 stands; no precomputed plan. The other budgets of criterion 3 (100 ms warm, 20 ms native) are unchanged.
+
+## Decision of 2026-12-03 on publishing for milestone M4 (third session)
+
+CLAUDE.md says, in its section on Scala EE Reflection, never to publish or overwrite artifacts in the local Ivy
+repository (`~/.ivy2/local/com.anjunar/...`). Milestone M4 (18.4) needs a published `sbt-scala-ee-cdi` that an external
+sample build consumes with one `addSbtPlugin` line, as Reflection's `samples/hello` does. The owner was asked, in German,
+where the Scala EE CDI artifacts go, with two options: (1) `publishLocal` of this project's own modules only
+(`scala-ee-annotation`, `scala-ee-cdi-api`, `-runtime`, `-validator`, `sbt-scala-ee-cdi`) into
+`~/.ivy2/local/com.anjunar/`, Reflection's artifacts untouched, recommended; (2) a repository inside the project
+(`target/local-repo`), `~/.ivy2` untouched, with one more resolver line in the sample.
+
+Answer: "Lokales Ivy, nur CDI (Empfohlen)"
+
+Decision: this project publishes its own modules with `publishLocal` into the local Ivy repository; it never publishes,
+overwrites or deletes an artifact of Scala EE Reflection there. The rule of CLAUDE.md keeps its meaning for Reflection's
+artifacts.

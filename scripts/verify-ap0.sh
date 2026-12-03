@@ -9,6 +9,9 @@
 #   check 15            cdiReport twice, byte for byte; with --native the native image's lines equal the JVM's
 #   phase C1 suites     scala-ee-cdi-tests (conformance by CDI section, negative suite): its lines equal
 #                       scala-ee-cdi-tests/expected.txt, with --native also as a native image
+#   phase C1 plugin     the scripted tests of sbt-scala-ee-cdi and the external build samples/hello, which consume the
+#                       published plugin (18.4 M4); `scripted` publishes this build's own modules into the local Ivy
+#                       repository first, never an artifact of Scala EE Reflection (E-C7)
 #
 # Usage: scripts/verify-ap0.sh [--native]
 # Environment: SBT (default "sbt --server -batch"); NATIVE_IMAGE (default: native-image, else native-image.cmd).
@@ -74,6 +77,13 @@ sbtrun "$out/tests-run.log" tests/run || fail "tests/run (a check failed: see $o
 lines '^(S|N|T) ' "$out/tests-run.log" > "$out/tests-lines.txt"
 diff scala-ee-cdi-tests/expected.txt "$out/tests-lines.txt" || fail "test lines differ from scala-ee-cdi-tests/expected.txt"
 echo "   $(tail -1 "$out/tests-lines.txt")"
+
+step "phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)"
+sbtrun "$out/scripted.log" sbtScalaEeCdi/scripted || fail "sbtScalaEeCdi/scripted (see $out/scripted.log)"
+echo "   $(grep -cF '[info] + cdi/' "$out/scripted.log") scripted tests passed"
+( cd samples/hello && $SBT run ) > "$out/sample.log" 2>&1 || { tail -40 "$out/sample.log"; fail "samples/hello: run"; }
+grep -q "^Hello, Scala EE CDI!" "$out/sample.log" || fail "samples/hello printed something else (see $out/sample.log)"
+echo "   samples/hello: Hello, Scala EE CDI!"
 
 if $native; then
   step "native image of the conformance program (no metadata file)"
