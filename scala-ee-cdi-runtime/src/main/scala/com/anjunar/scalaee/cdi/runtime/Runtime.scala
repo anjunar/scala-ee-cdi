@@ -392,6 +392,8 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
       case Some(c) if c.isActive => c
       case _                     => throw new ContextNotActiveException("No active context for " + scope.fullName)
 
+  def getContexts(scope: SymbolId): Seq[Context] = rt.contextOf(scope).toSeq
+
   def getEvent: com.anjunar.scalaee.cdi.event.Event[Any] = EventImpl[Any](rt, Sym.AnyType, Set.empty, Seq.empty, None)
 
   def createInstance: Instance[Any] = InstanceImpl[Any](rt, Sym.AnyType, Set.empty, Seq.empty, rt.rootContext, None)
@@ -452,6 +454,8 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
 
   def createAnnotatedType[X](descriptor: ClassDescriptor[X]): AnnotatedType[X] =
     AnnotatedTypeImpl(descriptor, rt.types.ofClass(descriptor).toSet, rt.typeLevel(descriptor))
+
+  def getInjectionTargetFactory[T](annotatedType: AnnotatedType[T]): InjectionTargetFactory[T] = InjectionTargetFactoryImpl[T](rt, annotatedType)
 
   def bootstrapMode: BootstrapMode = rt.mode
 

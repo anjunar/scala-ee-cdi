@@ -40,6 +40,9 @@ trait BeanContainer:
     */
   def getContext(scope: SymbolId): Context
 
+  /** Every context of `scope`, active or not (S §11.1.12); empty for a scope without one. */
+  def getContexts(scope: SymbolId): Seq[Context]
+
   def getEvent: Event[Any]
 
   def createInstance: Instance[Any]
@@ -88,5 +91,8 @@ trait BeanManager extends BeanContainer:
 
   /** The annotated type of a described class, as extensions see it before any configurator changed it (S §11.3.20). */
   def createAnnotatedType[X](descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[X]): AnnotatedType[X]
+
+  /** A factory of container-provided injection targets for a described class (S §23.3.13). */
+  def getInjectionTargetFactory[T](annotatedType: AnnotatedType[T]): InjectionTargetFactory[T]
 
   def bootstrapMode: BootstrapMode

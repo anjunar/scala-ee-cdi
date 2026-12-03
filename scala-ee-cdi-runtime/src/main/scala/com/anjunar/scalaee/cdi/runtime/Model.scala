@@ -2,7 +2,7 @@ package com.anjunar.scalaee.cdi.runtime
 
 import com.anjunar.scalaee.cdi.inject.{CreationException, IllegalProductException, Instance}
 import com.anjunar.scalaee.cdi.event.{Reception, TransactionPhase}
-import com.anjunar.scalaee.cdi.spi.{Bean, CreationalContext, EventMetadata, InjectionPoint, ObserverMethod}
+import com.anjunar.scalaee.cdi.spi.{Bean, CreationalContext, EventMetadata, InjectionPoint, InjectionTarget, ObserverMethod, Producer}
 import com.anjunar.scalaee.reflection.*
 
 /** What beans need from the container while they create and destroy instances. Every call into application code goes
@@ -148,7 +148,7 @@ private[runtime] abstract class BeanImpl[T](val host: Host, initial: Attributes)
   /** Calls `f` with the values of `ips`; dependents of `@TransientReference` parameters are destroyed afterwards
     * (S §6.4.2).
     */
-  protected final def call[R](ips: Seq[InjectionPointImpl], cc: CreationalContextImpl[?], current: InjectionPoint)(f: Seq[Any] => R): R =
+  private[runtime] final def call[R](ips: Seq[InjectionPointImpl], cc: CreationalContextImpl[?], current: InjectionPoint)(f: Seq[Any] => R): R =
     val transient = if ips.exists(_.transientReference) then Some(CreationalContextImpl[Any](None)) else None
     try f(ips.map(ip => host.inject(ip, if ip.transientReference then transient.get else cc, current)))
     finally transient.foreach(_.release())
@@ -165,7 +165,8 @@ private[runtime] enum InjectionStep:
     case Initializer(_, params) => params
 
 /** A managed bean (S §3.1, 4.1): constructor, fields and initializers from the root class down, `@PostConstruct` from
-  * the root class down (6.4).
+  * the root class down (6.4). Instances are made through its injection target, which `ProcessInjectionTarget` can wrap
+  * or replace (S §23.6.8).
   */
 private[runtime] final class ManagedBean[T](
     host: Host,
@@ -186,43 +187,75 @@ private[runtime] final class ManagedBean[T](
   /** Set by the bootstrap once the interceptors are known (M2, 9.3). */
   @volatile var interception: BeanInterception = BeanInterception.None
 
+  /** The injection target used to create and destroy instances; `ProcessInjectionTarget` may replace it. */
+  @volatile var injectionTarget: InjectionTarget[T] = ManagedInjectionTarget(this, host)
+
   def createIn(cc: CreationalContextImpl[T], current: InjectionPoint): T =
-    val chains       = interception
-    val interceptors = chains.needed.map(i => i -> host.createInterceptor(i, cc)).toMap
-    val instance: T =
-      if chains.aroundConstruct.isEmpty then call(constructorIps, cc, current)(args => constructor.newInstance(args*))
-      else
-        call(constructorIps, cc, current) { args =>
-          val (_, target) =
-            chains.aroundConstruct.run(interceptors, None, None, Some(constructor), args)(a => constructor.newInstance(a*))
-          target.getOrElse(throw new CreationException("No @AroundConstruct interceptor of " + id + " proceeded")).asInstanceOf[T]
-        }
-    if interceptors.nonEmpty then host.registerInterceptors(instance.asInstanceOf[AnyRef], interceptors)
-    steps.foreach {
-      case InjectionStep.Field(p, ip) =>
-        p.asInstanceOf[Property[AnyRef, Any]].setAny(instance.asInstanceOf[AnyRef], host.inject(ip, cc, current))
-      case InjectionStep.Initializer(m, params) =>
-        call(params, cc, current)(args => m.asInstanceOf[Method[AnyRef]].invoke(instance.asInstanceOf[AnyRef], args*))
-    }
-    // Interceptors 2.2 §2.6: the interceptors' @PostConstruct methods, then the target's own callbacks.
-    if chains.postConstruct.isEmpty then postConstruct.foreach(_.invoke(instance))
-    else
-      chains.postConstruct.run(interceptors, Some(instance), postConstruct.lastOption, None, Seq.empty) { _ =>
-        postConstruct.foreach(_.invoke(instance))
-      }
+    cc.injectionPoint = Some(current)
+    val target   = injectionTarget
+    val instance = target.produce(cc)
+    target.inject(instance, cc)
+    target.postConstruct(instance)
     instance
 
   def destroyIn(instance: T, cc: CreationalContextImpl[T]): Unit =
     try
-      val chain = interception.preDestroy
-      if chain.isEmpty then preDestroy.foreach(_.invoke(instance))
-      else
-        chain.run(host.interceptorsOf(instance.asInstanceOf[AnyRef]), Some(instance), preDestroy.lastOption, None, Seq.empty) { _ =>
-          preDestroy.foreach(_.invoke(instance))
-        }
+      val target = injectionTarget
+      try target.preDestroy(instance)
+      finally target.dispose(instance)
     finally
       host.unregisterInterceptors(instance.asInstanceOf[AnyRef])
       cc.release()
+
+/** The container's injection target of a managed bean or interceptor (S §23.2), also what
+  * `BeanManager.getInjectionTargetFactory` creates: `produce` builds the instance's interceptors (ADR-C17) and calls the
+  * bean constructor through its `@AroundConstruct` chain; `postConstruct` and `preDestroy` run the callbacks through
+  * their chains when the instance has interceptors, which an instance made by a replaced `produce` has not.
+  */
+private[runtime] final class ManagedInjectionTarget[T](bean: ManagedBean[T], host: Host) extends InjectionTarget[T]:
+
+  private def current(cc: CreationalContextImpl[?]): InjectionPoint =
+    cc.injectionPoint.getOrElse(host.emptyInjectionPoint(bean.attributes.typeSeq.headOption.getOrElse(Sym.AnyType)))
+
+  def produce(context: CreationalContext[T]): T =
+    val cc           = CreationalContextImpl.of(context)
+    val ip           = current(cc)
+    val chains       = bean.interception
+    val interceptors = chains.needed.map(i => i -> host.createInterceptor(i, cc)).toMap
+    val instance: T =
+      if chains.aroundConstruct.isEmpty then bean.call(bean.constructorIps, cc, ip)(args => bean.constructor.newInstance(args*))
+      else
+        bean.call(bean.constructorIps, cc, ip) { args =>
+          val (_, target) =
+            chains.aroundConstruct.run(interceptors, None, None, Some(bean.constructor), args)(a => bean.constructor.newInstance(a*))
+          target.getOrElse(throw new CreationException("No @AroundConstruct interceptor of " + bean.id + " proceeded")).asInstanceOf[T]
+        }
+    if interceptors.nonEmpty then host.registerInterceptors(instance.asInstanceOf[AnyRef], interceptors)
+    instance
+
+  def inject(instance: T, context: CreationalContext[T]): Unit =
+    val cc = CreationalContextImpl.of(context)
+    val ip = current(cc)
+    bean.steps.foreach {
+      case InjectionStep.Field(p, fip) =>
+        p.asInstanceOf[Property[AnyRef, Any]].setAny(instance.asInstanceOf[AnyRef], host.inject(fip, cc, ip))
+      case InjectionStep.Initializer(m, params) =>
+        bean.call(params, cc, ip)(args => m.asInstanceOf[Method[AnyRef]].invoke(instance.asInstanceOf[AnyRef], args*))
+    }
+
+  // Interceptors 2.2 §2.6: the interceptors' @PostConstruct methods, then the target's own callbacks.
+  def postConstruct(instance: T): Unit = callbacks(instance, bean.interception.postConstruct, bean.postConstruct)
+
+  def preDestroy(instance: T): Unit = callbacks(instance, bean.interception.preDestroy, bean.preDestroy)
+
+  private def callbacks(instance: T, chain: Chain, methods: Seq[Method[T]]): Unit =
+    val interceptors = if chain.isEmpty then Map.empty[InterceptorInfo, AnyRef] else host.interceptorsOf(instance.asInstanceOf[AnyRef])
+    if interceptors.isEmpty then methods.foreach(_.invoke(instance))
+    else chain.run(interceptors, Some(instance), methods.lastOption, None, Seq.empty)(_ => methods.foreach(_.invoke(instance)))
+
+  def dispose(instance: T): Unit = ()
+
+  def injectionPoints: Set[InjectionPoint] = bean.ips.toSet
 
 /** A Scala `object` with `@Singleton` (4.1): the object is the instance; the JVM initialises it, not the container. */
 private[runtime] final class ObjectBean[T](host: Host, attrs: Attributes, val descriptor: ObjectDescriptor[T])
@@ -244,7 +277,9 @@ private[runtime] final class ObjectBean[T](host: Host, attrs: Attributes, val de
     host.unregisterInterceptors(instance.asInstanceOf[AnyRef])
     cc.release()
 
-/** A producer method or property (S §3.2, §3.3, 6.7). */
+/** A producer method or property (S §3.2, §3.3, 6.7). Instances are made through its producer, which
+  * `ProcessProducer` can wrap or replace (S §23.6.11).
+  */
 private[runtime] final class ProducerBean[T](
     host: Host,
     attrs: Attributes,
@@ -257,6 +292,9 @@ private[runtime] final class ProducerBean[T](
 
   /** The @AroundInvoke chain of a producer method (9.3), set by the bootstrap. */
   @volatile var chain: Chain = Chain.empty(InterceptionKind.AroundInvoke)
+
+  /** The producer used to create and destroy instances; `ProcessProducer` may replace it. */
+  @volatile var producer: Producer[T] = MemberProducer(this, host)
 
   def id: String = declaring.id + "." + memberName
 
@@ -273,20 +311,36 @@ private[runtime] final class ProducerBean[T](
   def ips: Seq[InjectionPointImpl] = parameterIps
 
   def createIn(cc: CreationalContextImpl[T], current: InjectionPoint): T =
-    val receiver = host.receiver(declaring, conditional = false).get
+    cc.injectionPoint = Some(current)
+    val result = producer.produce(cc)
+    if result == null && !isDependent then
+      throw new IllegalProductException("The " + kind + " " + id + " returned null for a bean that is not @Dependent")
+    result
+
+  def destroyIn(instance: T, cc: CreationalContextImpl[T]): Unit =
+    try producer.dispose(instance)
+    finally cc.release()
+
+/** The container's producer of a producer method or property (S §23.2): the member called on a contextual instance of
+  * its bean, a `@Dependent` one destroyed afterwards (S §6.4.2); `dispose` calls the disposer method, if any.
+  */
+private[runtime] final class MemberProducer[T](bean: ProducerBean[T], host: Host) extends Producer[T]:
+
+  def produce(context: CreationalContext[T]): T =
+    val cc       = CreationalContextImpl.of(context)
+    val ip       = cc.injectionPoint.getOrElse(host.emptyInjectionPoint(bean.attributes.typeSeq.headOption.getOrElse(Sym.AnyType)))
+    val receiver = host.receiver(bean.declaring, conditional = false).get
     try
-      val result = member match
+      val result = bean.member match
         case m: Method[?] =>
-          call(parameterIps, cc, current)(args => Chain.invoke(chain, host, receiver.obj, m, args))
+          bean.call(bean.parameterIps, cc, ip)(args => Chain.invoke(bean.chain, host, receiver.obj, m, args))
         case p: Property[?, ?] => p.asInstanceOf[Property[AnyRef, Any]].get(receiver.obj)
-      if result == null && !isDependent then
-        throw new IllegalProductException("The " + kind + " " + id + " returned null for a bean that is not @Dependent")
       result.asInstanceOf[T]
     finally receiver.release()
 
-  def destroyIn(instance: T, cc: CreationalContextImpl[T]): Unit =
-    try disposer.foreach(_.dispose(instance))
-    finally cc.release()
+  def dispose(instance: T): Unit = bean.disposer.foreach(_.dispose(instance))
+
+  def injectionPoints: Set[InjectionPoint] = bean.ips.toSet
 
 /** A disposer method (S §3.4): called with the product; its other parameters are injection points, whose dependents
   * are destroyed when it returns.
@@ -326,6 +380,7 @@ private[runtime] final class SyntheticBean[T](
     attrs: Attributes,
     val beanClass: ClassDescriptor[?],
     val index: Int,
+    val extension: ExtensionBean[?],
     creator: Either[CreationalContext[T] => T, Instance[Any] => T],
     destroyer: Option[(T, CreationalContext[T]) => Unit]
 ) extends BeanImpl[T](host, attrs):

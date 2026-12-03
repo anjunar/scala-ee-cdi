@@ -282,9 +282,130 @@ private[runtime] final class ProcessBeanAttributesImpl[T](bean: BeanImpl[T], met
 
   def alternative(value: Boolean): BeanAttributesConfigurator[T] = update(_.copy(isAlternative = value))
 
-private[runtime] final class ProcessBeanImpl[X](val bean: Bean[X], subject: String, problems: Problems) extends ProcessBean[X]:
+// ---- how instances are made: ProcessInjectionTarget, ProcessProducer, InjectionTargetFactory (S §23.2, §23.3.13,
+// §23.6.8, §23.6.11; phase C1 M3b)
+
+private[runtime] final class AnnotatedMemberImpl(val member: Member, val annotations: Seq[Annotation]) extends AnnotatedMember
+
+private[runtime] final class AnnotatedParameterImpl(val parameter: Parameter, val annotations: Seq[Annotation]) extends AnnotatedParameter
+
+/** `ProcessInjectionTarget` (S §23.6.8): replaces the bean's injection target in place. */
+private[runtime] final class ProcessInjectionTargetImpl[X](bean: ManagedBean[X], val annotatedType: AnnotatedType[X], problems: Problems)
+    extends ProcessInjectionTarget[X]:
+
+  def injectionTarget: InjectionTarget[X] = bean.injectionTarget
+
+  def setInjectionTarget(target: InjectionTarget[X]): Unit = bean.injectionTarget = target
+
+  def addDefinitionError(t: Throwable): Unit =
+    problems.error(Codes.ExtensionDefinition, bean.id, "added by an extension in ProcessInjectionTarget: " + Lifecycle.describe(t))
+
+/** One notification of `ProcessProducer` (S §23.6.11): the bootstrap makes one per observer, because `setProducer` and
+  * `configureProducer` exclude each other within a notification and `configureProducer` returns the same configurator
+  * within it.
+  */
+private[runtime] final class ProcessProducerImpl[T, X](bean: ProducerBean[X], val annotatedMember: AnnotatedMember, problems: Problems)
+    extends ProcessProducer[T, X]:
+
+  private var replaced                                        = false
+  private var configurator: Option[ProducerConfiguratorImpl[X]] = None
+
+  def producer: Producer[X] = bean.producer
+
+  def setProducer(producer: Producer[X]): Unit =
+    if configurator.isDefined then throw new IllegalStateException("setProducer after configureProducer in one notification (S §23.6.11)")
+    replaced = true
+    bean.producer = producer
+
+  def configureProducer(): ProducerConfigurator[X] =
+    if replaced then throw new IllegalStateException("configureProducer after setProducer in one notification (S §23.6.11)")
+    configurator.getOrElse {
+      val c = ProducerConfiguratorImpl[X](bean.producer)
+      bean.producer = c
+      configurator = Some(c)
+      c
+    }
+
+  def addDefinitionError(t: Throwable): Unit =
+    problems.error(Codes.ExtensionDefinition, bean.id, "added by an extension in ProcessProducer: " + Lifecycle.describe(t))
+
+/** A producer configured in place of `original` (S §23.6.11.1): what is not configured, `original` does. */
+private[runtime] final class ProducerConfiguratorImpl[T](original: Producer[T]) extends ProducerConfigurator[T], Producer[T]:
+
+  @volatile private var producing: Option[CreationalContext[T] => T] = None
+  @volatile private var disposing: Option[T => Unit]                 = None
+
+  def produceWith[U <: T](callback: CreationalContext[U] => U): ProducerConfigurator[T] =
+    producing = Some(callback.asInstanceOf[CreationalContext[T] => T])
+    this
+
+  def disposeWith(callback: T => Unit): ProducerConfigurator[T] =
+    disposing = Some(callback)
+    this
+
+  def produce(context: CreationalContext[T]): T = producing match
+    case Some(f) => f(context)
+    case None    => original.produce(context)
+
+  def dispose(instance: T): Unit = disposing match
+    case Some(f) => f(instance)
+    case None    => original.dispose(instance)
+
+  def injectionPoints: Set[InjectionPoint] = original.injectionPoints
+
+/** `BeanManager.getInjectionTargetFactory` (S §23.3.13): the annotated type's annotations, changeable through
+  * `configure()` until the first target is created; each target is built by a bootstrap of its own over the running
+  * deployment.
+  */
+private[runtime] final class InjectionTargetFactoryImpl[T](rt: Runtime, annotatedType: AnnotatedType[T]) extends InjectionTargetFactory[T]:
+
+  private val overlay = Overlay()
+  overlay.setTypeAnnotations(annotatedType.descriptor, annotatedType.annotations)
+
+  private var configurator: Option[AnnotatedTypeConfigurator[T]] = None
+  private var created                                           = false
+
+  def configure(): AnnotatedTypeConfigurator[T] = synchronized {
+    if created then throw new IllegalStateException("configure() after createInjectionTarget (S §23.3.13)")
+    configurator.getOrElse {
+      val c = AnnotatedTypeConfiguratorImpl(overlay, rt.meta, annotatedType.descriptor, annotatedType.typeClosure, annotatedType.annotations)
+      configurator = Some(c)
+      c
+    }
+  }
+
+  def createInjectionTarget(bean: Option[Bean[T]]): InjectionTarget[T] = synchronized {
+    created = true
+    Bootstrap(rt, Options(discovery = false), Level.Deployment, overlay).injectionTarget(annotatedType.descriptor, bean)
+  }
+
+// ---- ProcessBean and its subtypes (S §23.6.10)
+
+private[runtime] abstract class ProcessBeanBase[X](val bean: Bean[X], subject: String, problems: Problems) extends ProcessBean[X]:
   def addDefinitionError(t: Throwable): Unit =
     problems.error(Codes.ExtensionDefinition, subject, "added by an extension in ProcessBean: " + Lifecycle.describe(t))
+
+private[runtime] final class ProcessManagedBeanImpl[X](bean: Bean[X], subject: String, problems: Problems, val annotatedBeanClass: AnnotatedType[X])
+    extends ProcessBeanBase[X](bean, subject, problems), ProcessManagedBean[X]
+
+private[runtime] final class ProcessProducerMethodImpl[T, X](
+    bean: Bean[T],
+    subject: String,
+    problems: Problems,
+    val annotatedProducerMethod: AnnotatedMember,
+    val annotatedDisposedParameter: Option[AnnotatedParameter]
+) extends ProcessBeanBase[T](bean, subject, problems), ProcessProducerMethod[T, X]
+
+private[runtime] final class ProcessProducerFieldImpl[T, X](
+    bean: Bean[T],
+    subject: String,
+    problems: Problems,
+    val annotatedProducerField: AnnotatedMember,
+    val annotatedDisposedParameter: Option[AnnotatedParameter]
+) extends ProcessBeanBase[T](bean, subject, problems), ProcessProducerField[T, X]
+
+private[runtime] final class ProcessSyntheticBeanImpl[X](bean: Bean[X], subject: String, problems: Problems, val source: Extension)
+    extends ProcessBeanBase[X](bean, subject, problems), ProcessSyntheticBean[X]
 
 private[runtime] final class ProcessObserverMethodImpl[T, X](observer: ObserverBase, meta: Meta, problems: Problems)
     extends ProcessObserverMethod[T, X]:

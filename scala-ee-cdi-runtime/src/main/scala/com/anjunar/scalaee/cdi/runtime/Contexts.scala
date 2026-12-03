@@ -4,13 +4,19 @@ import java.util.concurrent.ConcurrentHashMap
 
 import scala.collection.mutable.ArrayBuffer
 
-import com.anjunar.scalaee.cdi.spi.{AlterableContext, Contextual, CreationalContext}
+import com.anjunar.scalaee.cdi.spi.{AlterableContext, Contextual, CreationalContext, InjectionPoint}
 import com.anjunar.scalaee.reflection.SymbolId
 
 /** The dependent objects of one contextual instance (architecture document 6.8), as Weld's `CreationalContextImpl`:
   * destroyed in reverse order of creation when the instance is destroyed, after its `@PreDestroy`.
   */
 private[runtime] final class CreationalContextImpl[T](val contextual: Option[Contextual[T]]) extends CreationalContext[T]:
+
+  /** The injection point of the instance this context belongs to, which its own `InjectionPoint` injection receives
+    * (S §5.5.7); set by the bean before it creates the instance, so that an injection target or producer an extension
+    * wrapped still finds it. `None` for a non-contextual instance or a lookup without one.
+    */
+  @volatile var injectionPoint: Option[InjectionPoint] = None
 
   private final class Dependent(val bean: BeanImpl[?], val instance: Any, val context: CreationalContextImpl[?]):
     def destroy(): Unit = bean.destroyAny(instance, context)

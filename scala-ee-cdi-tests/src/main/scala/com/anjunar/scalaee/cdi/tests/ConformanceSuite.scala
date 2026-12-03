@@ -5,7 +5,7 @@ import scala.concurrent.Await
 import scala.concurrent.duration.*
 import scala.util.Try
 
-import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Named, Qualifiers, UnsatisfiedResolutionException}
+import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Inject, Named, Qualifiers, Singleton, UnsatisfiedResolutionException}
 import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
 import com.anjunar.scalaee.cdi.spi.{CDI, Extension, InterceptionType}
 import com.anjunar.scalaee.cdi.tests.conformance.*
@@ -278,6 +278,63 @@ object ConformanceSuite:
         bm.resolveInterceptors(InterceptionType.AroundInvoke, Invoked()).map(_.beanClass.name), Seq("FirstInvoke", "SecondInvoke"))
       check("§11.3.20", "createAnnotatedType", bm.createAnnotatedType(Reflection.of[MarkedType]).annotations.map(_.annotationType.simpleName).sorted,
         Seq("Dependent", "Marked"))
+    }
+
+    // ---- how instances are made (S §23.2, §23.3.13, §23.6.8 to §23.6.11, §24.4.4; phase C1 M3b)
+
+    deploy("Wrapped", "Engine")(WrapsTargets()) { c =>
+      val w = c.select[Wrapped].get
+      check("§23.6.8", "a wrapped injection target: produce, inject, postConstruct through the wrapper",
+        Log.take().filterNot(_ == "Engine created"),
+        Vector("wrapper produce", "Wrapped constructed", "wrapper inject", "wrapper postConstruct", "Wrapped.init engine=true"))
+      c.destroy(w)
+      check("§23.6.8", "and preDestroy", Log.take(), Vector("wrapper preDestroy", "Wrapped.gone"))
+    }
+
+    val wraps = WrapsProducers()
+    deploy("TicketOffice", "Engine", "Coupons")(wraps) { c =>
+      val tickets = c.select[Ticket]
+      val ticket  = tickets.get
+      tickets.destroy(ticket)
+      check("§23.6.11", "setProducer: a producer method's producer wrapped, for produce and dispose",
+        (wraps.seen.toVector, ticket.n, Log.take().filterNot(_ == "Engine created")),
+        (Vector("ticket"), 10, Vector("wrapper dispose 10", "closed ticket 10")))
+      val coupons = c.select[Coupon]
+      val coupon  = coupons.get
+      coupons.destroy(coupon)
+      check("§23.6.11.1", "configureProducer: a producer property's produce and dispose configured", (coupon.code, Log.take()),
+        ("configured", Vector("configured dispose configured")))
+    }
+
+    val order = RecordsOrder()
+    deploy("Coupons", "Engine", "OrderedFactory")(order) { _ =>
+      check("§24.4.4, §23.6.10", "events per bean in the order of S §24.4.4, with the subtypes of ProcessBean", order.seen.toVector,
+        Vector("PBA Coupons", "PMB Coupons", "PP coupon", "PBA Coupon", "PPF coupon",
+          "PIT Engine", "PBA Engine", "PMB Engine",
+          "PIP <init>", "PIT OrderedFactory", "PBA OrderedFactory", "PMB OrderedFactory", "PIP made", "PP made", "PBA Made",
+          "PPM made disposed=m", "PIP dispose", "PIP on", "POM Startup", "PSB source=true"))
+    }
+
+    deploy("Engine", "Greetings")() { c =>
+      val bm      = c.beanManager
+      val factory = bm.getInjectionTargetFactory(bm.createAnnotatedType(Reflection.of[NonContextual]))
+      factory.configure().properties.filter(_.member.name == "greeting").foreach(_.add(Inject()).add(Named("casual")))
+      val target = factory.createInjectionTarget(None)
+      val cc     = bm.createCreationalContext[NonContextual](None)
+      val x      = target.produce(cc)
+      target.inject(x, cc)
+      target.postConstruct(x)
+      check("§23.3.13", "a non-contextual instance: injected, as configured, with its callbacks", Log.take().filterNot(_ == "Engine created"),
+        Vector("NonContextual.init engine=true greeting=hi"))
+      target.preDestroy(x)
+      cc.release()
+      check("§23.3.13", "configure() after createInjectionTarget; an unsatisfied injection point",
+        (Log.take(), attempt(factory.configure()),
+          attempt(bm.getInjectionTargetFactory(bm.createAnnotatedType(Reflection.of[NeedsMissing])).createInjectionTarget(None))),
+        (Vector("NonContextual.gone"), "IllegalStateException", "IllegalArgumentException"))
+      check("§11.1.12", "getContexts: the context of @Singleton, none for a scope without one",
+        (bm.getContexts(Reflection.typeOf[Singleton].classSymbol.get).size, bm.getContexts(Reflection.typeOf[Conversation].classSymbol.get).size),
+        (1, 0))
     }
 
     results.toVector

@@ -33,15 +33,15 @@ private[runtime] final case class Options(
   * descriptor directly. The same code runs at run time and, in mode `Validate`, at build time (ADR-C02, ADR-C03). It
   * fills `rt` and returns every diagnostic; the caller decides what to throw.
   */
-private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Level):
+/** `overlay` holds the annotations extensions change in `BeforeBeanDiscovery` and `ProcessAnnotatedType` (10.2), or
+  * those an `InjectionTargetFactory` was configured with (S §23.3.13).
+  */
+private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Level, overlay: Overlay = Overlay()):
 
   private val problems = Problems()
   private val meta     = rt.meta
   private val types    = rt.types
   private val registry = rt.registry
-
-  /** The annotations extensions changed in `BeforeBeanDiscovery` and `ProcessAnnotatedType` (10.2). */
-  private val overlay = Overlay()
 
   // The classes the SE options name and the types extensions add; they are beans without a bean-defining annotation,
   // as in a synthetic archive.
@@ -70,12 +70,12 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     rt.extensions = extensions
     phase("extensions")
 
-    val lifecycle = ArrayBuffer.empty[ObserverBase]
-    val observers = ArrayBuffer.empty[ObserverBase]
+    val lifecycle          = ArrayBuffer.empty[ObserverBase]
+    val extensionObservers = ArrayBuffer.empty[ObserverBase]
     for e <- extensions; m <- observerMethods(e.descriptor) do
       val v              = view(e.descriptor)
       val lifecycleEvent = m.parameters.find(v.isEvent(m, _)).exists(p => types.key(p.tpe).exists(Sym.Lifecycle.contains))
-      observer(e, m, lifecycleEvent).foreach(o => if lifecycleEvent then lifecycle += o else observers += o)
+      observer(e, m, lifecycleEvent).foreach(o => if lifecycleEvent then lifecycle += o else extensionObservers += o)
     rt.lifecycleResolver = ObserverResolver(types, lifecycle.toVector)
     lifecycleObservers = lifecycle.toVector
     observed = lifecycleObservers.flatMap(o => types.key(o.observedType)).toSet
@@ -104,20 +104,19 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val (interceptorClasses, beanClasses) = discovered.partition(isInterceptorClass)
     interceptorClasses.foreach(defineInterceptor)
     rt.interceptors = interceptors.toVector
+    val observers = ArrayBuffer.empty[ObserverBase]
     beanClasses.foreach(d => define(d, beans, observers, disposers))
-    phase("bean definitions")
-    if observes(Sym.ProcessBean) then beans.toVector.foreach(processBean)
-    if observes(Sym.ProcessObserverMethod) then observers.filterInPlace(processObserverMethod)
-    phase("ProcessBean and ProcessObserverMethod")
+    // The extensions' own observer methods: ProcessObserverMethod after those of the beans.
+    observers ++= extensionObservers.filter(processObserverMethod)
+    phase("bean definitions and their events")
 
     val configurators      = ArrayBuffer.empty[BeanConfiguratorImpl[?]]
     val syntheticObservers = ArrayBuffer.empty[SyntheticObserver]
     val contexts           = ArrayBuffer.empty[(ExtensionBean[?], Context)]
     fire(e => AfterBeanDiscoveryImpl(e, meta, problems, configurators, syntheticObservers, contexts), Type.Class(Sym.AfterBeanDiscovery))
     val synthetic = configurators.toVector.zipWithIndex.flatMap((c, i) => synthesize(c, i))
-    if observes(Sym.ProcessBean) then synthetic.foreach(processBean)
-    val addedObservers = syntheticObservers.toVector.filter(checkSynthetic)
-    observers ++= (if observes(Sym.ProcessObserverMethod) then addedObservers.filter(processObserverMethod) else addedObservers)
+    synthetic.foreach(processBean)
+    observers ++= syntheticObservers.toVector.filter(checkSynthetic).filter(processObserverMethod)
     contexts.foreach((e, c) => addContext(e, c))
     phase("AfterBeanDiscovery and synthetic beans")
 
@@ -185,13 +184,18 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def observes(event: SymbolId): Boolean = observed.contains(event) || observed.contains(Type.AnySymbol)
 
   /** Notifies the extensions' observers of a lifecycle event that `accept`, each with the event `make` builds for its
-    * extension. An observer's exception is a definition error (S §11.5).
+    * notification. `also` are the event's supertypes among the lifecycle events (`ProcessBean[T]` for
+    * `ProcessManagedBean[T]`), which the event classes, not described under `reflectionScope := Annotated`, cannot tell
+    * Reflection. An observer's exception is a definition error (S §11.5).
     */
-  private def fire(make: ExtensionBean[?] => AnyRef, eventType: Type, accept: ObserverBase => Boolean = _ => true): Unit =
-    val metadata  = EventMetadataImpl(Set(meta.anyAnnotation), None, eventType)
-    val eventKeys = Set(QualifierKey.AnyKey, QualifierKey.Default)
+  private def fire(make: ExtensionBean[?] => AnyRef, eventType: Type, accept: ObserverBase => Boolean = _ => true, also: Seq[Type] = Seq.empty): Unit =
+    val metadata   = EventMetadataImpl(Set(meta.anyAnnotation), None, eventType)
+    val eventKeys  = Set(QualifierKey.AnyKey, QualifierKey.Default)
+    val eventTypes = eventType +: also
     val targets = lifecycleObservers
-      .filter(o => o.keys.subsetOf(eventKeys) && (types.assignable(eventType, o.observedType).isYes || o.observedType == Sym.AnyType) && accept(o))
+      .filter(o =>
+        o.keys.subsetOf(eventKeys) && (o.observedType == Sym.AnyType || eventTypes.exists(t => types.assignable(t, o.observedType).isYes)) && accept(o)
+      )
       .sortBy(o => (o.priority, o.id))
     for o <- targets do
       try o.notify(make(o.declaring.asInstanceOf[ExtensionBean[?]]), metadata)
@@ -213,9 +217,36 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   /** `ProcessInjectionPoint` (S §11.5.10): an extension may change the type, the qualifiers and `@TransientReference`
     * of an injection point before validation resolves it.
     */
-  private def processInjectionPoint(owner: BeanImpl[?], ip: InjectionPointImpl): Unit =
-    val event = ProcessInjectionPointImpl[Any, Any](ip, meta, problems)
-    fire(_ => event, Type.Applied(Type.Class(Sym.ProcessInjectionPoint), Seq(owner.beanClass.tpe, ip.tpe)))
+  private def processInjectionPoints(owner: BeanImpl[?], ips: Seq[InjectionPointImpl]): Unit =
+    if observes(Sym.ProcessInjectionPoint) then
+      for ip <- ips do
+        val event = ProcessInjectionPointImpl[Any, Any](ip, meta, problems)
+        fire(_ => event, Type.Applied(Type.Class(Sym.ProcessInjectionPoint), Seq(owner.beanClass.tpe, ip.tpe)))
+
+  private def annotatedType(d: ClassDescriptor[?]): AnnotatedType[Any] =
+    AnnotatedTypeImpl(d.asInstanceOf[ClassDescriptor[Any]], beanTypes(d).toSet, typeLevel(d))
+
+  /** `ProcessInjectionTarget` (S §23.6.8): an extension may wrap or replace how a managed bean's instances are made. */
+  private def processInjectionTarget(m: ManagedBean[?]): Unit =
+    if observes(Sym.ProcessInjectionTarget) then
+      val event = ProcessInjectionTargetImpl[Any](m.asInstanceOf[ManagedBean[Any]], annotatedType(m.descriptor), problems)
+      fire(_ => event, Type.Applied(Type.Class(Sym.ProcessInjectionTarget), Seq(m.descriptor.tpe)))
+
+  private def resultType(p: ProducerBean[?]): Type = p.member match
+    case m: Method[?]      => m.returnType
+    case q: Property[?, ?] => q.tpe
+
+  private def annotatedMember(p: ProducerBean[?]): AnnotatedMember =
+    AnnotatedMemberImpl(p.member, view(p.declaring.beanClass).of(p.member))
+
+  /** `ProcessProducer` (S §23.6.11): an extension may wrap or replace a producer; one event per notification. */
+  private def processProducer(p: ProducerBean[?]): Unit =
+    if observes(Sym.ProcessProducer) then
+      val member = annotatedMember(p)
+      fire(
+        _ => ProcessProducerImpl[Any, Any](p.asInstanceOf[ProducerBean[Any]], member, problems),
+        Type.Applied(Type.Class(Sym.ProcessProducer), Seq(p.declaring.beanClass.tpe, resultType(p)))
+      )
 
   /** `ProcessBeanAttributes` (S §11.5.9): `false` when an extension vetoed the bean. Changed attributes are checked
     * again.
@@ -240,22 +271,58 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           problems.error(Codes.ObjectScope, b.id, "an object is a @Singleton bean; the scope @" + s.simpleName + " is not allowed (4.1)")
         case _ => ()
 
+  private val processBeanEvents =
+    Seq(Sym.ProcessBean, Sym.ProcessManagedBean, Sym.ProcessProducerMethod, Sym.ProcessProducerField, Sym.ProcessSyntheticBean)
+
+  /** The subtype of `ProcessBean` for the kind of bean (S §23.6.10), observable as `ProcessBean[T]` too: a managed
+    * bean, an object or an interceptor with its class, a producer with its member and disposed parameter, a synthetic
+    * bean with its extension.
+    */
   private def processBean(b: BeanImpl[?]): Unit =
-    val tpe = b.attributes.typeSeq.headOption.getOrElse(Sym.AnyType)
-    fire(_ => ProcessBeanImpl[Any](b.asInstanceOf[Bean[Any]], b.id, problems), Type.Applied(Type.Class(Sym.ProcessBean), Seq(tpe)))
+    if processBeanEvents.exists(observes) then
+      val bean = b.asInstanceOf[Bean[Any]]
+      def asProcessBean(t: Type): Seq[Type] = Seq(Type.Applied(Type.Class(Sym.ProcessBean), Seq(t)))
+      b match
+        case p: ProducerBean[?] =>
+          val v        = view(p.declaring.beanClass)
+          val member   = annotatedMember(p)
+          val disposed = p.disposer.map { x =>
+            val dp = x.method.parameters(x.disposedIndex)
+            AnnotatedParameterImpl(dp, v.of(x.method, dp))
+          }
+          val result = resultType(p)
+          val args   = Seq(result, p.declaring.beanClass.tpe)
+          p.member match
+            case _: Method[?] =>
+              val event = ProcessProducerMethodImpl[Any, Any](bean, b.id, problems, member, disposed)
+              fire(_ => event, Type.Applied(Type.Class(Sym.ProcessProducerMethod), args), also = asProcessBean(result))
+            case _ =>
+              val event = ProcessProducerFieldImpl[Any, Any](bean, b.id, problems, member, disposed)
+              fire(_ => event, Type.Applied(Type.Class(Sym.ProcessProducerField), args), also = asProcessBean(result))
+        case s: SyntheticBean[?] =>
+          val tpe   = b.attributes.typeSeq.headOption.getOrElse(Sym.AnyType)
+          val event = ProcessSyntheticBeanImpl[Any](bean, b.id, problems, s.extension.instance.asInstanceOf[Extension])
+          fire(_ => event, Type.Applied(Type.Class(Sym.ProcessSyntheticBean), Seq(tpe)), also = asProcessBean(tpe))
+        case _: ManagedBean[?] | _: ObjectBean[?] =>
+          val d     = b.beanClass
+          val event = ProcessManagedBeanImpl[Any](bean, b.id, problems, annotatedType(d))
+          fire(_ => event, Type.Applied(Type.Class(Sym.ProcessManagedBean), Seq(d.tpe)), also = asProcessBean(d.tpe))
+        case _ => ()
 
   /** `ProcessObserverMethod` (S §11.5.12): `false` when an extension vetoed the observer. Changed attributes are checked
     * again.
     */
   private def processObserverMethod(o: ObserverBase): Boolean =
-    val event = ProcessObserverMethodImpl[Any, Any](o, meta, problems)
-    fire(_ => event, Type.Applied(Type.Class(Sym.ProcessObserverMethod), Seq(o.observedType, o.declaring.beanClass.tpe)))
-    if !event.vetoed then
-      if o.conditional && o.declaring.isDependent then
-        problems.error(Codes.ConditionalDependent, o.id, "a conditional observer (Reception.IfExists) cannot belong to a @Dependent bean (S §9.4.4)")
-      if undecidable(o.observedType) then
-        problems.error(Codes.Undecidable, o.id, "the observed type " + o.observedType.show + " needs Reflection's conformance (phase 4)")
-    !event.vetoed
+    !observes(Sym.ProcessObserverMethod) || {
+      val event = ProcessObserverMethodImpl[Any, Any](o, meta, problems)
+      fire(_ => event, Type.Applied(Type.Class(Sym.ProcessObserverMethod), Seq(o.observedType, o.declaring.beanClass.tpe)))
+      if !event.vetoed then
+        if o.conditional && o.declaring.isDependent then
+          problems.error(Codes.ConditionalDependent, o.id, "a conditional observer (Reception.IfExists) cannot belong to a @Dependent bean (S §9.4.4)")
+        if undecidable(o.observedType) then
+          problems.error(Codes.Undecidable, o.id, "the observed type " + o.observedType.show + " needs Reflection's conformance (phase 4)")
+      !event.vetoed
+    }
 
   /** A synthetic observer method needs an observed type and a notification (S §11.5.3). */
   private def checkSynthetic(o: SyntheticObserver): Boolean =
@@ -366,17 +433,31 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           produced.foreach(p => p.ips.foreach(_.attach(p)))
           val disposed  = disposersOf(b, d, produced)
           val observing = observerMethods(d).flatMap(m => observer(b, m, lifecycleEvent = false))
-          // S §11.5.10, §11.5.9: every injection point first, then the bean's attributes; a vetoed bean takes its
-          // producers, disposers and observers with it.
-          if observes(Sym.ProcessInjectionPoint) then
-            for ip <- b.ips ++ produced.flatMap(_.ips) ++ disposed.flatMap(_.ips) ++ observing.flatMap(_.ips) do processInjectionPoint(b, ip)
+          // The order of S §24.4.4, per bean: the class's injection points, its injection target, its attributes,
+          // ProcessBean; then each producer's injection points, ProcessProducer, attributes and ProcessBean; each
+          // disposer's injection points; each observer's injection points and ProcessObserverMethod. A vetoed bean takes
+          // its producers, disposers and observers with it.
+          processInjectionPoints(b, b.ips)
+          b match
+            case m: ManagedBean[?] => processInjectionTarget(m)
+            case _                 => ()
           if processBeanAttributes(b) then
-            val kept = produced.filter(processBeanAttributes)
+            processBean(b)
+            val kept = produced.filter { p =>
+              processInjectionPoints(b, p.ips)
+              processProducer(p)
+              processBeanAttributes(p) && { processBean(p); true }
+            }
+            disposed.foreach(x => processInjectionPoints(b, x.ips))
+            val registered = observing.filter { o =>
+              processInjectionPoints(b, o.ips)
+              processObserverMethod(o)
+            }
             beans += b
             beans ++= kept
             disposers ++= disposed
-            observers ++= observing
-            intercept(b, d, anns, kept, disposed, observing)
+            observers ++= registered
+            intercept(b, d, anns, kept, disposed, registered)
         }
       }
 
@@ -428,8 +509,12 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       attributes(subject, anns.filterNot(meta.isInterceptorBinding), beanTypes(d), decapitalize(d.name), Sym.Dependent, None).foreach { attrs =>
         managedBean(d, attrs, interceptorClass = true).foreach { b =>
           b.ips.foreach(_.attach(b))
-          if observes(Sym.ProcessInjectionPoint) then b.ips.foreach(processInjectionPoint(b, _))
+          processInjectionPoints(b, b.ips)
+          b match
+            case m: ManagedBean[?] => processInjectionTarget(m)
+            case _                 => ()
           if processBeanAttributes(b) then
+            processBean(b)
             interceptorBeans += b
             interceptors += InterceptorInfo(
               b.asInstanceOf[ManagedBean[Any]],
@@ -860,6 +945,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
               attrs,
               c.beanClassValue,
               index,
+              c.extension,
               c.creator.get.asInstanceOf[Either[CreationalContext[Any] => Any, com.anjunar.scalaee.cdi.inject.Instance[Any] => Any]],
               c.destroyer
             )
@@ -868,6 +954,41 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         case e: IllegalArgumentException =>
           problems.error(Codes.ExtensionDefinition, subject, e.getMessage)
           None
+
+  // ---- injection targets at run time (S §23.3.13, phase C1 M3b)
+
+  /** `InjectionTargetFactory.createInjectionTarget`: the injection target of a described class, built as a `@Dependent`
+    * managed bean's, with the interceptors of the deployment and its injection points resolved against it; the
+    * injection points belong to `bean`, or to no bean for a non-contextual target.
+    * @throws IllegalArgumentException with every problem found, if there is one
+    */
+  def injectionTarget[T](d: ClassDescriptor[T], bean: Option[Bean[T]]): InjectionTarget[T] =
+    interceptors ++= rt.interceptors
+    val anns = typeLevel(d)
+    val attrs = Attributes(
+      beanTypes(d),
+      Set(QualifierKey.AnyKey, QualifierKey.Default),
+      Seq(meta.anyAnnotation, meta.defaultAnnotation),
+      Sym.Dependent,
+      None,
+      Set.empty,
+      isAlternative = false,
+      priority = None
+    )
+    val built = managedBean(d, attrs).collect { case m: ManagedBean[?] =>
+      val target = m.asInstanceOf[ManagedBean[T]]
+      bean.foreach(b => target.ips.foreach(_.attach(b)))
+      intercept(target, d, anns, Seq.empty, Seq.empty, Seq.empty)
+      target.ips.foreach(resolveTarget(_, Some(target)))
+      target
+    }
+    built match
+      case Some(target) if !problems.hasErrors => target.injectionTarget
+      case _ =>
+        throw new IllegalArgumentException(
+          "No injection target for " + d.fullName + ": " +
+            problems.errors.map(e => e.code + " " + e.subject + ": " + e.message).mkString("; ")
+        )
 
   // ---- validation (S §5.2, 6.9, 12.5)
 

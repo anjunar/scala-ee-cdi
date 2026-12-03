@@ -49,10 +49,18 @@ trait AnnotatedTypeConfigurator[X]:
   /** The properties, CDI's fields (a `val`, `var`, `lazy val` or parameterless `def`). */
   def properties: Seq[AnnotatedMemberConfigurator]
 
-/** Changes the annotations of a constructor, method or property. */
-trait AnnotatedMemberConfigurator:
+/** A constructor, method or property as extensions see it (S §11.4): Reflection's member and its annotations. */
+trait AnnotatedMember:
   def member: Member
   def annotations: Seq[Annotation]
+
+/** A parameter as extensions see it (S §11.4). */
+trait AnnotatedParameter:
+  def parameter: Parameter
+  def annotations: Seq[Annotation]
+
+/** Changes the annotations of a constructor, method or property. */
+trait AnnotatedMemberConfigurator extends AnnotatedMember:
   def add(annotation: StaticAnnotation): AnnotatedMemberConfigurator
   def remove(test: Annotation => Boolean): AnnotatedMemberConfigurator
   def removeAll(): AnnotatedMemberConfigurator
@@ -61,9 +69,7 @@ trait AnnotatedMemberConfigurator:
   def parameters: Seq[AnnotatedParameterConfigurator]
 
 /** Changes the annotations of a parameter. */
-trait AnnotatedParameterConfigurator:
-  def parameter: Parameter
-  def annotations: Seq[Annotation]
+trait AnnotatedParameterConfigurator extends AnnotatedParameter:
   def add(annotation: StaticAnnotation): AnnotatedParameterConfigurator
   def remove(test: Annotation => Boolean): AnnotatedParameterConfigurator
   def removeAll(): AnnotatedParameterConfigurator
@@ -115,6 +121,47 @@ trait InjectionPointConfigurator:
   def qualifiers(qualifiers: StaticAnnotation*): InjectionPointConfigurator
   def transientReference(value: Boolean): InjectionPointConfigurator
 
+/** Produces the instances of a class, a producer method or a producer property (S §23.2). For a class `produce` calls
+  * the bean constructor and builds the instance's interceptors, `dispose` does nothing; for a producer `produce` calls
+  * the producer on a contextual instance of its bean and `dispose` its disposer method, if any.
+  */
+trait Producer[T]:
+  def produce(context: CreationalContext[T]): T
+  def dispose(instance: T): Unit
+
+  /** The injection points `produce` (and, for a class, `inject`) injects. */
+  def injectionPoints: Set[InjectionPoint]
+
+/** Injection and lifecycle callbacks on an instance of a class (S §23.2): `inject` sets the injected properties and
+  * calls the initializer methods; `postConstruct` and `preDestroy` call the callbacks through their interceptors.
+  */
+trait InjectionTarget[T] extends Producer[T]:
+  def inject(instance: T, context: CreationalContext[T]): Unit
+  def postConstruct(instance: T): Unit
+  def preDestroy(instance: T): Unit
+
+/** Fired for every managed bean and interceptor after its `ProcessInjectionPoint` events (S §23.6.8, §24.4.4). `X` is
+  * the bean class. An observer may wrap or replace the injection target; the container uses the last one whenever it
+  * creates or destroys an instance. A Scala `object` has none: the JVM initialises it (4.1).
+  */
+trait ProcessInjectionTarget[X]:
+  def annotatedType: AnnotatedType[X]
+  def injectionTarget: InjectionTarget[X]
+  def setInjectionTarget(target: InjectionTarget[X]): Unit
+  def addDefinitionError(t: Throwable): Unit
+
+/** Creates container-provided injection targets for a described class (S §23.3.13), contextual for a bean or
+  * non-contextual (`None`). Its injection points are resolved against the deployment when the target is created: a
+  * definition error or an unsatisfied, ambiguous or undecidable dependency is an `IllegalArgumentException` there.
+  */
+trait InjectionTargetFactory[T]:
+  def createInjectionTarget(bean: Option[Bean[T]]): InjectionTarget[T]
+
+  /** The annotations the target is built from, to change before `createInjectionTarget`; always the same configurator.
+    * @throws IllegalStateException once `createInjectionTarget` was called
+    */
+  def configure(): AnnotatedTypeConfigurator[T]
+
 /** Fired for every bean before it is registered (S §11.5.9): its attributes can be changed, or the bean vetoed. */
 trait ProcessBeanAttributes[T]:
   def beanAttributes: BeanAttributes[T]
@@ -139,6 +186,48 @@ trait BeanAttributesConfigurator[T]:
 trait ProcessBean[X]:
   def bean: Bean[X]
   def addDefinitionError(t: Throwable): Unit
+
+/** `ProcessBean` for a managed bean, an object or an interceptor (S §23.6.10); `X` is the bean class. */
+trait ProcessManagedBean[X] extends ProcessBean[X]:
+  def annotatedBeanClass: AnnotatedType[X]
+
+/** `ProcessBean` for a producer method (S §23.6.10): `T` its result type, `X` the class of the bean that declares it.
+  * Unlike Jakarta's `ProcessProducerMethod<T, X> extends ProcessBean<X>`, this event is a `ProcessBean[T]`: its bean is
+  * the producer, a `Bean[T]`.
+  */
+trait ProcessProducerMethod[T, X] extends ProcessBean[T]:
+  def annotatedProducerMethod: AnnotatedMember
+  def annotatedDisposedParameter: Option[AnnotatedParameter]
+
+/** `ProcessBean` for a producer property, CDI's producer field (S §23.6.10): `T` its type, `X` the declaring bean's
+  * class; a `ProcessBean[T]`, as [[ProcessProducerMethod]].
+  */
+trait ProcessProducerField[T, X] extends ProcessBean[T]:
+  def annotatedProducerField: AnnotatedMember
+  def annotatedDisposedParameter: Option[AnnotatedParameter]
+
+/** `ProcessBean` for a synthetic bean (S §23.6.10): `source` is the extension that added it. */
+trait ProcessSyntheticBean[X] extends ProcessBean[X]:
+  def source: Extension
+
+/** Fired for every producer method and property of every bean before its `ProcessBeanAttributes` (S §23.6.11,
+  * §24.4.4). `T` is the class of the declaring bean, `X` the result type. An observer may wrap or replace the producer,
+  * with `setProducer` or `configureProducer` but not both in one notification.
+  */
+trait ProcessProducer[T, X]:
+  def annotatedMember: AnnotatedMember
+  def producer: Producer[X]
+  def setProducer(producer: Producer[X]): Unit
+
+  /** Configures a producer that replaces the current one; the same configurator for one notification. */
+  def configureProducer(): ProducerConfigurator[X]
+
+  def addDefinitionError(t: Throwable): Unit
+
+/** Configures a producer (S §23.6.11.1). What is not configured is done by the producer it replaces. */
+trait ProducerConfigurator[T]:
+  def produceWith[U <: T](callback: CreationalContext[U] => U): ProducerConfigurator[T]
+  def disposeWith(callback: T => Unit): ProducerConfigurator[T]
 
 /** An observer method, declared or synthetic (S §11.1.3). */
 trait ObserverMethod[T]:

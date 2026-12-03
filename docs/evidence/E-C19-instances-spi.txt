@@ -1,0 +1,105 @@
+E-C19, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash,
+Scala EE Reflection 0.1.0-SNAPSHOT (master cf90778).
+
+What: phase C1, milestone M3b (architecture document 18.4): the part of the extension SPI that wraps or replaces how
+instances are made, the subtypes of ProcessBean, the event order of the specification, getInjectionTargetFactory and
+getContexts. With it milestone M3 is complete.
+
+== The specification, read first ==
+Source: https://jakarta.ee/specifications/cdi/4.1/jakarta-cdi-spec-4.1.html, read in the browser on 2026-12-03,
+sections 11.1.12, 23.2, 23.3.13, 23.6.8, 23.6.10, 23.6.11 and 24.4.4. What the implementation follows:
+- S §23.2: Producer (produce, dispose, getInjectionPoints) and InjectionTarget (inject, postConstruct, preDestroy).
+  For a class produce() calls the bean constructor and "is responsible for building the interceptors and decorators
+  of the instance"; dispose() does nothing. For a producer, produce() calls the member on a contextual instance of
+  the declaring bean and dispose() calls the disposer method.
+- S §23.6.8: ProcessInjectionTarget<X>, X the bean class; setInjectionTarget replaces; the container uses the final
+  value. S §24.4.4 fires it for managed beans.
+- S §23.6.10: ProcessManagedBean<X>, ProcessProducerMethod<T, X> and ProcessProducerField<T, X> (T the result type,
+  X the declaring bean's class, both declared as ProcessBean<X>), ProcessSyntheticBean<X> with getSource().
+- S §23.6.11: ProcessProducer<T, X>, T the declaring bean's class, X the result type; setProducer and
+  configureProducer must not both be called in one notification (IllegalStateException); configureProducer returns
+  the same configurator within one notification; ProducerConfigurator with produceWith and disposeWith.
+- S §23.3.13: getInjectionTargetFactory(AnnotatedType) "throws an IllegalArgumentException if there is a definition
+  error associated with any injection point of the type"; InjectionTargetFactory.createInjectionTarget(bean), null for
+  a non-contextual target; configure() returns the same configurator and throws IllegalStateException after
+  createInjectionTarget.
+- S §11.1.12: BeanContainer.getContexts(scope) returns every context of the scope, active and inactive.
+- S §24.4.4, per discovered type: ProcessInjectionPoint for each injection point of the class, ProcessInjectionTarget,
+  ProcessBeanAttributes, a subtype of ProcessBean; for each producer: ProcessInjectionPoint for its parameters,
+  ProcessProducer, ProcessBeanAttributes, ProcessBean; for each disposer: ProcessInjectionPoint; for each observer
+  method: ProcessInjectionPoint, ProcessObserverMethod.
+
+== Built ==
+- scala-ee-cdi-api, package cdi.spi: Producer, InjectionTarget, ProcessInjectionTarget, InjectionTargetFactory,
+  ProcessProducer, ProducerConfigurator, ProcessManagedBean, ProcessProducerMethod, ProcessProducerField,
+  ProcessSyntheticBean, AnnotatedMember and AnnotatedParameter (read views; the M3a configurators now extend them),
+  BeanContainer.getContexts, BeanManager.getInjectionTargetFactory. Decision: ProcessProducerMethod[T, X] and
+  ProcessProducerField[T, X] extend ProcessBean[T], so that their bean is a Bean[T], which it is.
+- scala-ee-cdi-runtime, Model.scala: ManagedBean creates (produce, inject, postConstruct) and destroys (preDestroy,
+  dispose) through its injectionTarget, by default ManagedInjectionTarget; ProducerBean through its producer, by default
+  MemberProducer. The interceptor registry (ADR-C17) is cleared by the bean in destroyIn, not by the target; the
+  lifecycle chains run only for an instance with registered interceptors. Contexts.scala: a creational context carries
+  the injection point of its instance, which the targets read, so a wrapping target passes it on without a
+  thread-local.
+- Lifecycle.scala: the event implementations; ProcessProducerImpl is made once per observer notification (fire calls
+  its factory per observer), which gives the per-notification rules of S §23.6.11; ProducerConfiguratorImpl is
+  itself the replacing producer and falls back to the replaced one for what is not configured;
+  InjectionTargetFactoryImpl keeps its own overlay, seeded with the annotated type's annotations.
+- Bootstrap.scala: the order of S §24.4.4 per bean (until M3a ProcessBean and ProcessObserverMethod came in a pass
+  after every definition); fire takes the event's supertypes (ProcessBean[T] for ProcessManagedBean[T]), because the
+  event classes are not described under reflectionScope := Annotated and Reflection cannot tell their supertypes;
+  injectionTarget(d, bean) builds a @Dependent managed bean of any described class with the deployment's
+  interceptors and resolves its injection points; problems become an IllegalArgumentException. Interceptors get
+  ProcessInjectionTarget and ProcessManagedBean, as managed beans.
+- Runtime.scala: getContexts, getInjectionTargetFactory.
+
+Command (Git Bash, private SBT_LOCAL_CACHE): sbt --server -batch "runtime/compile" "tests/run"; then
+scripts/verify-ap0.sh --native.
+First runs:
+- After the runtime changes, before any new case: the 69 conformance checks and 43 negative cases of M3a unchanged
+  (diff against scala-ee-cdi-tests/expected.txt: none), the lifecycle order check of M1 included.
+- Every new case passed on its first run.
+
+The lines of the new cases (from scala-ee-cdi-tests/expected.txt):
+  S §23.6.8 ok a wrapped injection target: produce, inject, postConstruct through the wrapper: Vector(wrapper produce, Wrapped constructed, wrapper inject, wrapper postConstruct, Wrapped.init engine=true)
+  S §23.6.8 ok and preDestroy: Vector(wrapper preDestroy, Wrapped.gone)
+  S §23.6.11 ok setProducer: a producer method's producer wrapped, for produce and dispose: (Vector(ticket),10,Vector(wrapper dispose 10, closed ticket 10))
+  S §23.6.11.1 ok configureProducer: a producer property's produce and dispose configured: (configured,Vector(configured dispose configured))
+  S §24.4.4, §23.6.10 ok events per bean in the order of S §24.4.4, with the subtypes of ProcessBean: Vector(PBA Coupons, PMB Coupons, PP coupon, PBA Coupon, PPF coupon, PIT Engine, PBA Engine, PMB Engine, PIP <init>, PIT OrderedFactory, PBA OrderedFactory, PMB OrderedFactory, PIP made, PP made, PBA Made, PPM made disposed=m, PIP dispose, PIP on, POM Startup, PSB source=true)
+  S §23.3.13 ok a non-contextual instance: injected, as configured, with its callbacks: Vector(NonContextual.init engine=true greeting=hi)
+  S §23.3.13 ok configure() after createInjectionTarget; an unsatisfied injection point: (Vector(NonContextual.gone),IllegalStateException,IllegalArgumentException)
+  S §11.1.12 ok getContexts: the context of @Singleton, none for a scope without one: (1,0)
+  N C192 ok setProducer after configureProducer in one notification (S §23.6.11) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ProducerExtension.on
+  N C199 ok definition error added in ProcessInjectionTarget (S §23.6.8) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Targeted
+  T summary conformance=77 failed=0 negative=45 failed=0
+
+Findings:
+1. The order of S §24.4.4 is now the container's, checked as one sequence for an object with a producer property, a
+   bean without injection points, and a bean with a constructor injection point, a producer method with a disposer,
+   and an observer method; a Scala object has no ProcessInjectionTarget (the JVM initialises it, 4.1).
+2. A wrapping injection target or producer that delegates keeps everything: injection, InjectionPoint injection
+   (the injection point travels with the creational context), interceptors and callbacks.
+3. S §23.3.13 lets getInjectionTargetFactory throw for a definition error, but configure() on the factory can still
+   change the injection points; the container therefore resolves them, and throws IllegalArgumentException, in
+   createInjectionTarget (architecture document 10.4, a decision).
+4. Not built: getProducerFactory, createInjectionPoint, the invokers of S ch. 10, and the IllegalStateException for
+   an event method called after its notification (S §23.6); none is needed by a test so far.
+
+== Verification ==
+scripts/verify-ap0.sh --native (raw: docs/evidence/E-C19-verify-local.txt): checks 1 to 15 pass (82 lines on the JVM
+and in the native image, forbidden-API scan 0 findings in 315 classes, deployment report byte-identical, agent trace as
+expected); the phase C1 suites give 123 lines identical to scala-ee-cdi-tests/expected.txt on the JVM and in the native
+image: conformance=77 failed=0, negative=45 failed=0.
+
+== Budget of 17.6 on the JVM (ap0/synth, no extension) ==
+scripts/measure-synth.sh jvm, twice: cold incl. registry median 722.9 ms (runs up to 1007.6), then 865.1 ms, with
+the discovery phase, which M3b did not change, at 250 to 285 ms against 221 to 241 ms for M3a in E-C18: the machine
+was slower than in E-C18. So an A/B on the same machine in the same minutes: the api and runtime jars of the committed
+M3a (a80cf3a, built after git stash) and of M3b, the same ap0/synth jar, run alternately, 16 processes each
+(bootstrap-cold-incl-registry-ms, sorted):
+  m3a 671.6 676.6 680.0 688.8 692.4 694.7 708.3 714.8 733.5 762.0 773.9 782.7 790.5 813.8 831.8 863.7 
+  m3b 666.9 667.9 679.2 681.6 686.5 704.0 712.9 735.5 743.4 782.5 802.9 810.5 822.5 831.3 852.6 857.6 
+  medians: M3a 714.8, M3b 735.5 ms; fastest runs 671.6 and 666.9 ms.
+Finding 5: M3b's cost on the cold JVM is within the spread of this machine (about 20 ms of 715 in the median, none in
+the fastest run); the budget of 750 ms is met in the median by both, with little headroom on a slower day. The native
+image was not re-measured (E-C18 showed its noise on this machine); M6 measures both on a quiet machine.

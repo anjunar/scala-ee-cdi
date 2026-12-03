@@ -337,3 +337,94 @@ final class Rewires extends Extension:
     case _ => ()
   def abd(@Observes e: AfterBeanDiscovery): Unit =
     e.addObserverMethod[String]().observedType(Reflection.typeOf[String]).priority(0).notifyWith((s, _) => Log.add("synthetic " + s))
+
+// ---- S §23.2, §23.3.13, §23.6.8 to §23.6.11 how instances are made (phase C1 M3b) -------------------------------------
+
+/** `ProcessInjectionTarget` (S §23.6.8): the container's injection target wrapped. */
+@Dependent class Wrapped:
+  @Inject var engine: Engine = uninitialized
+  Log.add("Wrapped constructed")
+  @PostConstruct def init(): Unit = Log.add("Wrapped.init engine=" + (engine != null))
+  @PreDestroy def gone(): Unit    = Log.add("Wrapped.gone")
+
+final class WrapsTargets extends Extension:
+  def pit(@Observes e: ProcessInjectionTarget[Wrapped]): Unit =
+    val original = e.injectionTarget
+    e.setInjectionTarget(new InjectionTarget[Wrapped]:
+      def produce(c: CreationalContext[Wrapped]): Wrapped =
+        Log.add("wrapper produce")
+        original.produce(c)
+      def inject(i: Wrapped, c: CreationalContext[Wrapped]): Unit =
+        Log.add("wrapper inject")
+        original.inject(i, c)
+      def postConstruct(i: Wrapped): Unit =
+        Log.add("wrapper postConstruct")
+        original.postConstruct(i)
+      def preDestroy(i: Wrapped): Unit =
+        Log.add("wrapper preDestroy")
+        original.preDestroy(i)
+      def dispose(i: Wrapped): Unit             = original.dispose(i)
+      def injectionPoints: Set[InjectionPoint] = original.injectionPoints
+    )
+
+/** `ProcessProducer` (S §23.6.11): a producer method's producer wrapped, a producer property's configured. */
+final class Ticket(val n: Int)
+@Dependent class TicketOffice:
+  @Produces def ticket(engine: Engine): Ticket = Ticket(1)
+  def close(@Disposes t: Ticket): Unit        = Log.add("closed ticket " + t.n)
+
+final class Coupon(val code: String)
+@Singleton object Coupons:
+  @Produces val coupon: Coupon = Coupon("declared")
+
+final class WrapsProducers extends Extension:
+  val seen = ArrayBuffer.empty[String]
+  def tickets(@Observes e: ProcessProducer[TicketOffice, Ticket]): Unit =
+    seen += e.annotatedMember.member.name
+    val original = e.producer
+    e.setProducer(new Producer[Ticket]:
+      def produce(c: CreationalContext[Ticket]): Ticket = Ticket(original.produce(c).n * 10)
+      def dispose(t: Ticket): Unit =
+        Log.add("wrapper dispose " + t.n)
+        original.dispose(t)
+      def injectionPoints: Set[InjectionPoint] = original.injectionPoints
+    )
+  def coupons(@Observes e: ProcessProducer[?, Coupon]): Unit =
+    e.configureProducer().produceWith(_ => Coupon("configured")).disposeWith(c => Log.add("configured dispose " + c.code))
+
+/** The order of S §24.4.4 and the subtypes of `ProcessBean` (S §23.6.10). */
+final class Made
+@Dependent class OrderedFactory(val engine: Engine):
+  @Produces def made(e: Engine): Made                  = Made()
+  def dispose(@Disposes m: Made, e: Engine): Unit      = ()
+  def on(@Observes s: com.anjunar.scalaee.cdi.event.Startup, e: Engine): Unit = ()
+
+final class RecordsOrder extends Extension:
+  val seen = ArrayBuffer.empty[String]
+  private def names(types: Set[com.anjunar.scalaee.reflection.Type]): String =
+    types.flatMap(_.classSymbol).map(_.simpleName).filterNot(n => n == "Any" || n == "Object").toSeq.sorted.mkString("|")
+  def pip(@Observes e: ProcessInjectionPoint[?, ?]): Unit = seen += "PIP " + e.injectionPoint.member.map(_.name).getOrElse("-")
+  def pit(@Observes e: ProcessInjectionTarget[?]): Unit   = seen += "PIT " + e.annotatedType.descriptor.name
+  def pp(@Observes e: ProcessProducer[?, ?]): Unit        = seen += "PP " + e.annotatedMember.member.name
+  def pba(@Observes e: ProcessBeanAttributes[?]): Unit    = seen += "PBA " + names(e.beanAttributes.types)
+  def pb(@Observes e: ProcessBean[?]): Unit = seen += (e match
+    case m: ProcessManagedBean[?] => "PMB " + m.annotatedBeanClass.descriptor.name
+    case p: ProcessProducerMethod[?, ?] =>
+      "PPM " + p.annotatedProducerMethod.member.name + " disposed=" + p.annotatedDisposedParameter.map(_.parameter.name).getOrElse("-")
+    case f: ProcessProducerField[?, ?] => "PPF " + f.annotatedProducerField.member.name
+    case s: ProcessSyntheticBean[?]    => "PSB source=" + (s.source eq this)
+    case _                             => "PB")
+  def pom(@Observes e: ProcessObserverMethod[?, ?]): Unit = seen += "POM " + e.observerMethod.observedType.show
+  def abd(@Observes e: AfterBeanDiscovery): Unit =
+    e.addBean[Made]().types(Reflection.typeOf[Made]).qualifiers(Named("synthetic")).createWith(_ => Made())
+
+/** Not a bean: a framework creates it and has it injected (S §23.3.13). */
+class NonContextual:
+  @Inject var engine: Engine = uninitialized
+  var greeting: String       = uninitialized
+  @PostConstruct def init(): Unit = Log.add("NonContextual.init engine=" + (engine != null) + " greeting=" + greeting)
+  @PreDestroy def gone(): Unit    = Log.add("NonContextual.gone")
+
+trait Missing
+class NeedsMissing:
+  @Inject var missing: Missing = uninitialized

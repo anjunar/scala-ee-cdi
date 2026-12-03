@@ -16,7 +16,13 @@ import com.anjunar.scalaee.cdi.spi.{
   EventMetadata,
   ProcessBeanAttributes,
   ProcessInjectionPoint,
+  ProcessInjectionTarget,
+  ProcessManagedBean,
   ProcessObserverMethod,
+  ProcessProducer,
+  ProcessProducerField,
+  ProcessProducerMethod,
+  ProcessSyntheticBean,
   WithAnnotations,
   Extension,
   InjectionPoint,
@@ -87,6 +93,12 @@ private[runtime] object Sym:
   val ProcessInjectionPoint: SymbolId     = of(Reflection.typeOf[ProcessInjectionPoint[?, ?]])
   val ProcessBeanAttributes: SymbolId     = of(Reflection.typeOf[ProcessBeanAttributes[?]])
   val ProcessObserverMethod: SymbolId     = of(Reflection.typeOf[ProcessObserverMethod[?, ?]])
+  val ProcessInjectionTarget: SymbolId    = of(Reflection.typeOf[ProcessInjectionTarget[?]])
+  val ProcessProducer: SymbolId           = of(Reflection.typeOf[ProcessProducer[?, ?]])
+  val ProcessManagedBean: SymbolId        = of(Reflection.typeOf[ProcessManagedBean[?]])
+  val ProcessProducerMethod: SymbolId     = of(Reflection.typeOf[ProcessProducerMethod[?, ?]])
+  val ProcessProducerField: SymbolId      = of(Reflection.typeOf[ProcessProducerField[?, ?]])
+  val ProcessSyntheticBean: SymbolId      = of(Reflection.typeOf[ProcessSyntheticBean[?]])
   val WithAnnotations: SymbolId           = of(Reflection.typeOf[WithAnnotations])
   val AfterBeanDiscovery: SymbolId        = of(Reflection.typeOf[AfterBeanDiscovery])
   val AfterDeploymentValidation: SymbolId = of(Reflection.typeOf[AfterDeploymentValidation])
@@ -97,8 +109,14 @@ private[runtime] object Sym:
     ProcessAnnotatedType,
     AfterTypeDiscovery,
     ProcessInjectionPoint,
+    ProcessInjectionTarget,
+    ProcessProducer,
     ProcessBeanAttributes,
     ProcessBean,
+    ProcessManagedBean,
+    ProcessProducerMethod,
+    ProcessProducerField,
+    ProcessSyntheticBean,
     ProcessObserverMethod,
     AfterBeanDiscovery,
     AfterDeploymentValidation,

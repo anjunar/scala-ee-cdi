@@ -190,3 +190,16 @@ trait Box[T]
 // C303: @AroundInvoke bound to a class: before phase C2 only the container's own calls are intercepted, warning
 @Bound @Dependent class C303ClassBound:
   def work(): Unit = ()
+
+// C192 and C199 from extensions that change how instances are made (phase C1 M3b)
+final class C192Product
+@Dependent class C192Producing:
+  @Produces def product(s: Service): C192Product = C192Product()
+final class C192ProducerExtension extends Extension:
+  def on(@Observes event: ProcessProducer[C192Producing, C192Product]): Unit =
+    event.configureProducer()
+    event.setProducer(event.producer)
+@Dependent class C199Targeted
+final class C199InjectionTargetExtension extends Extension:
+  def on(@Observes event: ProcessInjectionTarget[C199Targeted]): Unit =
+    event.addDefinitionError(new IllegalStateException("added C199 in ProcessInjectionTarget"))

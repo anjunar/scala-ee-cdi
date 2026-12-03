@@ -67,6 +67,14 @@ S §11.5.12, §11.5.3 ok ProcessObserverMethod: vetoed, reprioritised, notifyWit
 S §11.3.10 ok resolveObserverMethods: synchronous and asynchronous: Vector(false, false, false, false, true)
 S §11.3.13 ok resolveInterceptors by binding, in order of priority: Vector(FirstInvoke, SecondInvoke)
 S §11.3.20 ok createAnnotatedType: Vector(Dependent, Marked)
+S §23.6.8 ok a wrapped injection target: produce, inject, postConstruct through the wrapper: Vector(wrapper produce, Wrapped constructed, wrapper inject, wrapper postConstruct, Wrapped.init engine=true)
+S §23.6.8 ok and preDestroy: Vector(wrapper preDestroy, Wrapped.gone)
+S §23.6.11 ok setProducer: a producer method's producer wrapped, for produce and dispose: (Vector(ticket),10,Vector(wrapper dispose 10, closed ticket 10))
+S §23.6.11.1 ok configureProducer: a producer property's produce and dispose configured: (configured,Vector(configured dispose configured))
+S §24.4.4, §23.6.10 ok events per bean in the order of S §24.4.4, with the subtypes of ProcessBean: Vector(PBA Coupons, PMB Coupons, PP coupon, PBA Coupon, PPF coupon, PIT Engine, PBA Engine, PMB Engine, PIP <init>, PIT OrderedFactory, PBA OrderedFactory, PMB OrderedFactory, PIP made, PP made, PBA Made, PPM made disposed=m, PIP dispose, PIP on, POM Startup, PSB source=true)
+S §23.3.13 ok a non-contextual instance: injected, as configured, with its callbacks: Vector(NonContextual.init engine=true greeting=hi)
+S §23.3.13 ok configure() after createInjectionTarget; an unsatisfied injection point: (Vector(NonContextual.gone),IllegalStateException,IllegalArgumentException)
+S §11.1.12 ok getContexts: the context of @Singleton, none for a scope without one: (1,0)
 N C101 ok two @Inject constructors (S §3.1.1) bootstrap=[C101] validate=[C101] subject=com.anjunar.scalaee.cdi.tests.negative.C101TwoInjectConstructors
 N C102 ok producer with a wildcard in its result type (S §3.2) bootstrap=[C102] validate=[C102] subject=com.anjunar.scalaee.cdi.tests.negative.C102Factory.anything
 N C103 ok @Inject on a val (S §3.6) bootstrap=[C103] validate=[C103] subject=com.anjunar.scalaee.cdi.tests.negative.C103InjectVal.service
@@ -100,9 +108,11 @@ N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validat
 N C192 ok lifecycle observer that injects something else than BeanManager (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192InjectingExtension.on(text)
 N C192 ok lifecycle observer that throws (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ThrowingExtension.on
 N C192 ok @WithAnnotations on an observer of another event than ProcessAnnotatedType (S §11.5.6) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192WithAnnotationsExtension.on
+N C192 ok setProducer after configureProducer in one notification (S §23.6.11) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ProducerExtension.on
 N C199 ok definition error added by an extension (S §11.5.3) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Extension
 N C199 ok synthetic observer method without notifyWith (S §11.5.3) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199SyntheticObserverExtension.addObserverMethod[0]
 N C199 ok ProcessBeanAttributes sets an annotation that is not a scope (S §11.5.9) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Rescoped
+N C199 ok definition error added in ProcessInjectionTarget (S §23.6.8) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Targeted
 N C201 ok unsatisfied dependency (S §5.2.2) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C201Car(engine)
 N C202 ok ambiguous dependency (S §5.2.2) bootstrap=[C202] validate=[C202] subject=com.anjunar.scalaee.cdi.tests.negative.C202Axle(wheel)
 N C203 ok cycle of pseudo-scoped beans (6.9) bootstrap=[C203] validate=[C203] subject=com.anjunar.scalaee.cdi.tests.negative.C203Chicken
@@ -110,4 +120,4 @@ N C204 ok bounded wildcard, not decidable before Reflection phase 4 (5.3) bootst
 N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
 N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
 N C303 ok @AroundInvoke bound to a class before phase C2, warning (9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ClassBound
-T summary conformance=69 failed=0 negative=43 failed=0
+T summary conformance=77 failed=0 negative=45 failed=0
