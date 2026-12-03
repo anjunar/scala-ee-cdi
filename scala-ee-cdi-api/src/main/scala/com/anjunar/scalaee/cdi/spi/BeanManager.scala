@@ -76,4 +76,17 @@ trait BeanManager extends BeanContainer:
   /** The container's instance of an extension (S §23.6). */
   def getExtension[E <: Extension](using TypeToken[E]): E
 
+  /** The observer methods an event with these qualifiers would notify, synchronous and asynchronous, in order
+    * (S §11.3.10).
+    */
+  def resolveObserverMethods(event: Any, qualifiers: StaticAnnotation*): Seq[ObserverMethod[?]]
+
+  /** The enabled interceptors bound by these interceptor bindings for the kind of interception, in order
+    * (S §11.3.13).
+    */
+  def resolveInterceptors(kind: InterceptionType, bindings: StaticAnnotation*): Seq[Bean[?]]
+
+  /** The annotated type of a described class, as extensions see it before any configurator changed it (S §11.3.20). */
+  def createAnnotatedType[X](descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[X]): AnnotatedType[X]
+
   def bootstrapMode: BootstrapMode

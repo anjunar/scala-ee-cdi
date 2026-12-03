@@ -50,6 +50,23 @@ S §11.3.1 ok getExtension returns the instance given: true
 S §11.3.1 ok CDI.current is the running container: true
 S §9.6.2, §11.5.5 ok Shutdown, then the contexts, then BeforeShutdown: Vector(Shutdown event, singleton destroyed, BeforeShutdown)
 S §25.1 (Weld SE) ok with discovery disabled no extension is discovered (E-C16): Some(IllegalArgumentException)
+S §11.5.6.1 ok a qualifier added to the type: true
+S §11.5.6.1 ok @Inject added to a property: true
+S §11.5.6.1 ok @Named added to a constructor parameter: Good day
+S §11.5.6.1 ok @PostConstruct removed from a method: Vector()
+S §11.5.6 ok @WithAnnotations: on the type, a member, a parameter, as a meta-annotation: Vector(MarkedMember, MarkedParameter, MarkedType, MetaMarked)
+S §11.5.1 ok addQualifier: true
+S §11.5.1 ok addStereotype with its scope and name: (Singleton,Some(serviced))
+S §11.5.1 ok addAnnotatedType with a configured qualifier: true
+S §11.5.3 ok addScope and addContext: the extension's context holds the instance: (true,Vector(conversation bean created),true)
+S §6.5.1 ok an inactive context: ContextNotActiveException
+S §11.5.10 ok ProcessInjectionPoint for one bean class and type; qualifiers replaced: (Vector(<init>),hi)
+S §11.5.9 ok ProcessBeanAttributes: name, qualifier and scope changed: (1,true,true)
+S §11.5.9 ok a vetoed bean takes its producer with it: (true,true)
+S §11.5.12, §11.5.3 ok ProcessObserverMethod: vetoed, reprioritised, notifyWith; a synthetic observer: Vector(synthetic x, replaced x, second x)
+S §11.3.10 ok resolveObserverMethods: synchronous and asynchronous: Vector(false, false, false, false, true)
+S §11.3.13 ok resolveInterceptors by binding, in order of priority: Vector(FirstInvoke, SecondInvoke)
+S §11.3.20 ok createAnnotatedType: Vector(Dependent, Marked)
 N C101 ok two @Inject constructors (S §3.1.1) bootstrap=[C101] validate=[C101] subject=com.anjunar.scalaee.cdi.tests.negative.C101TwoInjectConstructors
 N C102 ok producer with a wildcard in its result type (S §3.2) bootstrap=[C102] validate=[C102] subject=com.anjunar.scalaee.cdi.tests.negative.C102Factory.anything
 N C103 ok @Inject on a val (S §3.6) bootstrap=[C103] validate=[C103] subject=com.anjunar.scalaee.cdi.tests.negative.C103InjectVal.service
@@ -78,10 +95,14 @@ N C125 ok interceptor binding on a method the container does not call (9.5) boot
 N C126 ok interceptor method without an InvocationContext (Interceptors 2.2 §2.5) bootstrap=[C126] validate=[C126] subject=com.anjunar.scalaee.cdi.tests.negative.C126BadSignature.around
 N C127 ok interceptor without a binding (S §9.2) bootstrap=[C127] validate=[C127] subject=com.anjunar.scalaee.cdi.tests.negative.C127NoBinding
 N C190 ok normal scope before phase C2 bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalScoped
+N C190 ok context of a normal scope added by an extension before phase C2 (S §11.5.3) bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalContextExtension.addContext(@Conversation)
 N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validate=[C191] subject=com.anjunar.scalaee.cdi.tests.NegativeSuite$$anon$1
 N C192 ok lifecycle observer that injects something else than BeanManager (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192InjectingExtension.on(text)
 N C192 ok lifecycle observer that throws (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ThrowingExtension.on
+N C192 ok @WithAnnotations on an observer of another event than ProcessAnnotatedType (S §11.5.6) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192WithAnnotationsExtension.on
 N C199 ok definition error added by an extension (S §11.5.3) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Extension
+N C199 ok synthetic observer method without notifyWith (S §11.5.3) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199SyntheticObserverExtension.addObserverMethod[0]
+N C199 ok ProcessBeanAttributes sets an annotation that is not a scope (S §11.5.9) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Rescoped
 N C201 ok unsatisfied dependency (S §5.2.2) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C201Car(engine)
 N C202 ok ambiguous dependency (S §5.2.2) bootstrap=[C202] validate=[C202] subject=com.anjunar.scalaee.cdi.tests.negative.C202Axle(wheel)
 N C203 ok cycle of pseudo-scoped beans (6.9) bootstrap=[C203] validate=[C203] subject=com.anjunar.scalaee.cdi.tests.negative.C203Chicken
@@ -89,4 +110,4 @@ N C204 ok bounded wildcard, not decidable before Reflection phase 4 (5.3) bootst
 N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
 N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
 N C303 ok @AroundInvoke bound to a class before phase C2, warning (9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ClassBound
-T summary conformance=52 failed=0 negative=39 failed=0
+T summary conformance=69 failed=0 negative=43 failed=0

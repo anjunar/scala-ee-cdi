@@ -1,7 +1,8 @@
 package com.anjunar.scalaee.cdi.runtime
 
 import com.anjunar.scalaee.cdi.inject.{CreationException, IllegalProductException, Instance}
-import com.anjunar.scalaee.cdi.spi.{Bean, CreationalContext, EventMetadata, InjectionPoint}
+import com.anjunar.scalaee.cdi.event.{Reception, TransactionPhase}
+import com.anjunar.scalaee.cdi.spi.{Bean, CreationalContext, EventMetadata, InjectionPoint, ObserverMethod}
 import com.anjunar.scalaee.reflection.*
 
 /** What beans need from the container while they create and destroy instances. Every call into application code goes
@@ -50,13 +51,13 @@ private[runtime] enum Target:
 
 /** An injection point of a bean, producer, disposer or observer (S §5.5.7, 6.6). */
 private[runtime] final class InjectionPointImpl(
-    val tpe: Type,
-    val qualifierAnnotations: Seq[Annotation],
-    val keys: Set[QualifierKey],
+    @volatile var tpe: Type,
+    @volatile var qualifierAnnotations: Seq[Annotation],
+    @volatile var keys: Set[QualifierKey],
     val member: Option[Member],
     val annotated: Option[AnnotatedElement],
     val subject: String,
-    val transientReference: Boolean,
+    @volatile var transientReference: Boolean,
     defaultQualifier: () => Annotation
 ) extends InjectionPoint:
 
@@ -106,7 +107,10 @@ private[runtime] final case class Attributes(
 )
 
 /** Every bean of the deployment. */
-private[runtime] abstract class BeanImpl[T](val host: Host, val attributes: Attributes) extends Bean[T]:
+private[runtime] abstract class BeanImpl[T](val host: Host, initial: Attributes) extends Bean[T]:
+
+  /** Changeable by `ProcessBeanAttributes` (S §11.5.9) until the bootstrap registers the bean. */
+  @volatile var attributes: Attributes = initial
 
   /** The subject in diagnostics and in the deployment report. */
   def id: String
@@ -165,14 +169,14 @@ private[runtime] enum InjectionStep:
   */
 private[runtime] final class ManagedBean[T](
     host: Host,
-    attributes: Attributes,
+    attrs: Attributes,
     val descriptor: ClassDescriptor[T],
     val constructor: Constructor[T],
     val constructorIps: Seq[InjectionPointImpl],
     val steps: Seq[InjectionStep],
     val postConstruct: Seq[Method[T]],
     val preDestroy: Seq[Method[T]]
-) extends BeanImpl[T](host, attributes):
+) extends BeanImpl[T](host, attrs):
 
   def id: String                         = descriptor.fullName
   def kind: String                       = "managed bean"
@@ -221,8 +225,8 @@ private[runtime] final class ManagedBean[T](
       cc.release()
 
 /** A Scala `object` with `@Singleton` (4.1): the object is the instance; the JVM initialises it, not the container. */
-private[runtime] final class ObjectBean[T](host: Host, attributes: Attributes, val descriptor: ObjectDescriptor[T])
-    extends BeanImpl[T](host, attributes):
+private[runtime] final class ObjectBean[T](host: Host, attrs: Attributes, val descriptor: ObjectDescriptor[T])
+    extends BeanImpl[T](host, attrs):
   def id: String                                                          = descriptor.fullName
   def kind: String                                                        = "object"
   def beanClass: ClassDescriptor[?]                                       = descriptor
@@ -243,11 +247,11 @@ private[runtime] final class ObjectBean[T](host: Host, attributes: Attributes, v
 /** A producer method or property (S §3.2, §3.3, 6.7). */
 private[runtime] final class ProducerBean[T](
     host: Host,
-    attributes: Attributes,
+    attrs: Attributes,
     val declaring: BeanImpl[?],
     val member: Method[?] | Property[?, ?],
     val parameterIps: Seq[InjectionPointImpl]
-) extends BeanImpl[T](host, attributes):
+) extends BeanImpl[T](host, attrs):
 
   @volatile var disposer: Option[Disposer] = None
 
@@ -319,12 +323,12 @@ private[runtime] final class Disposer(
 /** A synthetic bean added by an extension (10.3). */
 private[runtime] final class SyntheticBean[T](
     host: Host,
-    attributes: Attributes,
+    attrs: Attributes,
     val beanClass: ClassDescriptor[?],
     val index: Int,
     creator: Either[CreationalContext[T] => T, Instance[Any] => T],
     destroyer: Option[(T, CreationalContext[T]) => Unit]
-) extends BeanImpl[T](host, attributes):
+) extends BeanImpl[T](host, attrs):
   def id: String                   = beanClass.fullName + ".synthetic[" + index + "]"
   def kind: String                 = "synthetic bean"
   def ips: Seq[InjectionPointImpl] = Seq.empty
@@ -338,8 +342,8 @@ private[runtime] final class SyntheticBean[T](
     finally cc.release()
 
 /** A portable extension as a bean (S §23.6): its one instance, injected directly. */
-private[runtime] final class ExtensionBean[T](host: Host, attributes: Attributes, val descriptor: ClassDescriptor[T], val instance: T)
-    extends BeanImpl[T](host, attributes):
+private[runtime] final class ExtensionBean[T](host: Host, attrs: Attributes, val descriptor: ClassDescriptor[T], val instance: T)
+    extends BeanImpl[T](host, attrs):
   def id: String                                                          = descriptor.fullName
   def kind: String                                                        = "extension"
   def beanClass: ClassDescriptor[?]                                       = descriptor
@@ -353,29 +357,89 @@ private[runtime] enum ObserverParameter:
   case Metadata
   case Injected(ip: InjectionPointImpl)
 
-/** An observer method (S §9.4, 8.1). Its call is a business method invocation of its bean (S §7.2); the receiver and
-  * the dependents injected into its parameters are destroyed when it returns.
+/** An observer method, declared by a bean or added by an extension (S §9.4, §11.1.3, 8.1). Its attributes can be changed
+  * by `ProcessObserverMethod` (or, for a synthetic one, set in `AfterBeanDiscovery`) until the bootstrap registers it;
+  * `notifyWith` replaces its notification.
+  */
+private[runtime] abstract class ObserverBase(
+    val declaring: BeanImpl[?],
+    initialType: Type,
+    initialKeys: Set[QualifierKey],
+    initialQualifiers: Seq[Annotation],
+    initialAsync: Boolean,
+    initialConditional: Boolean,
+    initialPriority: Int
+) extends ObserverMethod[Any]:
+
+  @volatile var observedType: Type                    = initialType
+  @volatile var keys: Set[QualifierKey]               = initialKeys
+  @volatile var qualifierAnnotations: Seq[Annotation] = initialQualifiers
+  @volatile var async: Boolean                        = initialAsync
+  @volatile var conditional: Boolean                  = initialConditional
+  @volatile var priority: Int                         = initialPriority
+
+  /** Whether a configurator set the observed type; a synthetic observer needs it (S §11.5.3). */
+  @volatile var observedTypeSet: Boolean = false
+
+  @volatile var beanClassOverride: Option[ClassDescriptor[?]] = None
+
+  /** `@WithAnnotations` on a `ProcessAnnotatedType` observer: the annotation classes a type must carry (S §11.5.6). */
+  @volatile var withAnnotations: Seq[SymbolId] = Seq.empty
+
+  /** Set by `ObserverMethodConfigurator.notifyWith`. */
+  @volatile var replacement: Option[(Any, EventMetadata) => Unit] = None
+
+  def id: String
+
+  /** For an observed type without type arguments: the class of the event parameter, to match events whose class has no
+    * descriptor (8.1). `None` for a synthetic observer.
+    */
+  def eventClass: Option[Class[?]]
+
+  def ips: Seq[InjectionPointImpl]
+
+  final def notify(event: Any, metadata: EventMetadata): Unit = replacement match
+    case Some(f) => f(event, metadata)
+    case None    => notifyDeclared(event, metadata)
+
+  protected def notifyDeclared(event: Any, metadata: EventMetadata): Unit
+
+  // ---- ObserverMethod (S §11.1.3)
+  final def beanClass: ClassDescriptor[?]       = beanClassOverride.getOrElse(declaring.beanClass)
+  final def observedQualifiers: Set[Annotation] = qualifierAnnotations.toSet
+  final def reception: Reception                = if conditional then Reception.IfExists else Reception.Always
+  final def transactionPhase: TransactionPhase  = TransactionPhase.InProgress
+  final def isAsync: Boolean                    = async
+
+  override def toString: String = "observer " + id + "(" + observedType.show + ")"
+
+/** An observer method of a bean (S §9.4). Its call is a business method invocation of its bean (S §7.2); the receiver
+  * and the dependents injected into its parameters are destroyed when it returns.
   */
 private[runtime] final class ObserverImpl(
     host: Host,
-    val declaring: BeanImpl[?],
+    declaring: BeanImpl[?],
     val method: Method[?],
-    val observedType: Type,
-    val keys: Set[QualifierKey],
-    val async: Boolean,
-    val conditional: Boolean,
-    val priority: Int,
+    observedType0: Type,
+    keys0: Set[QualifierKey],
+    qualifiers0: Seq[Annotation],
+    async0: Boolean,
+    conditional0: Boolean,
+    priority0: Int,
     val parameters: Seq[ObserverParameter],
-    val eventClass: Class[?]
-):
+    eventClass0: Class[?]
+) extends ObserverBase(declaring, observedType0, keys0, qualifiers0, async0, conditional0, priority0):
+
   def id: String = declaring.id + "." + method.name
+
+  def eventClass: Option[Class[?]] = Some(eventClass0)
 
   /** The @AroundInvoke chain of the observer method (9.3), set by the bootstrap. */
   @volatile var chain: Chain = Chain.empty(InterceptionKind.AroundInvoke)
 
   def ips: Seq[InjectionPointImpl] = parameters.collect { case ObserverParameter.Injected(ip) => ip }
 
-  def notify(event: Any, metadata: EventMetadata): Unit =
+  protected def notifyDeclared(event: Any, metadata: EventMetadata): Unit =
     host.receiver(declaring, conditional) match
       case None => ()
       case Some(receiver) =>
@@ -391,4 +455,13 @@ private[runtime] final class ObserverImpl(
           temp.release()
           receiver.release()
 
-  override def toString: String = "observer " + id + "(" + observedType.show + ")"
+/** An observer method added by an extension in `AfterBeanDiscovery` (S §11.5.3): its observed type and its notification
+  * (`notifyWith`, a Scala function) are set through the configurator; the bootstrap rejects it without either.
+  */
+private[runtime] final class SyntheticObserver(declaring: ExtensionBean[?], val index: Int)
+    extends ObserverBase(declaring, Sym.AnyType, Set.empty, Seq.empty, false, false, Sym.DefaultObserverPriority):
+  def id: String                   = declaring.id + ".addObserverMethod[" + index + "]"
+  def eventClass: Option[Class[?]] = None
+  def ips: Seq[InjectionPointImpl] = Seq.empty
+  protected def notifyDeclared(event: Any, metadata: EventMetadata): Unit =
+    throw new IllegalStateException("The synthetic observer " + id + " has no notifyWith")

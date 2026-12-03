@@ -8,6 +8,8 @@ import com.anjunar.scalaee.annotation.Priority
 import com.anjunar.scalaee.cdi.interceptor.{AroundInvoke, Interceptor, InterceptorBinding, InvocationContext}
 import com.anjunar.scalaee.cdi.spi.*
 
+import scala.annotation.StaticAnnotation
+
 // The fixtures of the negative suite (architecture document 18.3, 18.4 M1): for each code of the diagnostic catalogue
 // (17.9) the smallest deployment that has that problem and no other. Each case selects its classes explicitly
 // (discovery disabled), so the problems of one case never reach another.
@@ -122,6 +124,26 @@ final class C199Extension extends Extension:
   def on(@Observes event: AfterBeanDiscovery): Unit = event.addDefinitionError(new IllegalArgumentException("added C199"))
 final class C299Extension extends Extension:
   def on(@Observes event: AfterDeploymentValidation): Unit = event.addDeploymentProblem(new IllegalStateException("added C299"))
+
+// C190, C192, C199 from extensions that change the deployment (phase C1 M3a)
+final class Conversation extends StaticAnnotation
+final class NormalContext extends Context:
+  def scope: com.anjunar.scalaee.reflection.SymbolId = com.anjunar.scalaee.reflection.Reflection.typeOf[Conversation].classSymbol.get
+  def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T = contextual.create(creationalContext)
+  def get[T](contextual: Contextual[T]): Option[T]                                    = None
+  def isActive: Boolean                                                               = true
+final class C190NormalContextExtension extends Extension:
+  def bbd(@Observes event: BeforeBeanDiscovery): Unit = event.addScope[Conversation](normal = true)
+  def abd(@Observes event: AfterBeanDiscovery): Unit  = event.addContext(NormalContext())
+final class C192WithAnnotationsExtension extends Extension:
+  def on(@Observes @WithAnnotations(classOf[Named]) event: BeforeBeanDiscovery): Unit = ()
+final class C199SyntheticObserverExtension extends Extension:
+  def on(@Observes event: AfterBeanDiscovery): Unit =
+    event.addObserverMethod[String]().observedType(com.anjunar.scalaee.reflection.Reflection.typeOf[String])
+final class NotAScope extends StaticAnnotation
+@Dependent class C199Rescoped
+final class C199RescopingExtension extends Extension:
+  def on(@Observes event: ProcessBeanAttributes[C199Rescoped]): Unit = event.configureBeanAttributes().scope[NotAScope]
 
 // C201: an unsatisfied dependency (S §5.2.2)
 trait Engine

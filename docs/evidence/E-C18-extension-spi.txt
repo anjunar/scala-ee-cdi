@@ -1,0 +1,132 @@
+E-C18, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash,
+Scala EE Reflection 0.1.0-SNAPSHOT (master cf90778).
+
+What: phase C1, milestone M3a (architecture document 18.4): the part of the extension SPI that changes metadata
+(10.1 to 10.4). M3b (ProcessInjectionTarget, ProcessProducer, the subtypes of ProcessBean, getInjectionTargetFactory,
+getContexts) is not part of it.
+
+Built:
+- scala-ee-cdi-api, package cdi.spi (Extension.scala, BeanManager.scala): @WithAnnotations; AnnotatedTypeConfigurator
+  with AnnotatedMemberConfigurator and AnnotatedParameterConfigurator (add, remove(test), removeAll; members:
+  constructors, methods, properties); BeforeBeanDiscovery.addQualifier, addScope(normal), addStereotype(definition*),
+  addInterceptorBinding, addAnnotatedType; ProcessAnnotatedType.configureAnnotatedType; ProcessInjectionPoint with
+  InjectionPointConfigurator (tpe, addQualifier, qualifiers, transientReference); ProcessBeanAttributes with
+  BeanAttributesConfigurator (addType, types, addQualifier, qualifiers, scope[S], name, alternative) and veto;
+  ObserverMethod; ProcessObserverMethod with ObserverMethodConfigurator (beanClass, observedType, addQualifier,
+  qualifiers, priority, async, reception, notifyWith) and veto; AfterBeanDiscovery.addObserverMethod and addContext;
+  BeanManager.resolveObserverMethods, resolveInterceptors (with enum InterceptionType), createAnnotatedType. All in
+  Scala types: annotations to add are Scala annotation instances, annotations read are Reflection's structural view,
+  callbacks are Scala functions.
+- scala-ee-cdi-runtime, Lifecycle.scala: Overlay (per annotated type: the type-level annotations as a whole, member
+  annotations by member SymbolId, parameter annotations by member and position) and View (Plain: the descriptors'
+  own annotations; Changed: through the overlay); the event and configurator implementations.
+- Bootstrap.scala: every annotation read goes through the type-level view (typeLevel: the overlay, else CDI's
+  inherited view, cached) or a member view; observed lifecycle event classes are collected once and an event is
+  built only when observed; per bean ProcessInjectionPoint for the injection points of the bean, its producers,
+  disposers and observers, then ProcessBeanAttributes for the bean and each producer (a vetoed managed bean takes its
+  producers, disposers and observers with it; changed attributes are checked again: no scope C199, normal scope
+  C190, an object not @Singleton C108); interceptors get ProcessInjectionPoint and ProcessBeanAttributes too (a
+  vetoed interceptor is not enabled); ProcessObserverMethod after ProcessBean, for synthetic observers as well;
+  synthetic observers need observedType and notifyWith (C199); contexts of extensions for pseudo-scopes (normal
+  scope C190; no scope, or a scope with a context, C199); addAnnotatedType makes a described class a bean like a
+  class named to the SE initializer (one that cannot be a bean: C199); @WithAnnotations filters ProcessAnnotatedType
+  observers by the type, its members and parameters, written or as meta-annotation (elsewhere C192).
+- Model.scala: ObserverBase (declared and synthetic observers, ObserverMethod, attributes changeable until
+  registration, notifyWith replaces the notification), ObserverImpl, SyntheticObserver; InjectionPointImpl and
+  BeanImpl with changeable type, qualifiers, @TransientReference and attributes.
+- Runtime.scala: contexts of extensions in reference, receiver and getContext; the enabled interceptors for
+  resolveInterceptors; typeLevel (CDI's inherited type-level view) moved here, so that createAnnotatedType and the
+  bootstrap share it. Annotations.scala: Meta.annotationOf (any described annotation instance), declare,
+  addQualifier, addScope, addInterceptorBinding, addStereotype.
+
+Command (Git Bash, private SBT_LOCAL_CACHE): sbt --server -batch "tests/run"; then scripts/verify-ap0.sh --native.
+First runs:
+- Before any new case: the 52 conformance checks and 39 negative cases of M2 unchanged (diff against
+  scala-ee-cdi-tests/expected.txt: none).
+- One compile error in the new fixtures (a class Service existed already; renamed Managed). Then every new case
+  passed on its first run.
+
+The lines of the new cases (from scala-ee-cdi-tests/expected.txt):
+  S §11.5.6.1 ok a qualifier added to the type: true
+  S §11.5.6.1 ok @Inject added to a property: true
+  S §11.5.6.1 ok @Named added to a constructor parameter: Good day
+  S §11.5.6.1 ok @PostConstruct removed from a method: Vector()
+  S §11.5.6 ok @WithAnnotations: on the type, a member, a parameter, as a meta-annotation: Vector(MarkedMember, MarkedParameter, MarkedType, MetaMarked)
+  S §11.5.1 ok addQualifier: true
+  S §11.5.1 ok addStereotype with its scope and name: (Singleton,Some(serviced))
+  S §11.5.1 ok addAnnotatedType with a configured qualifier: true
+  S §11.5.3 ok addScope and addContext: the extension's context holds the instance: (true,Vector(conversation bean created),true)
+  S §6.5.1 ok an inactive context: ContextNotActiveException
+  S §11.5.10 ok ProcessInjectionPoint for one bean class and type; qualifiers replaced: (Vector(<init>),hi)
+  S §11.5.9 ok ProcessBeanAttributes: name, qualifier and scope changed: (1,true,true)
+  S §11.5.9 ok a vetoed bean takes its producer with it: (true,true)
+  S §11.5.12, §11.5.3 ok ProcessObserverMethod: vetoed, reprioritised, notifyWith; a synthetic observer: Vector(synthetic x, replaced x, second x)
+  S §11.3.10 ok resolveObserverMethods: synchronous and asynchronous: Vector(false, false, false, false, true)
+  S §11.3.13 ok resolveInterceptors by binding, in order of priority: Vector(FirstInvoke, SecondInvoke)
+  S §11.3.20 ok createAnnotatedType: Vector(Dependent, Marked)
+  N C190 ok context of a normal scope added by an extension before phase C2 (S §11.5.3) bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalContextExtension.addContext(@Conversation)
+  N C192 ok @WithAnnotations on an observer of another event than ProcessAnnotatedType (S §11.5.6) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192WithAnnotationsExtension.on
+  N C199 ok synthetic observer method without notifyWith (S §11.5.3) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199SyntheticObserverExtension.addObserverMethod[0]
+  N C199 ok ProcessBeanAttributes sets an annotation that is not a scope (S §11.5.9) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Rescoped
+  T summary conformance=69 failed=0 negative=43 failed=0
+
+Findings:
+1. A deployment without extensions reads the descriptors directly (View.Plain) and, after the optimisation below,
+   never looks into the empty overlay; its cost is not distinguishable from the noise of this machine (6, 7).
+2. Annotation instances made in code (Important(), Inject(), Named("formal"), Singleton(), Named() as a stereotype's
+   definition) are read structurally through their class's descriptor: A-C7 holds for configurators as for select.
+3. Type arguments of lifecycle events are matched like any observed type: ProcessInjectionPoint[NeedsGreeting,
+   String] and ProcessAnnotatedType[Configured] see exactly their bean class, ProcessObserverMethod[String, ?] every
+   observer of String.
+4. resolveObserverMethods for an event whose class has no descriptor knows only its run-time class: it finds declared
+   observers of a type without arguments, but not synthetic observers, which have no event class (10.4). Firing the
+   event through Event[T] with its type finds both.
+5. A type whose type-level annotations an extension replaced is a bean as discovered (10.2): the warning C302 is for
+   classes that carry a bean-defining annotation only through a trait, which is not the case after an extension
+   decided.
+
+== Budgets of 17.6 re-measured (ap0/synth: 1,000 bean classes, no extension) ==
+Commands: sbt "ap0Synth/writeClasspath"; scripts/measure-synth.sh jvm; native-image.cmd -cp <cp> -J-Xmx8g
+--exact-reachability-metadata -o target/native/synth synth.Measure (exit 0, 45 s; 9,626 types, 9,065 fields, 43,712
+methods reachable); scripts/measure-synth.sh native.
+
+1. First run with the M3a code (median of five processes):
+                                    E-C14 (HEAD)   M3a      budget
+  JVM bootstrap-cold-incl-registry  653.0          685.0    750
+  JVM bootstrap-cold-ms             527.9          565.5
+  JVM bootstrap-warm-median-ms      15.6           13.9     100
+  native bootstrap-cold-incl-reg.   19.3           20.3     20
+  native bootstrap-cold-ms          16.8           17.8
+  native bootstrap-warm-median-ms   4.8            5.4
+  native heap-after-bootstrap-mb    5.5            5.5
+  Phase timings, JVM cold (three runs): BeforeBeanDiscovery 15.6 to 16.9 (E-C13: 19.3), discovery 221 to 241
+  (E-C14: 214), definitions 241 to 261 (E-C14: 242) ms. Native (three runs): discovery 5.7 to 6.1 (E-C14: 5.8),
+  definitions 9.1 to 9.7 (E-C14: 8.7) ms.
+
+2. Was the difference M3a's? A/B on the same machine and in the same minutes: the committed code (HEAD ed496c4)
+   stashed, built and imaged with the same commands, then both images run alternately, nine times each
+   (bootstrap-cold-incl-registry-ms, sorted):
+     HEAD   20.8 21.2 21.3 21.4 21.4 21.4 21.6 22.0 22.8      median 21.4
+     M3a    20.6 20.7 21.8 21.9 21.9 22.4 22.6 22.8 22.8      median 21.9
+   The machine was about 2 ms slower than when E-C14 measured 19.3 ms for the same HEAD code.
+
+3. Optimisation: the overlay is not consulted at all while it is empty (Overlay.typeAnnotations, isChanged), and
+   discovery reads @Vetoed and @Interceptor, which CDI does not inherit, without the cache of the type-level view.
+   Then three images alternately, nine times each, while other programs kept the processor at 32 to 52 % load:
+     head   20.7 21.0 21.3 22.9 23.0 23.4 23.9 26.1 26.4 
+     m3a    20.9 21.0 21.7 23.0 23.3 23.4 24.6 24.8 27.2 
+     m3a2   20.3 20.6 21.4 21.7 22.6 22.7 23.9 24.7 26.9 
+   (m3a2 is the optimised code.) Medians 23.0, 23.3 and 22.6 ms, best runs 20.7, 20.9 and 20.3 ms.
+
+Findings on the budgets:
+6. On the JVM every budget is still met (cold 685 ms of 750, warm 13.9 ms of 100).
+7. In the native image M3a is not distinguishable from the committed code within the noise of this machine
+   (2, 3); the absolute number depends on the machine's load more than on M3a: the same HEAD code measured 19.3 ms
+   (E-C14), 21.4 ms and 23.0 ms today. The native budget of 20 ms had 0.7 ms of headroom in E-C14 and has none that
+   can be shown under load; 17.6 criterion 3 must be re-measured on a quiet machine, which milestone M6 does (18.4).
+
+== Verification of the final code ==
+scripts/verify-ap0.sh --native after the optimisation of 3 (raw: docs/evidence/E-C18-verify-local.txt): checks 1 to
+15 pass (82 lines on the JVM and in the native image, forbidden-API scan 0 findings, deployment report byte-identical,
+agent trace as expected); the phase C1 suites give 113 lines identical to scala-ee-cdi-tests/expected.txt on the JVM
+and in the native image: conformance=69 failed=0, negative=43 failed=0.

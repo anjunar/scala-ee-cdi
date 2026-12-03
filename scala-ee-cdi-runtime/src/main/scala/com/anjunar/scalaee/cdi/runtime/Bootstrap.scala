@@ -27,9 +27,11 @@ private[runtime] final case class Options(
 
 /** The bootstrap (architecture document 3.6, Weld's `WeldStartup`; S §24.2): extensions, `BeforeBeanDiscovery`,
   * discovery as a registry query (4.4), `ProcessAnnotatedType`, `AfterTypeDiscovery`, bean definitions with their
-  * definition errors, `ProcessBean`, `AfterBeanDiscovery` and synthetic beans, validation, `AfterDeploymentValidation`.
-  * The same code runs at run time and, in mode `Validate`, at build time (ADR-C02, ADR-C03). It fills `rt` and returns
-  * every diagnostic; the caller decides what to throw.
+  * definition errors and, per bean, `ProcessInjectionPoint` and `ProcessBeanAttributes`, then `ProcessBean`,
+  * `ProcessObserverMethod`, `AfterBeanDiscovery` with synthetic beans, observers and contexts, validation,
+  * `AfterDeploymentValidation`. Every annotation is read through the overlay extensions configure (10.2), never from a
+  * descriptor directly. The same code runs at run time and, in mode `Validate`, at build time (ADR-C02, ADR-C03). It
+  * fills `rt` and returns every diagnostic; the caller decides what to throw.
   */
 private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Level):
 
@@ -38,11 +40,20 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private val types    = rt.types
   private val registry = rt.registry
 
-  // The classes the SE options name; they are beans without a bean-defining annotation, as in a synthetic archive.
+  /** The annotations extensions changed in `BeforeBeanDiscovery` and `ProcessAnnotatedType` (10.2). */
+  private val overlay = Overlay()
+
+  // The classes the SE options name and the types extensions add; they are beans without a bean-defining annotation,
+  // as in a synthetic archive.
   private var explicitIds: Set[String] = Set.empty
 
-  private def has(e: AnnotatedElement, s: SymbolId): Boolean            = e.declaredAnnotations.exists(_.annotationType == s)
-  private def find(e: AnnotatedElement, s: SymbolId): Option[Annotation] = e.declaredAnnotations.find(_.annotationType == s)
+  /** Whether `d` carries `s`, a type-level annotation CDI does not inherit (`@Vetoed`, `@Interceptor`), as extensions
+    * left it; without the cache of [[typeLevel]], since discovery asks it of every class.
+    */
+  private def declares(d: ClassDescriptor[?], s: SymbolId): Boolean =
+    overlay.typeAnnotations(d).getOrElse(d.declaredAnnotations).exists(_.annotationType == s)
+
+  private def view(d: ClassDescriptor[?]): View = overlay.view(d)
 
   // Phase timings for profiling (17.6): printed to standard error when the system property
   // com.anjunar.scalaee.cdi.timings is "true".
@@ -59,24 +70,27 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     rt.extensions = extensions
     phase("extensions")
 
-    val lifecycle         = ArrayBuffer.empty[ObserverImpl]
-    val observers         = ArrayBuffer.empty[ObserverImpl]
+    val lifecycle = ArrayBuffer.empty[ObserverBase]
+    val observers = ArrayBuffer.empty[ObserverBase]
     for e <- extensions; m <- observerMethods(e.descriptor) do
-      val lifecycleEvent = m.parameters.find(isEventParameter).exists(p => types.key(p.tpe).exists(Sym.Lifecycle.contains))
+      val v              = view(e.descriptor)
+      val lifecycleEvent = m.parameters.find(v.isEvent(m, _)).exists(p => types.key(p.tpe).exists(Sym.Lifecycle.contains))
       observer(e, m, lifecycleEvent).foreach(o => if lifecycleEvent then lifecycle += o else observers += o)
     rt.lifecycleResolver = ObserverResolver(types, lifecycle.toVector)
     lifecycleObservers = lifecycle.toVector
+    observed = lifecycleObservers.flatMap(o => types.key(o.observedType)).toSet
 
-    fire(_ => new BeforeBeanDiscovery {}, Type.Class(Sym.BeforeBeanDiscovery))
+    val added = ArrayBuffer.empty[ClassDescriptor[?]]
+    fire(e => BeforeBeanDiscoveryImpl(e, meta, overlay, typeLevel, d => beanTypes(d).toSet, added), Type.Class(Sym.BeforeBeanDiscovery))
     phase("BeforeBeanDiscovery")
 
     // The annotated type is built only when an extension observes ProcessAnnotatedType (E-C14: without extensions it
     // cost a third of the discovery phase).
     val typesObserved = observes(Sym.ProcessAnnotatedType)
-    val discovered = discover().filter { d =>
+    val discovered = discover(added.toVector).filter { d =>
       !typesObserved || {
-        val pat = ProcessAnnotatedTypeImpl(AnnotatedTypeImpl(d, beanTypes(d).toSet, typeLevel(d)))
-        fire(_ => pat, Type.Applied(Type.Class(Sym.ProcessAnnotatedType), Seq(d.tpe)))
+        val pat = ProcessAnnotatedTypeImpl(overlay, meta, d, beanTypes(d).toSet, typeLevel(d))
+        fire(_ => pat, Type.Applied(Type.Class(Sym.ProcessAnnotatedType), Seq(d.tpe)), o => carriesAny(d, o.withAnnotations))
         !pat.vetoed
       }
     }
@@ -89,15 +103,22 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     // Interceptors first: every bean's chains are resolved against the complete set of enabled interceptors (S §9.5).
     val (interceptorClasses, beanClasses) = discovered.partition(isInterceptorClass)
     interceptorClasses.foreach(defineInterceptor)
+    rt.interceptors = interceptors.toVector
     beanClasses.foreach(d => define(d, beans, observers, disposers))
     phase("bean definitions")
     if observes(Sym.ProcessBean) then beans.toVector.foreach(processBean)
-    phase("ProcessBean")
+    if observes(Sym.ProcessObserverMethod) then observers.filterInPlace(processObserverMethod)
+    phase("ProcessBean and ProcessObserverMethod")
 
-    val configurators = ArrayBuffer.empty[BeanConfiguratorImpl[?]]
-    fire(e => AfterBeanDiscoveryImpl(e, problems, configurators), Type.Class(Sym.AfterBeanDiscovery))
+    val configurators      = ArrayBuffer.empty[BeanConfiguratorImpl[?]]
+    val syntheticObservers = ArrayBuffer.empty[SyntheticObserver]
+    val contexts           = ArrayBuffer.empty[(ExtensionBean[?], Context)]
+    fire(e => AfterBeanDiscoveryImpl(e, meta, problems, configurators, syntheticObservers, contexts), Type.Class(Sym.AfterBeanDiscovery))
     val synthetic = configurators.toVector.zipWithIndex.flatMap((c, i) => synthesize(c, i))
     if observes(Sym.ProcessBean) then synthetic.foreach(processBean)
+    val addedObservers = syntheticObservers.toVector.filter(checkSynthetic)
+    observers ++= (if observes(Sym.ProcessObserverMethod) then addedObservers.filter(processObserverMethod) else addedObservers)
+    contexts.foreach((e, c) => addContext(e, c))
     phase("AfterBeanDiscovery and synthetic beans")
 
     rt.beans = (beans ++ synthetic ++ extensions).toVector
@@ -155,38 +176,126 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
   // The extensions' observers of container lifecycle events; few, so each event is resolved directly, without the
   // cache of ObserverResolver, which would grow by one entry per type for ProcessAnnotatedType and ProcessBean.
-  private var lifecycleObservers: Vector[ObserverImpl] = Vector.empty
+  private var lifecycleObservers: Vector[ObserverBase] = Vector.empty
+
+  // The classes of the lifecycle events some extension observes.
+  private var observed: Set[SymbolId] = Set.empty
 
   /** Whether an extension observes events of the lifecycle event class `event` (or `Any`). */
-  private def observes(event: SymbolId): Boolean =
-    lifecycleObservers.exists(o => types.key(o.observedType).exists(k => k == event || k == Type.AnySymbol))
+  private def observes(event: SymbolId): Boolean = observed.contains(event) || observed.contains(Type.AnySymbol)
 
-  /** Notifies the extensions' observers of a lifecycle event, each with the event `make` builds for its extension. An
-    * observer's exception is a definition error (S §11.5).
+  /** Notifies the extensions' observers of a lifecycle event that `accept`, each with the event `make` builds for its
+    * extension. An observer's exception is a definition error (S §11.5).
     */
-  private def fire(make: ExtensionBean[?] => AnyRef, eventType: Type): Unit =
-    val metadata = EventMetadataImpl(Set(meta.anyAnnotation), None, eventType)
+  private def fire(make: ExtensionBean[?] => AnyRef, eventType: Type, accept: ObserverBase => Boolean = _ => true): Unit =
+    val metadata  = EventMetadataImpl(Set(meta.anyAnnotation), None, eventType)
     val eventKeys = Set(QualifierKey.AnyKey, QualifierKey.Default)
     val targets = lifecycleObservers
-      .filter(o => o.keys.subsetOf(eventKeys) && (types.assignable(eventType, o.observedType).isYes || o.observedType == Sym.AnyType))
+      .filter(o => o.keys.subsetOf(eventKeys) && (types.assignable(eventType, o.observedType).isYes || o.observedType == Sym.AnyType) && accept(o))
       .sortBy(o => (o.priority, o.id))
     for o <- targets do
       try o.notify(make(o.declaring.asInstanceOf[ExtensionBean[?]]), metadata)
       catch case NonFatal(t) => problems.error(Codes.ExtensionObserver, o.id, "threw on " + eventType.show + ": " + Lifecycle.describe(t))
 
+  /** `@WithAnnotations` (S §11.5.6): whether the annotated type carries one of `wanted` on the type, a member or a
+    * parameter, written or as a meta-annotation of an annotation there. Empty `wanted` accepts every type.
+    */
+  private def carriesAny(d: ClassDescriptor[?], wanted: Seq[SymbolId]): Boolean =
+    wanted.isEmpty || {
+      val v = view(d)
+      def hit(anns: Seq[Annotation]): Boolean =
+        anns.exists(a => wanted.contains(a.annotationType) || meta.metaOf(a).exists(m => wanted.contains(m.annotationType)))
+      val executables: Seq[Executable] = d.constructors ++ d.methods
+      hit(typeLevel(d)) || d.properties.exists(p => hit(v.of(p))) ||
+      executables.exists(e => hit(v.of(e)) || e.parameters.exists(p => hit(v.of(e, p))))
+    }
+
+  /** `ProcessInjectionPoint` (S §11.5.10): an extension may change the type, the qualifiers and `@TransientReference`
+    * of an injection point before validation resolves it.
+    */
+  private def processInjectionPoint(owner: BeanImpl[?], ip: InjectionPointImpl): Unit =
+    val event = ProcessInjectionPointImpl[Any, Any](ip, meta, problems)
+    fire(_ => event, Type.Applied(Type.Class(Sym.ProcessInjectionPoint), Seq(owner.beanClass.tpe, ip.tpe)))
+
+  /** `ProcessBeanAttributes` (S §11.5.9): `false` when an extension vetoed the bean. Changed attributes are checked
+    * again.
+    */
+  private def processBeanAttributes(b: BeanImpl[?]): Boolean =
+    !observes(Sym.ProcessBeanAttributes) || {
+      val before = b.attributes
+      val event  = ProcessBeanAttributesImpl[Any](b.asInstanceOf[BeanImpl[Any]], meta, types, problems)
+      fire(_ => event, Type.Applied(Type.Class(Sym.ProcessBeanAttributes), Seq(before.typeSeq.headOption.getOrElse(Sym.AnyType))))
+      if !event.vetoed && (b.attributes ne before) then recheck(b)
+      !event.vetoed
+    }
+
+  /** The checks of 4.1 and 7 for attributes an extension changed. */
+  private def recheck(b: BeanImpl[?]): Unit =
+    val s = b.attributes.scope
+    if !meta.isPseudoScope(s) && !meta.isNormalScope(s) then
+      problems.error(Codes.ExtensionDefinition, b.id, "ProcessBeanAttributes set @" + s.simpleName + ", which is not a scope")
+    else if !rejectNormalScope(b.id, b.attributes) then
+      b match
+        case _: ObjectBean[?] if s != Sym.Singleton =>
+          problems.error(Codes.ObjectScope, b.id, "an object is a @Singleton bean; the scope @" + s.simpleName + " is not allowed (4.1)")
+        case _ => ()
+
   private def processBean(b: BeanImpl[?]): Unit =
     val tpe = b.attributes.typeSeq.headOption.getOrElse(Sym.AnyType)
     fire(_ => ProcessBeanImpl[Any](b.asInstanceOf[Bean[Any]], b.id, problems), Type.Applied(Type.Class(Sym.ProcessBean), Seq(tpe)))
 
+  /** `ProcessObserverMethod` (S §11.5.12): `false` when an extension vetoed the observer. Changed attributes are checked
+    * again.
+    */
+  private def processObserverMethod(o: ObserverBase): Boolean =
+    val event = ProcessObserverMethodImpl[Any, Any](o, meta, problems)
+    fire(_ => event, Type.Applied(Type.Class(Sym.ProcessObserverMethod), Seq(o.observedType, o.declaring.beanClass.tpe)))
+    if !event.vetoed then
+      if o.conditional && o.declaring.isDependent then
+        problems.error(Codes.ConditionalDependent, o.id, "a conditional observer (Reception.IfExists) cannot belong to a @Dependent bean (S §9.4.4)")
+      if undecidable(o.observedType) then
+        problems.error(Codes.Undecidable, o.id, "the observed type " + o.observedType.show + " needs Reflection's conformance (phase 4)")
+    !event.vetoed
+
+  /** A synthetic observer method needs an observed type and a notification (S §11.5.3). */
+  private def checkSynthetic(o: SyntheticObserver): Boolean =
+    var ok = true
+    if !o.observedTypeSet then
+      problems.error(Codes.ExtensionDefinition, o.id, "a synthetic observer method needs observedType (S §11.5.3)")
+      ok = false
+    if o.replacement.isEmpty then
+      problems.error(Codes.ExtensionDefinition, o.id, "a synthetic observer method needs notifyWith (S §11.5.3)")
+      ok = false
+    if ok && undecidable(o.observedType) then
+      problems.error(Codes.Undecidable, o.id, "the observed type " + o.observedType.show + " needs Reflection's conformance (phase 4)")
+      ok = false
+    ok
+
+  /** A context an extension adds (S §11.5.3, 7.3): for a pseudo-scope without a context. A normal scope's context needs
+    * client proxies (phase C2).
+    */
+  private def addContext(e: ExtensionBean[?], c: Context): Unit =
+    val s       = c.scope
+    val subject = e.id + ".addContext(@" + s.simpleName + ")"
+    if meta.isNormalScope(s) then
+      problems.error(Codes.NotSupportedYet, subject, "a context of the normal scope @" + s.simpleName + " needs client proxies (Reflection phase 5, CDI phase C2)")
+    else if !meta.isPseudoScope(s) then
+      problems.error(Codes.ExtensionDefinition, subject, "@" + s.simpleName + " is not a scope: annotate it with @Scope or declare it with addScope")
+    else if rt.contextOf(s).isDefined then
+      problems.error(Codes.ExtensionDefinition, subject, "the scope @" + s.simpleName + " already has a context")
+    else rt.contexts = rt.contexts + (s -> c)
+
   // ---- discovery (4.4)
 
-  private def discover(): Seq[ClassDescriptor[?]] =
+  private def discover(added: Seq[ClassDescriptor[?]]): Seq[ClassDescriptor[?]] =
     val found =
       if options.discovery then
         registry.metaAnnotatedWith[Scope] ++ registry.metaAnnotatedWith[NormalScope] ++ registry.metaAnnotatedWith[Stereotype] ++
           registry.annotatedWith[Interceptor]
       else Seq.empty
-    val explicit = explicitClasses
+    for d <- added if !isCandidate(d) do
+      problems.error(Codes.ExtensionDefinition, d.fullName, "added by addAnnotatedType, but not a class or object that can be a bean (4.1)")
+    val explicit = explicitClasses ++ added
     explicitIds = explicit.map(_.id.value).toSet
     val all = (found ++ explicit).distinctBy(_.id.value).sortBy(_.id.value)
     all.filter(_.kind == ClassKind.Trait).foreach(warnTrait)
@@ -206,7 +315,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def isCandidate(d: ClassDescriptor[?]): Boolean =
     (d.kind == ClassKind.Class || d.kind == ClassKind.Object) &&
       !(d.kind == ClassKind.Class && d.modifiers.isAbstract) &&
-      !isAnnotationClass(d) && !isExtension(d) && !has(d, Sym.Vetoed)
+      !isAnnotationClass(d) && !isExtension(d) && !declares(d, Sym.Vetoed)
 
   private def isCdiTypeLevel(a: Annotation): Boolean =
     meta.isScope(a) || meta.isStereotype(a) || meta.isQualifier(a) || Sym.TypeLevel.contains(a.annotationType)
@@ -221,37 +330,24 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           "; classes that mix the trait in do not inherit them"
       )
 
-  /** Type-level metadata by CDI's rules (4.8, ADR-C06): the class's own annotations, then those of its superclasses
-    * whose annotation class carries CDI's `@Inherited`, nearest first; a scope only if no class in between declares one.
-    * Traits contribute nothing.
-    */
   // Per class, computed once: discovery, ProcessAnnotatedType and the definition all need them (E-C14).
   private val typeLevelCache = mutable.HashMap.empty[String, Seq[Annotation]]
   private val beanTypesCache = mutable.HashMap.empty[String, Seq[Type]]
 
   private def beanTypes(d: ClassDescriptor[?]): Seq[Type] = beanTypesCache.getOrElseUpdate(d.id.value, types.ofClass(d))
 
-  private def typeLevel(d: ClassDescriptor[?]): Seq[Annotation] = typeLevelCache.getOrElseUpdate(d.id.value, computeTypeLevel(d))
-
-  private def computeTypeLevel(d: ClassDescriptor[?]): Seq[Annotation] =
-    val result      = ArrayBuffer.from(d.declaredAnnotations)
-    var scopeClosed = d.declaredAnnotations.exists(meta.isScope)
-    val superclasses = d.baseTypes.drop(1).flatMap(types.key).flatMap(registry.bySymbol).filter(_.kind == ClassKind.Class)
-    for s <- superclasses do
-      val own = s.declaredAnnotations
-      for a <- own if meta.isCdiInherited(a) && !meta.isScope(a) && !result.exists(_.annotationType == a.annotationType) do result += a
-      if !scopeClosed && own.exists(meta.isScope) then
-        own.filter(a => meta.isScope(a) && meta.isCdiInherited(a)).foreach(result += _)
-        scopeClosed = true
-    result.toVector
+  /** Type-level metadata by CDI's rules (4.8, ADR-C06, `Runtime.typeLevel`), as extensions left it (10.2). */
+  private def typeLevel(d: ClassDescriptor[?]): Seq[Annotation] =
+    overlay.typeAnnotations(d).getOrElse(typeLevelCache.getOrElseUpdate(d.id.value, rt.typeLevel(d)))
 
   // ---- bean definitions (4, 6)
 
   private def decapitalize(s: String): String = if s.isEmpty then s else s.substring(0, 1).toLowerCase + s.substring(1)
 
-  private def define(d: ClassDescriptor[?], beans: ArrayBuffer[BeanImpl[?]], observers: ArrayBuffer[ObserverImpl], disposers: ArrayBuffer[Disposer]): Unit =
-    val anns         = typeLevel(d)
-    val explicit     = explicitIds.contains(d.id.value)
+  private def define(d: ClassDescriptor[?], beans: ArrayBuffer[BeanImpl[?]], observers: ArrayBuffer[ObserverBase], disposers: ArrayBuffer[Disposer]): Unit =
+    val anns = typeLevel(d)
+    // A type whose annotations an extension replaced is a bean as discovered: the extension decided (10.2).
+    val explicit     = explicitIds.contains(d.id.value) || overlay.typeAnnotations(d).isDefined
     val beanDefining = anns.exists(a => meta.isScope(a) || meta.isStereotype(a) || a.annotationType == Sym.Interceptor)
     if !beanDefining && !explicit then
       problems.warning(
@@ -266,15 +362,21 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         val bean = if isObject then objectBean(d, attrs) else managedBean(d, attrs)
         bean.foreach { b =>
           b.ips.foreach(_.attach(b))
-          beans += b
           val produced = producers(b, d)
           produced.foreach(p => p.ips.foreach(_.attach(p)))
-          beans ++= produced
-          val disposed = disposersOf(b, d, produced)
-          disposers ++= disposed
+          val disposed  = disposersOf(b, d, produced)
           val observing = observerMethods(d).flatMap(m => observer(b, m, lifecycleEvent = false))
-          observers ++= observing
-          intercept(b, d, anns, produced, disposed, observing)
+          // S §11.5.10, §11.5.9: every injection point first, then the bean's attributes; a vetoed bean takes its
+          // producers, disposers and observers with it.
+          if observes(Sym.ProcessInjectionPoint) then
+            for ip <- b.ips ++ produced.flatMap(_.ips) ++ disposed.flatMap(_.ips) ++ observing.flatMap(_.ips) do processInjectionPoint(b, ip)
+          if processBeanAttributes(b) then
+            val kept = produced.filter(processBeanAttributes)
+            beans += b
+            beans ++= kept
+            disposers ++= disposed
+            observers ++= observing
+            intercept(b, d, anns, kept, disposed, observing)
         }
       }
 
@@ -284,13 +386,14 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private val interceptors     = ArrayBuffer.empty[InterceptorInfo]
   private val interceptorBeans = ArrayBuffer.empty[BeanImpl[?]]
 
-  private def isInterceptorClass(d: ClassDescriptor[?]): Boolean = has(d, Sym.Interceptor)
+  private def isInterceptorClass(d: ClassDescriptor[?]): Boolean = declares(d, Sym.Interceptor)
 
   /** An interceptor class (S §9.2, Interceptors 2.2 §2): its bindings, its priority (no priority: not enabled, S §9.4),
     * one interceptor method per kind, each with one `InvocationContext` parameter.
     */
   private def defineInterceptor(d: ClassDescriptor[?]): Unit =
     val subject  = d.fullName
+    val v        = view(d)
     val anns     = typeLevel(d)
     val bindings = anns.filter(meta.isInterceptorBinding) ++ anns.filter(meta.isStereotype).flatMap(meta.stereotype(_).bindings)
     val priority = anns.find(_.annotationType == Sym.Priority).flatMap(Meta.intValue(_, "value"))
@@ -298,13 +401,13 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     if bindings.isEmpty then
       problems.error(Codes.InterceptorDefinition, subject, "an interceptor declares at least one interceptor binding (S §9.2)")
       ok = false
-    if d.declared.methods.exists(m => has(m, Sym.Produces) || m.parameters.exists(isEventParameter)) ||
-      d.declared.properties.exists(has(_, Sym.Produces))
+    if d.declared.methods.exists(m => v.has(m, Sym.Produces) || m.parameters.exists(v.isEvent(m, _))) ||
+      d.declared.properties.exists(v.has(_, Sym.Produces))
     then
       problems.error(Codes.InterceptorDefinition, subject, "an interceptor declares no producer or observer (S §9.2)")
       ok = false
     def method(annotation: SymbolId): Option[Method[?]] =
-      val found = d.methods.filter(has(_, annotation))
+      val found = d.methods.filter(v.has(_, annotation))
       if found.size > 1 then
         problems.error(Codes.InterceptorDefinition, subject, "more than one @" + annotation.simpleName + " method: " + found.map(_.name).mkString(", "))
         ok = false
@@ -325,16 +428,18 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       attributes(subject, anns.filterNot(meta.isInterceptorBinding), beanTypes(d), decapitalize(d.name), Sym.Dependent, None).foreach { attrs =>
         managedBean(d, attrs, interceptorClass = true).foreach { b =>
           b.ips.foreach(_.attach(b))
-          interceptorBeans += b
-          interceptors += InterceptorInfo(
-            b.asInstanceOf[ManagedBean[Any]],
-            bindings.map(a => meta.key(a)).toSet,
-            priority.get,
-            aroundInvoke,
-            aroundConstruct,
-            postConstruct,
-            preDestroy
-          )
+          if observes(Sym.ProcessInjectionPoint) then b.ips.foreach(processInjectionPoint(b, _))
+          if processBeanAttributes(b) then
+            interceptorBeans += b
+            interceptors += InterceptorInfo(
+              b.asInstanceOf[ManagedBean[Any]],
+              bindings.map(a => meta.key(a)).toSet,
+              priority.get,
+              aroundInvoke,
+              aroundConstruct,
+              postConstruct,
+              preDestroy
+            )
         }
       }
 
@@ -359,8 +464,9 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       disposed: Seq[Disposer],
       observing: Seq[ObserverImpl]
   ): Unit =
+    val v             = view(d)
     val classBindings = anns.filter(meta.isInterceptorBinding) ++ anns.filter(meta.isStereotype).flatMap(meta.stereotype(_).bindings)
-    def bindingsOf(m: Method[?]): Seq[Annotation] = classBindings ++ m.declaredAnnotations.filter(meta.isInterceptorBinding)
+    def bindingsOf(m: Method[?]): Seq[Annotation] = classBindings ++ v.of(m).filter(meta.isInterceptorBinding)
     for p <- produced do
       p.member match
         case m: Method[?] => p.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(m))
@@ -369,7 +475,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     for o <- observing do o.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(o.method))
     val containerCalled =
       produced.map(_.member).collect { case m: Method[?] => m.name } ++ disposed.map(_.method.name) ++ observing.map(_.method.name)
-    for m <- d.declared.methods if m.declaredAnnotations.exists(meta.isInterceptorBinding) && !containerCalled.contains(m.name) do
+    for m <- d.declared.methods if v.of(m).exists(meta.isInterceptorBinding) && !containerCalled.contains(m.name) do
       problems.error(
         Codes.BindingNotInterceptable,
         b.id + "." + m.name,
@@ -441,15 +547,18 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       Attributes(typed(subject, anns, beanTypes), keys, qualifierAnnotations, s, name, stereotypes.flatMap(_.ids).toSet, alternative, priority)
     }
 
+  /** The classes an annotation lists in its member `value` (`@Typed`, `@WithAnnotations`). */
+  private def classesOf(a: Annotation): Seq[SymbolId] = a.values.get("value") match
+    case Some(AnnotationValue.Arr(es))     => es.collect { case AnnotationValue.ClassRef(t) => types.key(t) }.flatten
+    case Some(AnnotationValue.ClassRef(t)) => types.key(t).toSeq
+    case _                                 => Seq.empty
+
   /** `@Typed` (S §2.2.2): the listed classes, plus `Any` and `AnyRef`. */
   private def typed(subject: String, anns: Seq[Annotation], beanTypes: Seq[Type]): Seq[Type] =
     anns.find(_.annotationType == Sym.Typed) match
       case None => beanTypes
       case Some(a) =>
-        val listed: Seq[SymbolId] = a.values.get("value") match
-          case Some(AnnotationValue.Arr(es))    => es.collect { case AnnotationValue.ClassRef(t) => types.key(t) }.flatten
-          case Some(AnnotationValue.ClassRef(t)) => types.key(t).toSeq
-          case _                                 => Seq.empty
+        val listed = classesOf(a)
         for s <- listed if !beanTypes.exists(t => types.key(t).contains(s)) do
           problems.error(Codes.TypedNotBeanType, subject, "@Typed lists " + s.fullName + ", which is not a bean type of it")
         beanTypes.filter(t => types.key(t).exists(k => listed.contains(k) || k == Type.AnySymbol || k == Sym.AnyRef))
@@ -475,10 +584,11 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       problems.error(Codes.ObjectScope, d.fullName, "an object is a @Singleton bean; the scope @" + attrs.scope.simpleName + " is not allowed (4.1)")
       None
     else
+      val v = view(d)
       // A member that also carries @Produces is reported once, by the producer rule (C118), not as injection here.
-      val injected  = d.properties.filter(p => has(p, Sym.Inject) && !has(p, Sym.Produces)).map(_.name) ++
-        d.methods.filter(m => has(m, Sym.Inject) && !has(m, Sym.Produces)).map(_.name)
-      val callbacks = d.methods.filter(m => has(m, Sym.PostConstruct) || has(m, Sym.PreDestroy)).map(_.name)
+      val injected = d.properties.filter(p => v.has(p, Sym.Inject) && !v.has(p, Sym.Produces)).map(_.name) ++
+        d.methods.filter(m => v.has(m, Sym.Inject) && !v.has(m, Sym.Produces)).map(_.name)
+      val callbacks = d.methods.filter(m => v.has(m, Sym.PostConstruct) || v.has(m, Sym.PreDestroy)).map(_.name)
       if injected.nonEmpty then
         problems.error(Codes.ObjectCallback, d.fullName, "an object has no injection: the JVM initialises it (4.1): " + injected.mkString(", "))
       if callbacks.nonEmpty then
@@ -489,12 +599,13 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def managedBean(d0: ClassDescriptor[?], attrs: Attributes, interceptorClass: Boolean = false): Option[BeanImpl[?]] =
     val d       = d0.asInstanceOf[ClassDescriptor[Any]]
     val subject = d.fullName
+    val v       = view(d)
     // A bean with definition errors is still built when it has a usable constructor, so that its dependents resolve and
     // the report lists the real problems, not their consequences; the container does not start with errors.
     rejectNormalScope(subject, attrs)
     if d.typeParameters.nonEmpty && attrs.scope != Sym.Dependent then
       problems.error(Codes.GenericBeanScope, subject, "a generic class must be @Dependent (S §3.1)")
-    val injectConstructors = d.constructors.filter(has(_, Sym.Inject))
+    val injectConstructors = d.constructors.filter(v.has(_, Sym.Inject))
     val constructor =
       if injectConstructors.size > 1 then
         problems.error(Codes.TwoInjectConstructors, subject, "has " + injectConstructors.size + " constructors annotated @Inject (S §3.1.1)")
@@ -509,32 +620,33 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
             )
             None
           case some => some
-    val constructorIps = constructor.toSeq.flatMap(c => if invocable(subject, c) then c.parameters.map(p => parameterIp(p, c, subject)) else Seq.empty)
+    val constructorIps =
+      constructor.toSeq.flatMap(c => if invocable(subject, c) then c.parameters.map(p => parameterIp(v, p, c, subject)) else Seq.empty)
 
     // fields and initializers of each class from the root class down, fields first (6.4)
     val depth = d.baseTypes.reverse.flatMap(types.key).map(_.value).zipWithIndex.toMap
     def depthOf(m: Member): Int = depth.getOrElse(m.declaringClass.id.value, Int.MaxValue)
-    val fields = d.properties.filter(has(_, Sym.Inject)).flatMap { p =>
+    val fields = d.properties.filter(v.has(_, Sym.Inject)).flatMap { p =>
       if !p.isWritable then
         problems.error(Codes.InjectVal, subject + "." + p.name, "@Inject on a val or a def: only a var can be injected (S §3.6)")
         None
-      else Some((depthOf(p), 0, InjectionStep.Field(p, ip(p.tpe, p.declaredAnnotations, Some(p), Some(p), subject + "." + p.name, Some(p.name)))))
+      else Some((depthOf(p), 0, InjectionStep.Field(p, ip(p.tpe, v.of(p), Some(p), Some(p), subject + "." + p.name, Some(p.name)))))
     }
     // A method with @Inject and @Produces is reported once, by the producer rule (C118).
-    val initializers = d.methods.filter(m => has(m, Sym.Inject) && !m.modifiers.isAbstract && !has(m, Sym.Produces)).flatMap { m =>
+    val initializers = d.methods.filter(m => v.has(m, Sym.Inject) && !m.modifiers.isAbstract && !v.has(m, Sym.Produces)).flatMap { m =>
       val s = subject + "." + m.name
-      if m.typeParameters.nonEmpty || m.parameters.exists(p => isEventParameter(p) || has(p, Sym.Disposes)) then
+      if m.typeParameters.nonEmpty || m.parameters.exists(p => v.isEvent(m, p) || v.has(m, p, Sym.Disposes)) then
         problems.error(Codes.InitializerParameters, s, "an initializer method must not be generic, a disposer or an observer (S §3.7)")
         None
       else if !invocable(s, m) then None
-      else Some((depthOf(m), 1, InjectionStep.Initializer(m, m.parameters.map(p => parameterIp(p, m, s)))))
+      else Some((depthOf(m), 1, InjectionStep.Initializer(m, m.parameters.map(p => parameterIp(v, p, m, s)))))
     }
     val steps = (fields ++ initializers).sortBy(t => (t._1, t._2)).map(_._3)
 
     def callbacks(annotation: SymbolId): Seq[Method[Any]] =
       // An interceptor's @PostConstruct and @PreDestroy methods take an InvocationContext and intercept its targets'
       // callbacks (Interceptors 2.2 §2.6); they are not callbacks of the interceptor instance.
-      val found = if interceptorClass then Seq.empty else d.methods.filter(has(_, annotation))
+      val found = if interceptorClass then Seq.empty else d.methods.filter(v.has(_, annotation))
       for (owner, ms) <- found.groupBy(_.declaringClass.fullName) if ms.size > 1 do
         problems.error(Codes.TwoCallbacks, owner, "more than one @" + annotation.simpleName + " method: " + ms.map(_.name).mkString(", "))
       for m <- found if m.parameters.nonEmpty do
@@ -570,8 +682,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     result.invalid = namedWithoutValue
     result
 
-  private def parameterIp(p: Parameter, owner: Executable, subject: String): InjectionPointImpl =
-    val created = ip(p.tpe, p.declaredAnnotations, Some(owner), Some(p), subject + "(" + p.name + ")", None)
+  private def parameterIp(v: View, p: Parameter, owner: Executable, subject: String): InjectionPointImpl =
+    val created = ip(p.tpe, v.of(owner, p), Some(owner), Some(p), subject + "(" + p.name + ")", None)
     if p.isByName then
       problems.error(Codes.ByNameParameter, subject + "(" + p.name + ")", "a by-name parameter is not an injection point; use Provider[T] (6.1)")
       created.invalid = true
@@ -580,20 +692,21 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   // ---- producers and disposers (6.7)
 
   private def producers(declaring: BeanImpl[?], d: ClassDescriptor[?]): Seq[ProducerBean[?]] =
-    val methods = d.declared.methods.filter(has(_, Sym.Produces)).flatMap { m =>
+    val v = view(d)
+    val methods = d.declared.methods.filter(v.has(_, Sym.Produces)).flatMap { m =>
       val subject = declaring.id + "." + m.name
-      if has(m, Sym.Inject) || m.parameters.exists(p => has(p, Sym.Disposes) || isEventParameter(p)) then
+      if v.has(m, Sym.Inject) || m.parameters.exists(p => v.has(m, p, Sym.Disposes) || v.isEvent(m, p)) then
         problems.error(Codes.ProducerAnnotations, subject, "a producer method must not be an initializer, a disposer or an observer (S §3.2)")
         None
       else if !invocable(subject, m) then None
-      else producer(declaring, m, m.returnType, m.declaredAnnotations, m.parameters.map(p => parameterIp(p, m, subject)), subject, m.name)
+      else producer(declaring, m, m.returnType, v.of(m), m.parameters.map(p => parameterIp(v, p, m, subject)), subject, m.name)
     }
-    val properties = d.declared.properties.filter(has(_, Sym.Produces)).flatMap { p =>
+    val properties = d.declared.properties.filter(v.has(_, Sym.Produces)).flatMap { p =>
       val subject = declaring.id + "." + p.name
       if !p.isReadable then
         problems.error(Codes.NotInvocable, subject, "Reflection generated no getter for the producer property")
         None
-      else producer(declaring, p, p.tpe, p.declaredAnnotations, Seq.empty, subject, p.name)
+      else producer(declaring, p, p.tpe, v.of(p), Seq.empty, subject, p.name)
     }
     methods ++ properties
 
@@ -622,18 +735,19 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       }
 
   private def disposersOf(declaring: BeanImpl[?], d: ClassDescriptor[?], produced: Seq[ProducerBean[?]]): Seq[Disposer] =
-    d.declared.methods.filter(_.parameters.exists(has(_, Sym.Disposes))).flatMap { m =>
+    val v = view(d)
+    d.declared.methods.filter(m => m.parameters.exists(v.has(m, _, Sym.Disposes))).flatMap { m =>
       val subject  = declaring.id + "." + m.name
-      val disposed = m.parameters.indices.filter(i => has(m.parameters(i), Sym.Disposes))
-      if disposed.size != 1 || has(m, Sym.Produces) || has(m, Sym.Inject) || m.parameters.exists(isEventParameter) then
+      val disposed = m.parameters.filter(v.has(m, _, Sym.Disposes)).map(_.index)
+      if disposed.size != 1 || v.has(m, Sym.Produces) || v.has(m, Sym.Inject) || m.parameters.exists(v.isEvent(m, _)) then
         problems.error(Codes.DisposerParameters, subject, "a disposer method has exactly one @Disposes parameter and is no producer, initializer or observer (S §3.4)")
         None
       else if !invocable(subject, m) then None
       else
-        val index  = disposed.head
-        val dp     = m.parameters(index)
-        val keys   = dp.declaredAnnotations.filter(meta.isQualifier).map(a => meta.key(a)).toSet
-        val params = m.parameters.map(p => if p.index == index then None else Some(parameterIp(p, m, subject)))
+        val index    = disposed.head
+        val dp       = m.parameters(index)
+        val keys     = v.of(m, dp).filter(meta.isQualifier).map(a => meta.key(a)).toSet
+        val params   = m.parameters.map(p => if p.index == index then None else Some(parameterIp(v, p, m, subject)))
         val disposer = Disposer(rt, declaring, m, index, dp.tpe, keys, params)
         val matched = produced.filter(pb =>
           pb.attributes.typeSeq.exists(t => types.assignable(t, dp.tpe).isYes) && rt.required(keys).subsetOf(pb.attributes.keys)
@@ -648,21 +762,22 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
   // ---- observers (8)
 
-  private def isEventParameter(p: Parameter): Boolean = has(p, Sym.Observes) || has(p, Sym.ObservesAsync)
-
-  private def observerMethods(d: ClassDescriptor[?]): Seq[Method[?]] = d.methods.filter(_.parameters.exists(isEventParameter))
+  private def observerMethods(d: ClassDescriptor[?]): Seq[Method[?]] =
+    val v = view(d)
+    d.methods.filter(m => m.parameters.exists(v.isEvent(m, _)))
 
   private def undecidable(t: Type): Boolean = t match
-    case w: Type.Wildcard        => w != Type.unbounded
-    case Type.Param(_, _)        => true
-    case Type.Applied(c, args)   => undecidable(c) || args.exists(undecidable)
-    case _                       => false
+    case w: Type.Wildcard      => w != Type.unbounded
+    case Type.Param(_, _)      => true
+    case Type.Applied(c, args) => undecidable(c) || args.exists(undecidable)
+    case _                     => false
 
   private def observer(declaring: BeanImpl[?], m: Method[?], lifecycleEvent: Boolean): Option[ObserverImpl] =
     val subject = declaring.id + "." + m.name
-    val events  = m.parameters.filter(isEventParameter)
-    if events.size != 1 || events.exists(p => has(p, Sym.Observes) && has(p, Sym.ObservesAsync)) || has(m, Sym.Produces) || has(m, Sym.Inject) ||
-      m.parameters.exists(has(_, Sym.Disposes)) || m.typeParameters.nonEmpty
+    val v       = view(declaring.beanClass)
+    val events  = m.parameters.filter(v.isEvent(m, _))
+    if events.size != 1 || events.exists(p => v.has(m, p, Sym.Observes) && v.has(m, p, Sym.ObservesAsync)) || v.has(m, Sym.Produces) ||
+      v.has(m, Sym.Inject) || m.parameters.exists(v.has(m, _, Sym.Disposes)) || m.typeParameters.nonEmpty
     then
       problems.error(
         Codes.ObserverParameters,
@@ -673,25 +788,30 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     else if !invocable(subject, m) then None
     else
       val event       = events.head
-      val async       = has(event, Sym.ObservesAsync)
-      val annotation  = find(event, Sym.Observes).orElse(find(event, Sym.ObservesAsync)).get
+      val async       = v.has(m, event, Sym.ObservesAsync)
+      val annotation  = v.find(m, event, Sym.Observes).orElse(v.find(m, event, Sym.ObservesAsync)).get
       val conditional = annotation.values.get("notifyObserver").exists {
         case AnnotationValue.EnumCase(_, name) => name == "IfExists"
         case _                                 => false
       }
-      val priority = find(event, Sym.Priority).flatMap(Meta.intValue(_, "value")).getOrElse(Sym.DefaultObserverPriority)
-      val keys     = event.declaredAnnotations.filter(meta.isQualifier).map(a => meta.key(a)).toSet
+      val priority   = v.find(m, event, Sym.Priority).flatMap(Meta.intValue(_, "value")).getOrElse(Sym.DefaultObserverPriority)
+      val qualifiers = v.of(m, event).filter(meta.isQualifier)
+      val keys       = qualifiers.map(a => meta.key(a)).toSet
       val parameters = m.parameters.map { p =>
         if p.index == event.index then ObserverParameter.EventParameter
         else if types.key(p.tpe).contains(Sym.EventMetadata) then ObserverParameter.Metadata
-        else ObserverParameter.Injected(parameterIp(p, m, subject))
+        else ObserverParameter.Injected(parameterIp(v, p, m, subject))
       }
-      var ok = true
+      val withAnnotations = v.find(m, event, Sym.WithAnnotations)
+      var ok              = true
       if conditional && declaring.isDependent then
         problems.error(Codes.ConditionalDependent, subject, "a conditional observer (Reception.IfExists) cannot belong to a @Dependent bean (S §9.4.4)")
         ok = false
       if undecidable(event.tpe) then
         problems.error(Codes.Undecidable, subject, "the observed type " + event.tpe.show + " needs Reflection's conformance (phase 4)")
+        ok = false
+      if withAnnotations.isDefined && !types.key(event.tpe).contains(Sym.ProcessAnnotatedType) then
+        problems.error(Codes.ExtensionObserver, subject, "@WithAnnotations is allowed on a ProcessAnnotatedType observer only (S §11.5.6)")
         ok = false
       if lifecycleEvent then
         if async then
@@ -705,8 +825,11 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
             ok = false
           case _ => ()
         }
-      if ok then Some(ObserverImpl(rt, declaring, m, event.tpe, keys, async, conditional, priority, parameters, event.runtimeClass))
-      else None
+      if !ok then None
+      else
+        val o = ObserverImpl(rt, declaring, m, event.tpe, keys, qualifiers, async, conditional, priority, parameters, event.runtimeClass)
+        o.withAnnotations = withAnnotations.toSeq.flatMap(classesOf)
+        Some(o)
 
   // ---- synthetic beans (10.3)
 
@@ -717,8 +840,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       None
     else
       try
-        val qualifiers   = c.qualifierValues.map(meta.ofInstance)
-        val name         = c.nameValue.orElse(qualifiers.collectFirst { case (k, _) if k.annotationType == Sym.Named => k.values.get("value") }.flatten.collect {
+        val qualifiers = c.qualifierValues.map(meta.ofInstance)
+        val name = c.nameValue.orElse(qualifiers.collectFirst { case (k, _) if k.annotationType == Sym.Named => k.values.get("value") }.flatten.collect {
           case AnnotationValue.Str(s) => s
         })
         val others       = qualifiers.filterNot(_._1.annotationType == Sym.Named)
@@ -748,7 +871,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
   // ---- validation (S §5.2, 6.9, 12.5)
 
-  private def validate(beans: Seq[BeanImpl[?]], observers: Seq[ObserverImpl], disposers: Seq[Disposer]): Unit =
+  private def validate(beans: Seq[BeanImpl[?]], observers: Seq[ObserverBase], disposers: Seq[Disposer]): Unit =
     for b <- beans ++ interceptorBeans; ip <- b.ips do resolveTarget(ip, Some(b))
     for o <- observers; ip <- o.ips if ip.target == Target.Unresolved do resolveTarget(ip, None)
     for d <- disposers; ip <- d.ips do resolveTarget(ip, None)

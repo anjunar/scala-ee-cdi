@@ -35,6 +35,12 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
   @volatile var diagnostics: Seq[Diagnostic]            = Seq.empty
   @volatile var running: Boolean                        = false
 
+  /** The contexts extensions added for their pseudo-scopes (S §11.5.3), by scope. */
+  @volatile var contexts: Map[SymbolId, Context] = Map.empty
+
+  /** The enabled interceptors, for `BeanManager.resolveInterceptors` (S §11.3.13). */
+  @volatile var interceptors: Seq[InterceptorInfo] = Seq.empty
+
   val beanManager: BeanManagerImpl = BeanManagerImpl(this)
 
   // Asynchronous observers run on virtual threads unless the caller passes an ExecutionContext (8.3).
@@ -69,7 +75,13 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     case b if b.scope == Sym.Singleton =>
       if conditional then singletons.get(b).map(i => Receiver(i.asInstanceOf[AnyRef], Runtime.Noop))
       else Some(Receiver(contextual(b).asInstanceOf[AnyRef], Runtime.Noop))
-    case b => throw new ContextNotActiveException("No active context for the scope of " + b)
+    case b =>
+      val context = activeContext(b)
+      val bean    = b.asInstanceOf[BeanImpl[Any]]
+      if conditional then context.get(bean).map(i => Receiver(i.asInstanceOf[AnyRef], Runtime.Noop))
+      else
+        requireRun("Creating " + b)
+        Some(Receiver(context.get(bean, CreationalContextImpl[Any](Some(bean))).asInstanceOf[AnyRef], Runtime.Noop))
 
   def emptyInjectionPoint(tpe: Type): InjectionPoint =
     SyntheticInjectionPoint(tpe, Set(meta.defaultAnnotation), None, None, None)
@@ -95,6 +107,24 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
   def instanceOwnedBy(cc: CreationalContextImpl[?]): Instance[Any] =
     InstanceImpl[Any](this, Sym.AnyType, Set.empty, Seq.empty, cc, None)
 
+  // ---- type-level metadata
+
+  /** Type-level metadata by CDI's rules (4.8, ADR-C06): the class's own annotations, then those of its superclasses
+    * whose annotation class carries CDI's `@Inherited`, nearest first; a scope only if no class in between declares one.
+    * Traits contribute nothing. What an extension changed is not included: that is the bootstrap's overlay (10.2).
+    */
+  def typeLevel(d: ClassDescriptor[?]): Seq[Annotation] =
+    val result      = ArrayBuffer.from(d.declaredAnnotations)
+    var scopeClosed = d.declaredAnnotations.exists(meta.isScope)
+    val superclasses = d.baseTypes.drop(1).flatMap(types.key).flatMap(registry.bySymbol).filter(_.kind == ClassKind.Class)
+    for s <- superclasses do
+      val own = s.declaredAnnotations
+      for a <- own if meta.isCdiInherited(a) && !meta.isScope(a) && !result.exists(_.annotationType == a.annotationType) do result += a
+      if !scopeClosed && own.exists(meta.isScope) then
+        own.filter(a => meta.isScope(a) && meta.isCdiInherited(a)).foreach(result += _)
+        scopeClosed = true
+    result.toVector
+
   // ---- references
 
   /** A contextual reference of `bean` (S §6.5.3): pseudo-scopes need no proxy (7.1). A `@Dependent` instance becomes a
@@ -109,7 +139,22 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
       parent.addDependent(b, instance, child)
       instance
     case b if b.scope == Sym.Singleton => contextual(b)
-    case b                             => throw new ContextNotActiveException("No active context for the scope of " + b)
+    case b =>
+      requireRun("Creating " + b)
+      val bean = b.asInstanceOf[BeanImpl[Any]]
+      activeContext(b).get(bean, CreationalContextImpl[Any](Some(bean)))
+
+  /** The active context an extension added for the scope of `b` (S §6.5.1). */
+  private def activeContext(b: BeanImpl[?]): Context =
+    contexts.get(b.scope) match
+      case Some(c) if c.isActive => c
+      case _                     => throw new ContextNotActiveException("No active context for the scope @" + b.scope.simpleName + " of " + b)
+
+  /** The context of `scope`, active or not; `None` for a scope without one. */
+  def contextOf(scope: SymbolId): Option[Context] =
+    if scope == Sym.Singleton then Some(singletons)
+    else if scope == Sym.Dependent then Some(dependentContext)
+    else contexts.get(scope)
 
   private def contextual(b: BeanImpl[?]): Any =
     requireRun("Creating " + b)
@@ -343,9 +388,9 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
   def createCreationalContext[T](contextual: Option[Contextual[T]]): CreationalContext[T] = CreationalContextImpl[T](contextual)
 
   def getContext(scope: SymbolId): Context =
-    if scope == Sym.Singleton then rt.singletons
-    else if scope == Sym.Dependent then rt.dependentContext
-    else throw new ContextNotActiveException("No active context for " + scope.fullName)
+    rt.contextOf(scope) match
+      case Some(c) if c.isActive => c
+      case _                     => throw new ContextNotActiveException("No active context for " + scope.fullName)
 
   def getEvent: com.anjunar.scalaee.cdi.event.Event[Any] = EventImpl[Any](rt, Sym.AnyType, Set.empty, Seq.empty, None)
 
@@ -382,6 +427,31 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
       .find(e => token.tpe.classSymbol.contains(e.descriptor.id))
       .map(_.instance.asInstanceOf[E])
       .getOrElse(throw new IllegalArgumentException("No extension " + token.tpe.show + " in this container"))
+
+  def resolveObserverMethods(event: Any, qualifiers: scala.annotation.StaticAnnotation*): Seq[ObserverMethod[?]] =
+    val keys                       = rt.eventKeys(rt.qualifiersOf(qualifiers, Set.empty).map(_._1).toSet)
+    val (eventTypes, runtimeClass) = rt.eventTypes(event, Sym.AnyType)
+    rt.observerResolver.resolve(eventTypes, keys, async = false, runtimeClass) ++
+      rt.observerResolver.resolve(eventTypes, keys, async = true, runtimeClass)
+
+  def resolveInterceptors(kind: InterceptionType, bindings: scala.annotation.StaticAnnotation*): Seq[Bean[?]] =
+    if bindings.isEmpty then throw new IllegalArgumentException("resolveInterceptors needs at least one interceptor binding (S §11.3.13)")
+    val annotations = bindings.map(rt.meta.annotationOf)
+    for a <- annotations if !rt.meta.isInterceptorBinding(a) do
+      throw new IllegalArgumentException(a.annotationType.fullName + " is not an interceptor binding")
+    val keys = annotations.map(a => rt.meta.key(a)).toSet
+    val interception = kind match
+      case InterceptionType.AroundInvoke    => InterceptionKind.AroundInvoke
+      case InterceptionType.AroundConstruct => InterceptionKind.AroundConstruct
+      case InterceptionType.PostConstruct   => InterceptionKind.PostConstruct
+      case InterceptionType.PreDestroy      => InterceptionKind.PreDestroy
+    rt.interceptors
+      .filter(i => interception.methodOf(i).isDefined && i.bindings.subsetOf(keys))
+      .sortBy(i => (i.priority, i.id))
+      .map(_.bean)
+
+  def createAnnotatedType[X](descriptor: ClassDescriptor[X]): AnnotatedType[X] =
+    AnnotatedTypeImpl(descriptor, rt.types.ofClass(descriptor).toSet, rt.typeLevel(descriptor))
 
   def bootstrapMode: BootstrapMode = rt.mode
 

@@ -14,6 +14,10 @@ import com.anjunar.scalaee.cdi.spi.{
   BeforeBeanDiscovery,
   BeforeShutdown,
   EventMetadata,
+  ProcessBeanAttributes,
+  ProcessInjectionPoint,
+  ProcessObserverMethod,
+  WithAnnotations,
   Extension,
   InjectionPoint,
   ProcessAnnotatedType,
@@ -80,12 +84,26 @@ private[runtime] object Sym:
   val ProcessAnnotatedType: SymbolId      = of(Reflection.typeOf[ProcessAnnotatedType[?]])
   val AfterTypeDiscovery: SymbolId        = of(Reflection.typeOf[AfterTypeDiscovery])
   val ProcessBean: SymbolId               = of(Reflection.typeOf[ProcessBean[?]])
+  val ProcessInjectionPoint: SymbolId     = of(Reflection.typeOf[ProcessInjectionPoint[?, ?]])
+  val ProcessBeanAttributes: SymbolId     = of(Reflection.typeOf[ProcessBeanAttributes[?]])
+  val ProcessObserverMethod: SymbolId     = of(Reflection.typeOf[ProcessObserverMethod[?, ?]])
+  val WithAnnotations: SymbolId           = of(Reflection.typeOf[WithAnnotations])
   val AfterBeanDiscovery: SymbolId        = of(Reflection.typeOf[AfterBeanDiscovery])
   val AfterDeploymentValidation: SymbolId = of(Reflection.typeOf[AfterDeploymentValidation])
   val BeforeShutdown: SymbolId            = of(Reflection.typeOf[BeforeShutdown])
 
-  val Lifecycle: Set[SymbolId] =
-    Set(BeforeBeanDiscovery, ProcessAnnotatedType, AfterTypeDiscovery, ProcessBean, AfterBeanDiscovery, AfterDeploymentValidation, BeforeShutdown)
+  val Lifecycle: Set[SymbolId] = Set(
+    BeforeBeanDiscovery,
+    ProcessAnnotatedType,
+    AfterTypeDiscovery,
+    ProcessInjectionPoint,
+    ProcessBeanAttributes,
+    ProcessBean,
+    ProcessObserverMethod,
+    AfterBeanDiscovery,
+    AfterDeploymentValidation,
+    BeforeShutdown
+  )
 
   val StartupType: Type  = Reflection.typeOf[Startup]
   val ShutdownType: Type = Reflection.typeOf[Shutdown]

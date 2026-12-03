@@ -234,3 +234,106 @@ class AuditInvoke:
 
 @Singleton object AuditedFactory:
   @Produces @Audited("method level, note is @Nonbinding") @Named("audited") def make(engine: Engine): String = "made"
+
+// ---- S §11.5 extensions that change the deployment (10.2, phase C1 M3a) ----------------------------------------------
+
+/** Changes annotations through `ProcessAnnotatedType` (S §11.5.6.1): a qualifier on the type, `@Inject` on a property,
+  * no `@PostConstruct` on a method, `@Named` on a constructor parameter.
+  */
+final class Configures extends Extension:
+  def pat(@Observes e: ProcessAnnotatedType[Configured]): Unit =
+    val c = e.configureAnnotatedType()
+    c.add(Important())
+    c.properties.filter(_.member.name == "engine").foreach(_.add(Inject()))
+    c.methods.filter(_.member.name == "init").foreach(_.remove(_.annotationType == Reflection.typeOf[PostConstruct].classSymbol.get))
+    c.constructors.flatMap(_.parameters).filter(_.parameter.name == "label").foreach(_.add(Named("formal")))
+
+@Dependent class Configured(val label: String):
+  var engine: Engine = uninitialized
+  @PostConstruct def init(): Unit = Log.add("Configured.init")
+
+@Singleton object Greetings:
+  @Produces @Named("formal") def formal: String = "Good day"
+  @Produces @Named("casual") def casual: String = "hi"
+
+/** `@WithAnnotations` (S §11.5.6): only types with `@Marked` on the type, a member or a parameter, or as a
+  * meta-annotation.
+  */
+final class Marked extends StaticAnnotation
+@Marked @Qualifier final class MarkedQualifier extends StaticAnnotation
+@Marked @Dependent class MarkedType
+@Dependent class MarkedMember:
+  @Marked def touched(): Unit = ()
+@Dependent class MarkedParameter(@Marked val engine: Engine)
+@MarkedQualifier @Dependent class MetaMarked
+
+final class Filters extends Extension:
+  val seen = ArrayBuffer.empty[String]
+  def marked(@Observes @WithAnnotations(classOf[Marked]) e: ProcessAnnotatedType[?]): Unit = seen += e.annotatedType.descriptor.name
+
+/** `BeforeBeanDiscovery` (S §11.5.1): a qualifier, a pseudo-scope with its context, a stereotype and a type without a
+  * bean-defining annotation, all declared by the extension.
+  */
+final class Tag extends StaticAnnotation
+final class Conversation extends StaticAnnotation
+final class Managed extends StaticAnnotation
+
+@Tag @Dependent class Tagged
+@Conversation class InConversation:
+  Log.add("conversation bean created")
+@Managed class Serviced
+class AddedByExtension
+
+final class ConversationContext extends Context:
+  private val instances  = scala.collection.mutable.HashMap.empty[Contextual[?], Any]
+  @volatile var active   = true
+  def scope: com.anjunar.scalaee.reflection.SymbolId = Reflection.typeOf[Conversation].classSymbol.get
+  def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T =
+    synchronized(instances.getOrElseUpdate(contextual, contextual.create(creationalContext)).asInstanceOf[T])
+  def get[T](contextual: Contextual[T]): Option[T] = synchronized(instances.get(contextual).map(_.asInstanceOf[T]))
+  def isActive: Boolean = active
+
+final class Declares extends Extension:
+  val context = ConversationContext()
+  def bbd(@Observes e: BeforeBeanDiscovery): Unit =
+    e.addQualifier[Tag]
+    e.addScope[Conversation](normal = false)
+    e.addStereotype[Managed](Singleton(), Named())
+    e.addAnnotatedType(Reflection.of[AddedByExtension]).add(Important())
+  def abd(@Observes e: AfterBeanDiscovery): Unit = e.addContext(context)
+
+/** `ProcessInjectionPoint` (S §11.5.10), observed for one bean class and one required type. */
+@Dependent class NeedsGreeting(val greeting: String)
+
+final class Reroutes extends Extension:
+  val seen = ArrayBuffer.empty[String]
+  def pip(@Observes e: ProcessInjectionPoint[NeedsGreeting, String]): Unit =
+    seen += e.injectionPoint.member.map(_.name).getOrElse("-")
+    e.configureInjectionPoint().qualifiers(Named("casual"))
+
+/** `ProcessBeanAttributes` (S §11.5.9): a name, a qualifier and a scope changed; a bean vetoed with its producer. */
+@Dependent class Renamed
+@Dependent class Banned:
+  @Produces @Named("banned") def product: String = "banned product"
+
+final class Reshapes extends Extension:
+  def pba(@Observes e: ProcessBeanAttributes[?]): Unit =
+    e.beanAttributes.types.flatMap(_.classSymbol).map(_.simpleName).toSeq match
+      case names if names.contains("Renamed") => e.configureBeanAttributes().name("renamedByExtension").addQualifier(Important()).scope[Singleton]
+      case names if names.contains("Banned")  => e.veto()
+      case _                                  => ()
+
+/** `ProcessObserverMethod` (S §11.5.12) and a synthetic observer (S §11.5.3). */
+@Singleton class ObservesStrings:
+  def first(@Observes @Priority(1) s: String): Unit  = Log.add("first " + s)
+  def second(@Observes @Priority(2) s: String): Unit = Log.add("second " + s)
+  def third(@Observes @Priority(3) s: String): Unit  = Log.add("third " + s)
+
+final class Rewires extends Extension:
+  def pom(@Observes e: ProcessObserverMethod[String, ?]): Unit = e.observerMethod.priority match
+    case 1 => e.veto()
+    case 2 => e.configureObserverMethod().priority(10)
+    case 3 => e.configureObserverMethod().notifyWith((s, _) => Log.add("replaced " + s))
+    case _ => ()
+  def abd(@Observes e: AfterBeanDiscovery): Unit =
+    e.addObserverMethod[String]().observedType(Reflection.typeOf[String]).priority(0).notifyWith((s, _) => Log.add("synthetic " + s))

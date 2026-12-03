@@ -99,14 +99,14 @@ private[runtime] final class Resolver(types: Types, beans: Seq[BeanImpl[?]]):
   * qualifiers a subset of the event's. Synchronous observers in priority order, then by method, so that the order never
   * depends on discovery (8.1).
   */
-private[runtime] final class ObserverResolver(types: Types, observers: Seq[ObserverImpl]):
+private[runtime] final class ObserverResolver(types: Types, observers: Seq[ObserverBase]):
 
-  private val cache = new ConcurrentHashMap[(Seq[Type], Set[QualifierKey], Boolean, Option[Class[?]]), Seq[ObserverImpl]]()
+  private val cache = new ConcurrentHashMap[(Seq[Type], Set[QualifierKey], Boolean, Option[Class[?]]), Seq[ObserverBase]]()
 
   /** `runtimeClass` is set for an event whose class has no descriptor: observers of a type without type arguments are
     * then also matched by the run-time class of their event parameter, which is exact for such types (8.1).
     */
-  def resolve(eventTypes: Seq[Type], eventKeys: Set[QualifierKey], async: Boolean, runtimeClass: Option[Class[?]]): Seq[ObserverImpl] =
+  def resolve(eventTypes: Seq[Type], eventKeys: Set[QualifierKey], async: Boolean, runtimeClass: Option[Class[?]]): Seq[ObserverBase] =
     val key    = (eventTypes, eventKeys, async, runtimeClass)
     val cached = cache.get(key)
     if cached != null then cached
@@ -115,7 +115,7 @@ private[runtime] final class ObserverResolver(types: Types, observers: Seq[Obser
         .filter(o => o.async == async && o.keys.subsetOf(eventKeys))
         .filter { o =>
           eventTypes.exists(et => types.assignable(et, o.observedType).isYes) ||
-          runtimeClass.exists(c => o.observedType.typeArguments.isEmpty && o.eventClass.isAssignableFrom(c))
+          runtimeClass.exists(c => o.observedType.typeArguments.isEmpty && o.eventClass.exists(_.isAssignableFrom(c)))
         }
         .sortBy(o => (o.priority, o.id))
       cache.putIfAbsent(key, result)

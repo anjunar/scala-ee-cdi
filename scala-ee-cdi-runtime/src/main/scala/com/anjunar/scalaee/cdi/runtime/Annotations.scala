@@ -141,19 +141,46 @@ private[runtime] final class Meta(registry: ClassRegistry):
     * @throws IllegalArgumentException if the class is not described or is not a qualifier
     */
   def ofInstance(instance: StaticAnnotation): (QualifierKey, Annotation) =
+    val ann = annotationOf(instance)
+    if !isQualifier(ann.annotationType) then
+      throw new IllegalArgumentException(ann.annotationType.fullName + " is not a qualifier: its annotation class does not carry @Qualifier")
+    (key(ann), ann)
+
+  /** The structural view of any annotation instance given in code (an extension's configurator, `select`), read
+    * through its class's descriptor (A-C7).
+    * @throws IllegalArgumentException if the annotation class is not described
+    */
+  def annotationOf(instance: StaticAnnotation): Annotation =
     val d = Reflection.ofInstance(instance).getOrElse(
       throw new IllegalArgumentException(
-        "The qualifier " + instance.getClass.getName + " is not described by Scala EE Reflection: compile its module with the plugin"
+        "The annotation " + instance.getClass.getName + " is not described by Scala EE Reflection: compile its module with the plugin"
       )
     )
-    if !carries(metaOf(d.id), Sym.Qualifier) then
-      throw new IllegalArgumentException(d.fullName + " is not a qualifier: its annotation class does not carry @Qualifier")
     val names  = d.primaryConstructor.map(_.parameters.map(_.name)).getOrElse(Seq.empty)
     val values = names.flatMap { n =>
       d.property(n).map(p => n -> Meta.valueOf(p.asInstanceOf[Property[AnyRef, Any]].get(instance)))
     }.toMap
-    val ann = CodeAnnotation(d.id, values, Some(instance), () => metaOf(d.id))
-    (key(ann), ann)
+    CodeAnnotation(d.id, values, Some(instance), () => metaOf(d.id))
+
+  // ---- BeforeBeanDiscovery (S §11.5.1): annotation classes declared as CDI annotations by an extension, by adding
+  // the meta-annotation they lack to what this model reports as their meta-annotations.
+
+  private def declare(s: SymbolId, extra: Seq[Annotation]): Unit =
+    val current = metaOf(s)
+    metaCache.put(s.value, current ++ extra.filterNot(e => current.exists(_.annotationType == e.annotationType)))
+
+  def addQualifier(s: SymbolId): Unit = declare(s, Seq(made(new com.anjunar.scalaee.cdi.inject.Qualifier, Sym.Qualifier, Map.empty)))
+
+  def addScope(s: SymbolId, normal: Boolean): Unit =
+    if normal then declare(s, Seq(made(new com.anjunar.scalaee.cdi.context.NormalScope, Sym.NormalScope, Map.empty)))
+    else declare(s, Seq(made(new com.anjunar.scalaee.cdi.inject.Scope, Sym.Scope, Map.empty)))
+
+  def addInterceptorBinding(s: SymbolId): Unit =
+    declare(s, Seq(made(new com.anjunar.scalaee.cdi.interceptor.InterceptorBinding, Sym.InterceptorBinding, Map.empty)))
+
+  /** A stereotype and what it declares (S §11.5.1): `definition` stands in for the annotations on its class. */
+  def addStereotype(s: SymbolId, definition: Seq[Annotation]): Unit =
+    declare(s, definition :+ made(new com.anjunar.scalaee.cdi.inject.Stereotype, Sym.Stereotype, Map.empty))
 
   /** The structural view of an annotation the container adds itself. */
   def made(instance: StaticAnnotation, s: SymbolId, values: Map[String, AnnotationValue]): Annotation =

@@ -7,7 +7,7 @@ import scala.util.Try
 
 import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Named, Qualifiers, UnsatisfiedResolutionException}
 import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
-import com.anjunar.scalaee.cdi.spi.{CDI, Extension}
+import com.anjunar.scalaee.cdi.spi.{CDI, Extension, InterceptionType}
 import com.anjunar.scalaee.cdi.tests.conformance.*
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
 
@@ -215,6 +215,69 @@ object ConformanceSuite:
     deploy("Kept")() { c =>
       check("§25.1 (Weld SE)", "with discovery disabled no extension is discovered (E-C16)",
         Try(c.beanManager.getExtension[Recorder]).failed.toOption.map(_.getClass.getSimpleName), Some("IllegalArgumentException"))
+    }
+
+    // ---- extensions that change the deployment (10.2, phase C1 M3a)
+
+    deploy("Configured", "Engine", "Greetings")(Configures()) { c =>
+      val configured = Try(c.select[Configured].select(Important()).get)
+      check("§11.5.6.1", "a qualifier added to the type", configured.isSuccess && c.select[Configured].isUnsatisfied, true)
+      check("§11.5.6.1", "@Inject added to a property", configured.map(_.engine != null).getOrElse(false), true)
+      check("§11.5.6.1", "@Named added to a constructor parameter", configured.map(_.label).getOrElse("-"), "Good day")
+      check("§11.5.6.1", "@PostConstruct removed from a method", Log.take().filterNot(_ == "Engine created"), Vector.empty)
+    }
+
+    val filters = Filters()
+    deploy("MarkedType", "MarkedMember", "MarkedParameter", "MetaMarked", "Kept", "Engine")(filters) { _ =>
+      check("§11.5.6", "@WithAnnotations: on the type, a member, a parameter, as a meta-annotation", filters.seen.toVector,
+        Vector("MarkedMember", "MarkedParameter", "MarkedType", "MetaMarked"))
+    }
+
+    val declares = Declares()
+    deploy("Tagged", "InConversation", "Serviced")(declares) { c =>
+      check("§11.5.1", "addQualifier", c.select[Tagged].select(Tag()).isResolvable && c.select[Tagged].isUnsatisfied, true)
+      check("§11.5.1", "addStereotype with its scope and name", {
+        val b = c.beanManager.getBeans(Reflection.typeOf[Serviced]).head
+        (b.scope.simpleName, b.name)
+      }, ("Singleton", Some("serviced")))
+      check("§11.5.1", "addAnnotatedType with a configured qualifier", c.select[AddedByExtension].select(Important()).isResolvable, true)
+      val first = c.select[InConversation].get
+      check("§11.5.3", "addScope and addContext: the extension's context holds the instance",
+        (first eq c.select[InConversation].get, Log.take(), c.beanManager.getContext(declares.context.scope) eq declares.context),
+        (true, Vector("conversation bean created"), true))
+      declares.context.active = false
+      check("§6.5.1", "an inactive context", attempt(c.select[InConversation].get), "ContextNotActiveException")
+    }
+
+    val reroutes = Reroutes()
+    deploy("NeedsGreeting", "Greetings")(reroutes) { c =>
+      check("§11.5.10", "ProcessInjectionPoint for one bean class and type; qualifiers replaced",
+        (reroutes.seen.toVector, attempt(c.select[NeedsGreeting].get.greeting)), (Vector("<init>"), "hi"))
+    }
+
+    deploy("Renamed", "Banned")(Reshapes()) { c =>
+      check("§11.5.9", "ProcessBeanAttributes: name, qualifier and scope changed",
+        (c.beanManager.getBeans("renamedByExtension").size, c.select[Renamed].isUnsatisfied,
+          attempt(c.select[Renamed].select(Important()).get eq c.select[Renamed].select(Important()).get)),
+        (1, true, "true"))
+      check("§11.5.9", "a vetoed bean takes its producer with it",
+        (c.select[Banned].isUnsatisfied, c.select[String].select(Named("banned")).isUnsatisfied), (true, true))
+    }
+
+    deploy("ObservesStrings")(Rewires()) { c =>
+      c.beanManager.getEvent.select[String].fire("x")
+      check("§11.5.12, §11.5.3", "ProcessObserverMethod: vetoed, reprioritised, notifyWith; a synthetic observer", Log.take(),
+        Vector("synthetic x", "replaced x", "second x"))
+    }
+
+    deploy("Observers", "FirstInvoke", "SecondInvoke", "MarkedType")() { c =>
+      val bm = c.beanManager
+      check("§11.3.10", "resolveObserverMethods: synchronous and asynchronous", bm.resolveObserverMethods(Placed(1)).map(_.isAsync),
+        Seq(false, false, false, false, true))
+      check("§11.3.13", "resolveInterceptors by binding, in order of priority",
+        bm.resolveInterceptors(InterceptionType.AroundInvoke, Invoked()).map(_.beanClass.name), Seq("FirstInvoke", "SecondInvoke"))
+      check("§11.3.20", "createAnnotatedType", bm.createAnnotatedType(Reflection.of[MarkedType]).annotations.map(_.annotationType.simpleName).sorted,
+        Seq("Dependent", "Marked"))
     }
 
     results.toVector
