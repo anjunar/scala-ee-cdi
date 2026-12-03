@@ -16,7 +16,9 @@
 
 import xsbti.HashedVirtualFileRef
 
-ThisBuild / scalaVersion := "3.9.0"
+val scalaV = "3.9.0"
+
+ThisBuild / scalaVersion := scalaV
 ThisBuild / organization := "com.anjunar"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked")
 
@@ -28,25 +30,67 @@ lazy val root = project
   .aggregate(annotation, api, runtime, validator, tests, ap0Lib, ap0App, ap0Broken, ap0Synth)
   .settings(
     name           := "scala-ee-cdi-build",
-    publish / skip := true
+    publish / skip := true,
+    // Phase C1 M5 (13.3): the API's link-check program linked for Scala.js and Scala Native and run on the three
+    // platforms with the lines compared (project/LinkCheck.scala).
+    LinkCheck.linkCheck := {
+      val conv   = fileConverter.value
+      val jvmCp  = (LocalProject("cdiLinkCheck") / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toFile)
+      val _      = (LocalProject("cdiLinkCheckJS") / Compile / fastLinkJS).value
+      val jsDir  = (LocalProject("cdiLinkCheckJS") / Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value
+      val native = (LocalProject("cdiLinkCheckNative") / Compile / nativeLink).value
+      LinkCheck.run(jvmCp, "cdi.link.Main", jsDir / "main.js", conv.toPath(native).toFile, target.value / "link-check", streams.value.log)
+    }
   )
 
-lazy val annotation = project
+// Phase C1 M5 (12.1, 13.3): scala-ee-annotation and scala-ee-cdi-api for the JVM, Scala.js and Scala Native, as Reflection
+// builds its api. The JVM rows keep the project ids annotation and api (the references below), the Scala.js and Scala
+// Native rows are annotationJS, apiJS, annotationNative and apiNative. Platform sources: the provider lookup of
+// CDIProvider in src/main/scalajvm, src/main/scalajs and src/main/scalanative.
+lazy val annotationMatrix = projectMatrix
   .in(file("scala-ee-annotation"))
+  .withId("annotation")
   .enablePlugins(ScalaEeReflectionPlugin)
   .settings(
     name            := "scala-ee-annotation",
     reflectionScope := ReflectionScope.Annotated
   )
+  .jvmPlatform(scalaVersions = Seq(scalaV))
+  .jsPlatform(scalaVersions = Seq(scalaV))
+  .nativePlatform(scalaVersions = Seq(scalaV))
 
-lazy val api = project
+lazy val apiMatrix = projectMatrix
   .in(file("scala-ee-cdi-api"))
-  .dependsOn(annotation)
+  .withId("api")
+  .dependsOn(annotationMatrix)
   .enablePlugins(ScalaEeReflectionPlugin)
   .settings(
     name            := "scala-ee-cdi-api",
     reflectionScope := ReflectionScope.Annotated
   )
+  .jvmPlatform(scalaVersions = Seq(scalaV))
+  .jsPlatform(scalaVersions = Seq(scalaV))
+  .nativePlatform(scalaVersions = Seq(scalaV))
+
+// The JVM rows by project id, so that every other project refers to them as before the matrix.
+lazy val annotation: ProjectReference = LocalProject("annotation")
+lazy val api: ProjectReference        = LocalProject("api")
+
+// The link-check program of the API (13.3): it reads the API's annotations and values through Reflection on each
+// platform; no runtime of Scala EE CDI, which phase C1 builds for the JVM only.
+lazy val cdiLinkCheckMatrix = projectMatrix
+  .in(file("platforms/link-check"))
+  .withId("cdiLinkCheck")
+  .dependsOn(apiMatrix)
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(
+    name                := "cdi-link-check",
+    publish / skip      := true,
+    Compile / mainClass := Some("cdi.link.Main")
+  )
+  .jvmPlatform(scalaVersions = Seq(scalaV))
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = Seq(scalaJSUseMainModuleInitializer := true))
+  .nativePlatform(scalaVersions = Seq(scalaV))
 
 // The container (12.1). It generates no code and needs no descriptors of its own (ADR-C02), so it does not enable the
 // plugin; it uses Reflection's public API and needs Reflection's runtime at run time.

@@ -1,0 +1,86 @@
+E-C22, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash, Node.js
+v26.4.0, LLVM in C:/Program Files/LLVM (LLVM_BIN); Scala EE Reflection 0.1.0-SNAPSHOT as published by the owner on
+2026-12-03 03:09 to 03:11 from master f40e476.
+
+What: phase C1, milestone M5 (architecture document 13.3, 18.4) after RR-25 (E-C21): scala-ee-annotation and
+scala-ee-cdi-api on Scala.js and Scala Native, with a link check.
+
+== What the owner published (ls ~/.ivy2/local/com.anjunar/, read-only) ==
+scala-ee-reflection-api_3, _sjs1_3, _native0.5_3; scala-ee-reflection-runtime_3, _sjs1_3, _native0.5_3;
+scala-ee-reflection-compiler_3; sbt-scala-ee-reflection_sbt2_3; jars dated 2026-12-03 03:09 to 03:11. Reflection's
+master is f40e476 (git log, read-only), its working tree clean, its build.sbt unchanged: the Scala.js and Scala Native
+rows still set publish / skip := true, so the owner lifted it for the publication.
+
+== 1. This build against the new Reflection, unchanged ==
+Fresh SBT_LOCAL_CACHE (sbt-cache-r5). sbt --server -batch "clean" "compile" "Test/compile" "sbtScalaEeCdi/compile":
+exit 0; the generator warnings are the known ones (R102 on Connection.close, RR-23; R101 on C111OpaqueParameter,
+RR-20). scripts/verify-ap0.sh --native: every check passed: 82 conformance lines on the JVM and in the native image,
+the six problems of check 11, check 12, forbidden-API scan 0 findings in 315 classes, the report byte-identical,
+conformance=77 failed=0 negative=45 failed=0 with 123 lines identical on the JVM and natively, 2 scripted tests,
+samples/hello, the agent trace. That log stayed in the scratchpad; the run of the final code is
+E-C22-verify-local.txt (section 5).
+
+== 2. Project ids and publication in Reflection's build ==
+In a throw-away clone of Reflection in the scratchpad (git clone --no-hardlinks; deleted afterwards; nothing published):
+sbt "projects" "set every publish / skip := false" "show scalaEeReflectionApiJS/publish/skip" ...: the ids
+scalaEeReflectionApiJS, scalaEeReflectionApiNative, scalaEeReflectionRuntimeJS, scalaEeReflectionRuntimeNative, and
+publish / skip false for each after the set. CI now publishes with that set (.github/workflows/ci.yml) and pins
+REFLECTION_REF f40e476ede9cc798632f4360e30305a9df33ecf7.
+
+== 3. Built ==
+- build.sbt: annotationMatrix and apiMatrix (projectMatrix, ids annotation and api for the JVM rows, which every other
+  project refers to as before; JS and Native rows annotationJS, apiJS, annotationNative, apiNative); cdiLinkCheckMatrix
+  (platforms/link-check, ids cdiLinkCheck, cdiLinkCheckJS, cdiLinkCheckNative; scalaJSUseMainModuleInitializer on JS);
+  the root's task linkCheck. project/plugins.sbt: sbt-scalajs 1.23.0, sbt-scala-native 0.5.13. project/LinkCheck.scala.
+- scala-ee-cdi-api: CDIProvider.load() asks ProviderDiscovery.providers(); src/main/scalajvm: ServiceLoader as before;
+  src/main/scalajs and src/main/scalanative: Reflection.registry.subtypesOf[CDIProvider], objects and classes with a
+  constructor without parameters, instantiated through their descriptors. The messages name "the program", not the class
+  path, so they are the same on every platform.
+- scripts/verify-ap0.sh: a step "phase C1 platforms" (LLVM_BIN set from C:/Program Files/LLVM/bin when clang is not on
+  the path; node required).
+
+== 4. Compile and link ==
+sbt "projects" "compile" "annotationJS/compile" "apiJS/compile" "annotationNative/compile" "apiNative/compile": exit 0.
+sbt "linkCheck" (LLVM_BIN set): exit 0 in 16 s;
+  [link-check] jvm: exit 0, 22 lines, 318 ms
+  [link-check] js: exit 0, 22 lines, 186 ms
+  [link-check] native: exit 0, 22 lines, 101 ms
+  [link-check] 22 lines identical on the JVM, Node.js and natively
+The lines (target/out/jvm/scala-3.9.0/scala-ee-cdi-build/link-check/jvm.txt):
+  described com.anjunar.scalaee.annotation.Priority: true
+  described com.anjunar.scalaee.annotation.PostConstruct: true
+  described com.anjunar.scalaee.cdi.context.Dependent: true
+  described com.anjunar.scalaee.cdi.event.Observes: true
+  described com.anjunar.scalaee.cdi.inject.Inject: true
+  described com.anjunar.scalaee.cdi.inject.Named: true
+  described com.anjunar.scalaee.cdi.inject.Singleton: true
+  described com.anjunar.scalaee.cdi.interceptor.InterceptorBinding: true
+  described com.anjunar.scalaee.cdi.spi.WithAnnotations: true
+  instance com.anjunar.scalaee.cdi.inject.Named value=orders
+  class Shop: @Dependent
+  constructor parameter repository: @Named(value=main)
+  property audit: @Inject
+  property repository: @Named(value=main)
+  method onStart(event): @Observes(during=EnumCase(com/anjunar/scalaee/cdi/event/TransactionPhase#,InProgress),notifyObserver=EnumCase(com/anjunar/scalaee/cdi/event/Reception#,Always)) @Priority(value=10)
+  subtypes of Repository: SqlRepository
+  Interceptor.Priority.Application: 2000
+  Reception: Always,IfExists
+  TransactionPhase: InProgress,BeforeCompletion,AfterCompletion,AfterFailure,AfterSuccess
+  BootstrapMode: Run,Validate
+  InterceptionType: AroundInvoke,AroundConstruct,PostConstruct,PreDestroy
+  provider: No com.anjunar.scalaee.cdi.spi.CDIProvider found: scala-ee-cdi-runtime must be part of the program
+
+== 5. Verification of the final code ==
+scripts/verify-ap0.sh --native with the new step (raw: docs/evidence/E-C22-verify-local.txt): every check passed;
+forbidden-API scan 0 findings in 317 classes (two more: ProviderDiscovery and its companion); conformance=77 failed=0
+negative=45 failed=0, 123 lines identical on the JVM and natively; 2 scripted tests; samples/hello; "22 lines identical
+on the JVM, Node.js and natively"; the agent trace of check 14 unchanged (the JVM still finds the provider through
+ServiceLoader and its service file).
+
+Findings:
+1. RR-25 was a packaging matter only: with Reflection's Scala.js and Scala Native artifacts published, both modules
+   compiled and the link-check program linked and ran on the first attempt, with identical lines.
+2. The API's one platform seam is the provider lookup; on Scala.js and Scala Native it uses Reflection's discovery, so
+   a runtime built for those platforms later (13.3: after 1.0) needs a described provider, not a service file.
+3. Reflection's phase 5 changed nothing this build uses: every earlier check passed against f40e476 unchanged. Whether
+   it meets RR-1 to RR-4 and RR-21 is checked at the start of phase C2 (14).

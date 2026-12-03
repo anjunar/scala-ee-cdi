@@ -1,7 +1,8 @@
 # Continuous integration of the AP0 checks (architecture document 17.4, 17.6 criterion 1: Windows and Linux).
 # Scala EE CDI consumes Scala EE Reflection's published 0.1.0-SNAPSHOT artifacts from the local Ivy repository
 # (project/plugins.sbt). CI has no such repository, so each job checks out Reflection at the commit this build was
-# verified against, publishes its four artifacts into the runner's local Ivy repository, and then runs
+# verified against, publishes its artifacts (api and runtime for the JVM, Scala.js and Scala Native, the compiler and
+# the sbt plugin) into the runner's local Ivy repository, and then runs
 # scripts/verify-ap0.sh --native, the same script as on a developer's machine; its scripted tests publish this build's own
 # modules into the runner's local Ivy repository too.
 #
@@ -10,8 +11,9 @@
 # private fork, which the job's token could not read).
 #
 # Toolchain as in Reflection's CI (its .github/workflows/ci.yml): GraalVM for JDK 25 with native-image, sbt 2.1.2,
-# one-shot `sbt --server -batch` invocations; action versions as Reflection's CI documents them (checkout v7,
-# setup-graalvm v1, setup-sbt v1, upload-artifact v7).
+# one-shot `sbt --server -batch` invocations; Node.js and clang for the link check of the API, which the runner images
+# carry (on Windows LLVM in "C:/Program Files/LLVM", which scripts/verify-ap0.sh puts into LLVM_BIN); action versions as
+# Reflection's CI documents them (checkout v7, setup-graalvm v1, setup-sbt v1, upload-artifact v7).
 name: CI
 
 on:
@@ -23,8 +25,9 @@ permissions:
   contents: read
 
 env:
-  # Scala EE Reflection master after the phase-3 follow-up (architecture document 3.1, "Builds on").
-  REFLECTION_REF: cf90778541c1477efeee73150f71879e24c90a80
+  # Scala EE Reflection master with its phase 5 (architecture document 3.1, "Builds on"; 14, E-C22): the commit the owner
+  # published into the local Ivy repository on 2026-12-03.
+  REFLECTION_REF: f40e476ede9cc798632f4360e30305a9df33ecf7
 
 jobs:
   ap0:
@@ -78,13 +81,15 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then native-image.cmd --version; else native-image --version; fi
           git config --get core.autocrlf || true
 
+      # The Scala.js and Scala Native rows of Reflection's api and runtime set `publish / skip := true` in its build; the
+      # link check of scala-ee-cdi-api needs them (RR-25), so the setting is lifted for this publication only.
       - name: Publish Scala EE Reflection into the runner's local Ivy repository
         working-directory: scala-ee-reflection
         run: >-
           sbt --server -batch
-          'scalaEeReflectionApi/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal'
+          'set every publish / skip := false; scalaEeReflectionApi/publishLocal; scalaEeReflectionApiJS/publishLocal; scalaEeReflectionApiNative/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionRuntimeJS/publishLocal; scalaEeReflectionRuntimeNative/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal'
 
-      - name: AP0 checks 1 to 15, the phase C1 test suites (JVM and native image), the plugin's scripted tests and the sample
+      - name: AP0 checks 1 to 15, the phase C1 test suites (JVM and native image), the plugin's scripted tests, the sample and the link check
         working-directory: scala-ee-cdi
         run: scripts/verify-ap0.sh --native
 

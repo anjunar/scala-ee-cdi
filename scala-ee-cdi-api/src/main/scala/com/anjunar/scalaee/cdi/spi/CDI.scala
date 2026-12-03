@@ -1,9 +1,5 @@
 package com.anjunar.scalaee.cdi.spi
 
-import java.util.ServiceLoader
-
-import scala.collection.mutable.ArrayBuffer
-
 import com.anjunar.scalaee.cdi.inject.Instance
 import com.anjunar.scalaee.cdi.se.SeContainerInitializer
 
@@ -22,8 +18,9 @@ object CDI:
     CDIProvider.current.getCDI.getOrElse(throw new IllegalStateException("No Scala EE CDI container is running"))
 
 /** The seam through which the API finds `scala-ee-cdi-runtime` (12.2): one provider, found once through the platform's
-  * discovery. On the JVM and in a native image that is `ServiceLoader`, which the image builder registers without
-  * metadata (Refl. 13.2). Implemented by the runtime only.
+  * discovery (`ProviderDiscovery`, 13.3). On the JVM and in a native image that is `ServiceLoader`, which the image builder
+  * registers without metadata (Refl. 13.2); on Scala.js and Scala Native Reflection's discovery. Implemented by the
+  * runtime only.
   */
 trait CDIProvider:
 
@@ -41,7 +38,7 @@ object CDIProvider:
     catch case e: IllegalStateException => e
 
   /** The runtime's provider.
-    * @throws IllegalStateException if `scala-ee-cdi-runtime` is not on the run-time class path, or twice
+    * @throws IllegalStateException if `scala-ee-cdi-runtime` is not part of the program, or is twice
     */
   def current: CDIProvider = loaded match
     case p: CDIProvider            => p
@@ -49,16 +46,14 @@ object CDIProvider:
     case other                     => throw new IllegalStateException(String.valueOf(other))
 
   private def load(): CDIProvider =
-    val found = ArrayBuffer.empty[CDIProvider]
-    val it    = ServiceLoader.load(classOf[CDIProvider]).iterator()
-    while it.hasNext do found += it.next()
+    val found = ProviderDiscovery.providers()
     if found.isEmpty then
       throw new IllegalStateException(
-        "No com.anjunar.scalaee.cdi.spi.CDIProvider found: scala-ee-cdi-runtime must be on the run-time class path"
+        "No com.anjunar.scalaee.cdi.spi.CDIProvider found: scala-ee-cdi-runtime must be part of the program"
       )
     if found.size > 1 then
       throw new IllegalStateException(
-        "More than one com.anjunar.scalaee.cdi.spi.CDIProvider on the class path (" + found(0).getClass.getName + " and " +
+        "More than one com.anjunar.scalaee.cdi.spi.CDIProvider in the program (" + found(0).getClass.getName + " and " +
           found(1).getClass.getName + ")"
       )
     found(0)

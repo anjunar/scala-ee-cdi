@@ -12,6 +12,8 @@
 #   phase C1 plugin     the scripted tests of sbt-scala-ee-cdi and the external build samples/hello, which consume the
 #                       published plugin (18.4 M4); `scripted` publishes this build's own modules into the local Ivy
 #                       repository first, never an artifact of Scala EE Reflection (E-C7)
+#   phase C1 platforms  the link check of scala-ee-annotation and scala-ee-cdi-api: one program linked for Scala.js and
+#                       Scala Native, its lines equal on the JVM, Node.js and natively (18.4 M5; needs node and clang)
 #
 # Usage: scripts/verify-ap0.sh [--native]
 # Environment: SBT (default "sbt --server -batch"); NATIVE_IMAGE (default: native-image, else native-image.cmd).
@@ -84,6 +86,16 @@ echo "   $(grep -cF '[info] + cdi/' "$out/scripted.log") scripted tests passed"
 ( cd samples/hello && $SBT run ) > "$out/sample.log" 2>&1 || { tail -40 "$out/sample.log"; fail "samples/hello: run"; }
 grep -q "^Hello, Scala EE CDI!" "$out/sample.log" || fail "samples/hello printed something else (see $out/sample.log)"
 echo "   samples/hello: Hello, Scala EE CDI!"
+
+step "phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)"
+# Scala Native needs clang: LLVM_BIN for a shell that does not have LLVM on its path, as Reflection's scripts set it.
+if [ -z "${LLVM_BIN:-}" ] && ! command -v clang > /dev/null && [ -f "C:/Program Files/LLVM/bin/clang.exe" ]; then
+  export LLVM_BIN="C:/Program Files/LLVM/bin"
+fi
+command -v node > /dev/null || fail "Node.js not found (the link check runs the Scala.js program on it)"
+sbtrun "$out/link-check.log" linkCheck || fail "linkCheck (see $out/link-check.log)"
+grep -q "lines identical on the JVM, Node.js and natively" "$out/link-check.log" || fail "the link check found differences"
+echo "   $(grep -o '[0-9]* lines identical on the JVM, Node.js and natively' "$out/link-check.log" | head -1)"
 
 if $native; then
   step "native image of the conformance program (no metadata file)"

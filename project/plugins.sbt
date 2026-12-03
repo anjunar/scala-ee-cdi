@@ -26,3 +26,8 @@ Compile / sourceGenerators += Def.task {
   )
   Seq(file)
 }.taskValue
+
+// Phase C1 M5 (architecture document 13.3): scala-ee-annotation and scala-ee-cdi-api as a projectMatrix for the JVM,
+// Scala.js and Scala Native, with a link check; the versions Reflection's build uses for the same purpose.
+addSbtPlugin("org.scala-js"     % "sbt-scalajs"      % "1.23.0")
+addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.13")
