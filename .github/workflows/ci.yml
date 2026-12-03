@@ -4,9 +4,9 @@
 # verified against, publishes its four artifacts into the runner's local Ivy repository, and then runs
 # scripts/verify-ap0.sh --native, the same script as on a developer's machine.
 #
-# Reflection is read-only for this project: CI only builds and publishes it on the runner. Its repository is private
-# (checked 2026-12-03), so the secret REFLECTION_TOKEN must hold a token with read access to its contents; the job's
-# own token cannot read another private repository.
+# Reflection is read-only for this project: CI only builds and publishes it on the runner. Its repository is public
+# (checked 2026-12-03), so the job's own token checks it out; a secret REFLECTION_TOKEN, if set, is used instead (for a
+# private fork, which the job's token could not read).
 #
 # Toolchain as in Reflection's CI (its .github/workflows/ci.yml): GraalVM for JDK 25 with native-image, sbt 2.1.2,
 # one-shot `sbt --server -batch` invocations; action versions as Reflection's CI documents them (checkout v7,

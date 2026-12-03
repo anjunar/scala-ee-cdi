@@ -53,3 +53,8 @@ Findings:
 2. A check that needs a task's output must ask for the task's result (`show`), not parse its log: sbt 2 replays a
    cached result without the log lines.
 3. Linux is covered by the workflow once it runs; until then 17.6 criterion 1 is met for Windows only.
+
+Update, the same day: the owner made Scala EE Reflection's repository public. `gh repo view anjunar/scala-ee-reflection
+--json visibility` now answers {"name":"scala-ee-reflection","visibility":"PUBLIC"}, and its master is still
+cf90778541c1477efeee73150f71879e24c90a80 (git ls-remote). The workflow needs no secret: the job's own token checks the
+repository out; REFLECTION_TOKEN stays optional, for a private fork.
