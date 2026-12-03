@@ -82,6 +82,9 @@ S §5.1.1 ok a producer of an alternative bean is an alternative with its priori
 S §4.2 ok observer methods are inherited, producers are not: (Vector(observed by ChildFactory),true)
 S §4.2, 4.8 ok concrete members of a trait: field injection and @PostConstruct: Vector(trait @PostConstruct, engine injected=true)
 S §3.1.1 ok an abstract class is not a bean: true
+S §5.5.8 ok Bean[T] of the bean itself, into a constructor and a field: (Some(orders),OrderProcessor,true)
+S §5.5.8 ok Bean[T] of a producer method, into its parameter: its result type, @Dependent: MetaFactory Dependent Described
+S §5.5.8 ok @Intercepted Bean[?] and Bean[T] in an interceptor: the intercepted bean and its own: Vector(watching WatchedService, interceptor WatchingInterceptor)
 N C101 ok two @Inject constructors (S §3.1.1) bootstrap=[C101] validate=[C101] subject=com.anjunar.scalaee.cdi.tests.negative.C101TwoInjectConstructors
 N C102 ok producer with a wildcard in its result type (S §3.2) bootstrap=[C102] validate=[C102] subject=com.anjunar.scalaee.cdi.tests.negative.C102Factory.anything
 N C103 ok @Inject on a val (S §3.6) bootstrap=[C103] validate=[C103] subject=com.anjunar.scalaee.cdi.tests.negative.C103InjectVal.service
@@ -109,6 +112,9 @@ N C124 ok @Typed naming a class that is no bean type (S §2.2.2) bootstrap=[C124
 N C125 ok interceptor binding on a method the container does not call (9.5) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125BindingOnBusinessMethod.work
 N C126 ok interceptor method without an InvocationContext (Interceptors 2.2 §2.5) bootstrap=[C126] validate=[C126] subject=com.anjunar.scalaee.cdi.tests.negative.C126BadSignature.around
 N C127 ok interceptor without a binding (S §9.2) bootstrap=[C127] validate=[C127] subject=com.anjunar.scalaee.cdi.tests.negative.C127NoBinding
+N C128 ok Bean[T] with another type argument than the class declaring the injection point (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128WrongTypeArgument(bean)
+N C128 ok @Intercepted Bean injected into a bean that is no interceptor (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InterceptedInBean(bean)
+N C128 ok bean metadata injected into an observer method (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InObserver.on(bean)
 N C190 ok normal scope before phase C2 bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalScoped
 N C190 ok context of a normal scope added by an extension before phase C2 (S §11.5.3) bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalContextExtension.addContext(@Conversation)
 N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validate=[C191] subject=com.anjunar.scalaee.cdi.tests.NegativeSuite$$anon$1
@@ -128,4 +134,4 @@ N C204 ok bounded wildcard, not decidable before Reflection phase 4 (5.3) bootst
 N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
 N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
 N C303 ok @AroundInvoke bound to a class before phase C2, warning (9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ClassBound
-T summary conformance=84 failed=0 negative=46 failed=0
+T summary conformance=87 failed=0 negative=49 failed=0

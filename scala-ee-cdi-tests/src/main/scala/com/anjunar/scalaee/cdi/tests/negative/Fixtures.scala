@@ -207,3 +207,9 @@ final class C199InjectionTargetExtension extends Extension:
 // C201 with a default value: still an injection point, never the default (Q-C10, 6.1)
 final class Timeout(val seconds: Int)
 @Dependent class C201WithDefault(val timeout: Timeout = Timeout(5))
+
+// C128: bean metadata where S §5.5.8 forbids it
+@Dependent class C128WrongTypeArgument(val bean: Bean[ServiceImpl])
+@Dependent class C128InterceptedInBean(@Intercepted val bean: Bean[?])
+@Singleton class C128InObserver:
+  def on(@Observes event: com.anjunar.scalaee.cdi.event.Startup, bean: Bean[C128InObserver]): Unit = ()

@@ -9,6 +9,7 @@ import com.anjunar.scalaee.cdi.spi.{
   AfterBeanDiscovery,
   AfterDeploymentValidation,
   AfterTypeDiscovery,
+  Bean,
   BeanContainer,
   BeanManager,
   BeforeBeanDiscovery,
@@ -56,6 +57,7 @@ private[runtime] object Sym:
   val Vetoed: SymbolId             = of(Reflection.typeOf[Vetoed])
   val Default: SymbolId            = of(Reflection.typeOf[Default])
   val AnyQualifier: SymbolId       = of(Reflection.typeOf[Qualifiers.Any])
+  val Intercepted: SymbolId        = of(Reflection.typeOf[Intercepted])
   val Dependent: SymbolId          = of(Reflection.typeOf[Dependent])
   val NormalScope: SymbolId        = of(Reflection.typeOf[NormalScope])
   val ApplicationScoped: SymbolId  = of(Reflection.typeOf[ApplicationScoped])
@@ -83,6 +85,7 @@ private[runtime] object Sym:
   val BeanManager: SymbolId    = of(Reflection.typeOf[BeanManager])
   val BeanContainer: SymbolId  = of(Reflection.typeOf[BeanContainer])
   val EventMetadata: SymbolId  = of(Reflection.typeOf[EventMetadata])
+  val Bean: SymbolId           = of(Reflection.typeOf[Bean[?]])
   val Extension: SymbolId      = of(Reflection.typeOf[Extension])
 
   // ---- container lifecycle events (S §24.2)

@@ -7,7 +7,8 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-02): architecture draft 0.1, no product code yet. Everything starts from `docs/ARCHITECTURE.md`.
+State (2026-12-03): architecture draft 0.11; AP0 and phase C1 are built (the document's status line,
+`docs/phase-c1/report.md`). Everything starts from `docs/ARCHITECTURE.md`.
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
 requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
@@ -21,10 +22,16 @@ requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 * **Drop CDI legacy** (the list is section 11.4: `beans.xml`, discovery mode `all`, `@New`, `@Specializes`,
   passivation, EL, `@Interceptors`, EJB timers, annotation literals, abstract decorators).
 * "Use what the Java platform already provides. Build only what is missing."
-* **Proxies are JDK interface proxies only**, created through Reflection's proxy API: no generated subclasses or
-  delegation classes, no bytecode generation, no Byte Buddy, CGLIB, Javassist, no GraalVM run-time class loading. A
-  normal-scoped, intercepted or decorated bean must expose a trait. An explicit `Context[T]` wrapper instead of client
-  proxies was withdrawn by the owner: **never propose it again**.
+* **Proxies come only from Scala EE Reflection.** The owner's decision of 2026-12-03: Reflection generates its proxies
+  at build time as Scala source, for traits **and classes**, the same mechanism on the JVM, in native images, on
+  Scala.js and on Scala Native; they replace the JDK interface proxies of its phase 5 (ADR-C05, revised in draft 0.11).
+  CDI creates proxies only through Reflection's `ProxyFactory` and generates none of its own: no bytecode generation,
+  no Byte Buddy, CGLIB, Javassist, no GraalVM run-time class loading. A normal-scoped, intercepted or decorated class
+  no longer needs a trait where Reflection can proxy the class; final classes, and classes whose primary constructor
+  takes dependencies until Reflection settles them (Q-C14, RR-26), go through their traits. Whether self-invocation
+  is intercepted is open (Q-C15; the recommendation is Weld's behaviour: not intercepted). Until Reflection's generated
+  proxies are merged, the published `0.1.0-SNAPSHOT` has the JDK-proxy API of phase 5. An explicit `Context[T]`
+  wrapper instead of client proxies was withdrawn by the owner: **never propose it again**.
 * Application code is invoked **only through Reflection's generated dispatchers**, never `Method.invoke`,
   `Constructor.newInstance` or `Field.set`.
 * **Only Scala annotations** are modelled; `jakarta.*` annotations mean nothing to the container.
@@ -45,9 +52,10 @@ requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
 ## Decisions that are the owner's
 
-The open questions Q-C1 to Q-C12 (section 16.4) are **not yours to decide**. Where the document proceeds on a
-recommendation it says "working assumption". If your work needs an answer, ask the owner, briefly, with the options
-and your recommendation. AP0 and phase C1 need answers to Q-C2, Q-C3, Q-C5, Q-C7, Q-C8, Q-C10 and Q-C12.
+The open questions of section 16.4 are **not yours to decide**. Where the document proceeds on a recommendation it
+says "working assumption". If your work needs an answer, ask the owner, briefly, with the options and your
+recommendation. Open on 2026-12-03: Q-C1, Q-C4, Q-C9, Q-C11, Q-C14 and Q-C15 (phase C2 and later); the owner's answers
+so far are recorded in `docs/evidence/E-C7-owner-decisions.md`.
 
 ## Scala EE Reflection: the dependency
 
@@ -60,8 +68,10 @@ and your recommendation. AP0 and phase C1 need answers to Q-C2, Q-C3, Q-C5, Q-C7
 * Consume the published artifacts: `com.anjunar:sbt-scala-ee-reflection`, `scala-ee-reflection-api_3`, `-runtime_3`,
   version `0.1.0-SNAPSHOT`, with one line in `project/plugins.sbt`, as `spikes/registry-probe` does.
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
-  here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection: phases 1, 1b, 2, 3.
-  Not built: phase 4 (conformance, `typeInfo`, skeletons) and phase 5 (proxies and interception).
+  here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection: phases 1, 1b, 2, 3 and
+  5 (JDK interface proxies and interception, with RR-1 to RR-4, RR-18, RR-21 and RR-22 met, Refl. 11.9). Not built:
+  phase 4 (conformance, `typeInfo`, skeletons) and the generated proxies that replace phase 5's JDK proxies (decided
+  2026-12-03; Reflection's session "Generierte Proxys für Traits und Klassen", branch prefix `generated-proxies`).
 * Measured limits to remember: Reflection's effective annotation view inherits from traits, CDI must not (4.8);
   members with opaque-typed parameters are not invocable (E-C8, RR-20); under `reflectionScope := Annotated`
   stereotyped classes are not roots yet (E-C1, RR-5).
@@ -72,7 +82,7 @@ and your recommendation. AP0 and phase C1 need answers to Q-C2, Q-C3, Q-C5, Q-C7
   `-validator`, `sbt-scala-ee-cdi` (section 12). Packages mirror Jakarta's (`cdi.inject`, `cdi.context`, `cdi.event`,
   `cdi.interceptor`, `cdi.decorator`, `cdi.spi`, `cdi.se`), section 11.2.
 * Runtime code follows Reflection's rules (Refl. 13.1): no `lazy val`, no class loading by name, no resources at run
-  time, no forbidden API of Refl. ADR-007; `java.lang.reflect.Proxy` is never called directly, only through Reflection.
+  time, no forbidden API of Refl. ADR-007; proxies are created only through Reflection's `ProxyFactory`, never by CDI.
 * Documents and code are in **English**. The owner writes German; answer him in German.
 * Documents use the markers of `docs/ARCHITECTURE.md`: **[V]** verified with evidence, **[D]** decision, **[A]**
   assumption, **[Q-Cn]** open question, **[E]** experimental, **[U]** unsupported. Plain, precise prose; tables where
@@ -108,6 +118,6 @@ only when the owner asks for it.
 
 ## Next step
 
-AP0 (section 17): a container without proxies on Reflection as it is, with the build-time validation, on the JVM and
-in a native image, after the owner has answered the open questions it needs. Phase C2 (normal scopes, interception)
-waits for Reflection's phase 5 (RR-1 to RR-4, RR-21).
+AP0 (section 17) and phase C1 (18.4) are built. Phase C2 (normal scopes, interception) waits for Reflection's
+generated proxies (decided 2026-12-03) and starts with a check of RR-1 to RR-4, RR-18, RR-21, RR-22, RR-26 and RR-27
+against them (section 14).

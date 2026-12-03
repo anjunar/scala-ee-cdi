@@ -476,3 +476,23 @@ trait AuditedMembers:
 
 /** 4.1: an abstract class is never a bean, whatever it carries. */
 @Dependent abstract class AbstractService
+
+// ---- S §5.5.8 bean metadata (phase C1, after M6) ----------------------------------------------------------------------
+
+@Named("orders") @Dependent class OrderProcessor(val bean: Bean[OrderProcessor]):
+  @Inject var self: Bean[OrderProcessor] = uninitialized
+
+final class Described(val text: String)
+@Singleton object MetaFactory:
+  @Produces def described(bean: Bean[Described]): Described =
+    Described(bean.beanClass.name + " " + bean.scope.simpleName + " " + bean.types.flatMap(_.classSymbol).map(_.simpleName).filter(_ == "Described").mkString)
+
+@InterceptorBinding final class Watched extends StaticAnnotation
+
+@Interceptor @Watched @Priority(Interceptor.Priority.Application + 30)
+class WatchingInterceptor(@Intercepted val target: Bean[?], val self: Bean[WatchingInterceptor]):
+  @PostConstruct def watch(ctx: InvocationContext): Any =
+    Log.add("watching " + target.beanClass.name + ", interceptor " + self.beanClass.name)
+    ctx.proceed()
+
+@Watched @Dependent class WatchedService

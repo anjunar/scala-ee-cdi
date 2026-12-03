@@ -1,0 +1,48 @@
+== scripts/verify-ap0.sh --native, Scala 3.9.0, fresh action cache
+== compile every module
+== checks 1 to 11 and 13: the conformance program on the JVM
+   82 lines as expected
+== check 11: the broken application's bootstrap
+== check 12: build-time validation
+== check 14: forbidden-API scan
+summary classes=319 forbidden=0
+== check 15: the deployment report, twice
+   byte-identical, 27 lines
+== phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)
+   T summary conformance=87 failed=0 negative=49 failed=0
+== phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)
+   2 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+== phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)
+   22 lines identical on the JVM, Node.js and natively
+== native image of the conformance program (no metadata file)
+   82 lines identical to the JVM's
+== check 14: agent trace of the JVM run
+== native image of the test suites
+   137 lines as expected
+verify-ap0: every check passed (with the native image)
+exit 0
+
+== scripts/verify-ap0.sh --native, SCALA_EE_SCALA_VERSION=3.10.1, fresh action cache
+== compile every module
+== checks 1 to 11 and 13: the conformance program on the JVM
+   82 lines as expected
+== check 11: the broken application's bootstrap
+== check 12: build-time validation
+== check 14: forbidden-API scan
+summary classes=319 forbidden=0
+== check 15: the deployment report, twice
+   byte-identical, 27 lines
+== phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)
+   T summary conformance=87 failed=0 negative=49 failed=0
+== phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)
+   left out: the plugin and the published artifacts are built with Scala 3.9.0, not 3.10.1
+== phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)
+   22 lines identical on the JVM, Node.js and natively
+== native image of the conformance program (no metadata file)
+   82 lines identical to the JVM's
+== check 14: agent trace of the JVM run
+== native image of the test suites
+   137 lines as expected
+verify-ap0: every check passed (with the native image)
+exit 0

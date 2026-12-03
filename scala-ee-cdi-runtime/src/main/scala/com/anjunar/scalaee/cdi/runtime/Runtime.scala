@@ -61,6 +61,10 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     case Target.ToInjectionPoint   => current
     case Target.ToBeanManager      => beanManager
     case Target.ToEventMetadata    => throw new IllegalStateException("EventMetadata is injected into observer methods only: " + ip)
+    case Target.ToBeanMetadata =>
+      ip.bean.getOrElse(throw new IllegalStateException("No bean metadata for " + ip + ": the instance is not contextual"))
+    case Target.ToInterceptedBean =>
+      cc.intercepted.getOrElse(throw new IllegalStateException("No intercepted bean for " + ip + ": the intercepted instance is not contextual"))
     case Target.Unresolved         => throw new UnsatisfiedResolutionException("Unresolved injection point " + ip)
 
   def receiver(bean: BeanImpl[?], conditional: Boolean): Option[Receiver] = bean match
@@ -91,6 +95,7 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
 
   def createInterceptor(info: InterceptorInfo, cc: CreationalContextImpl[?]): AnyRef =
     val child    = CreationalContextImpl[Any](Some(info.bean.asInstanceOf[Contextual[Any]]))
+    child.intercepted = cc.contextual.collect { case b: Bean[?] => b }
     val instance = info.bean.createIn(child, emptyInjectionPoint(info.bean.attributes.typeSeq.head))
     cc.addDependent(info.bean, instance, child)
     instance.asInstanceOf[AnyRef]

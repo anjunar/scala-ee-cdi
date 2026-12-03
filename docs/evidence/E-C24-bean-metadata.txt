@@ -1,0 +1,51 @@
+E-C24, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Git Bash;
+Scala EE Reflection 0.1.0-SNAPSHOT from master f40e476 (local Ivy repository).
+
+What: the bean metadata of S §5.5.8, open after phase C1 M6 (docs/phase-c1/report.md, section 6, item 2); built at the
+owner's request ("Ja, bauen").
+
+== The specification, read first ==
+Source: https://jakarta.ee/specifications/cdi/4.1/jakarta-cdi-spec-4.1.html, section 5.5.8, read in the browser on
+2026-12-03. The container provides a @Dependent bean with qualifier @Default and type Bean, injectable into any bean
+instance; a @Dependent bean with qualifier @Default and type Interceptor, injectable into any interceptor instance; a
+@Dependent bean with qualifier @Intercepted and type Bean, injectable into any interceptor instance. Restrictions: for a
+field, an initializer method parameter or a bean constructor with @Default, the type parameter of Bean or Interceptor is
+the type declaring the injection point; with @Intercepted in an interceptor, an unbounded wildcard; for a producer
+method parameter, the producer method's return type; a disposer method parameter is a definition error; anything else is
+a definition error; Interceptor outside an interceptor and @Intercepted Bean outside an interceptor are definition
+errors.
+
+== Built ==
+- scala-ee-cdi-api: @Intercepted (cdi.inject, @reflect @notInherited @Qualifier), as Jakarta's
+  jakarta.enterprise.inject.Intercepted.
+- scala-ee-cdi-runtime: Target.ToBeanMetadata (the bean the injection point belongs to, ip.bean) and
+  Target.ToInterceptedBean (the creational context's intercepted bean); CreationalContextImpl.intercepted, set by
+  Runtime.createInterceptor from the intercepted instance's context, inherited by the context of @TransientReference
+  parameters (CreationalContextImpl.transientOf); Bootstrap.beanMetadata with the rules above for an injection point of
+  type Bean with @Default or @Intercepted (with any other qualifier it stays an ordinary injection point); the definition
+  error C128. For a field, the declaring type is the member's declaring class or the bean class.
+- Not built: Interceptor[T], the metadata of an interceptor itself, which needs the SPI's Interceptor trait; bean
+  metadata through Instance (only injection points).
+
+== Tests ==
+Command (Git Bash, private SBT_LOCAL_CACHE): sbt --server -batch "runtime/compile" "tests/run". Every new case passed on
+its first run; the 84 conformance checks and 46 negative cases before were unchanged.
+  S §5.5.8 ok Bean[T] of the bean itself, into a constructor and a field: (Some(orders),OrderProcessor,true)
+  S §5.5.8 ok Bean[T] of a producer method, into its parameter: its result type, @Dependent: MetaFactory Dependent Described
+  S §5.5.8 ok @Intercepted Bean[?] and Bean[T] in an interceptor: the intercepted bean and its own: Vector(watching WatchedService, interceptor WatchingInterceptor)
+  N C128 ok Bean[T] with another type argument than the class declaring the injection point (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128WrongTypeArgument(bean)
+  N C128 ok @Intercepted Bean injected into a bean that is no interceptor (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InterceptedInBean(bean)
+  N C128 ok bean metadata injected into an observer method (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InObserver.on(bean)
+  T summary conformance=87 failed=0 negative=49 failed=0
+
+== Verification (raw: docs/evidence/E-C24-verify-local.txt) ==
+scripts/verify-ap0.sh --native with Scala 3.9.0 and with SCALA_EE_SCALA_VERSION=3.10.1, each with a fresh action cache:
+every check passed; forbidden-API scan 0 findings in 319 classes; conformance=87 failed=0 negative=49 failed=0, 137
+lines identical on the JVM and natively; with 3.9.0 the 2 scripted tests and samples/hello, with 3.10.1 that step left
+out as designed (E-C23); the link check 22 lines.
+
+Findings:
+1. The bean metadata needs no proxy: two built-in injection targets and the intercepted bean in the interceptor
+   instance's creational context, which ADR-C17 already ties to one intercepted instance.
+2. The budgets of 17.6 were not re-measured: the change adds one symbol comparison per injection point at validation.
+3. Open: Interceptor[T] (the SPI's Interceptor trait) and metadata through Instance.

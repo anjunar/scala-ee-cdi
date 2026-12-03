@@ -36,6 +36,7 @@ private[runtime] object Codes:
   final val BindingNotInterceptable = "C125" // 9.5: a binding on a method neither the container calls nor a proxy reaches
   final val InterceptorMethod       = "C126" // Interceptors 2.2 §2.5: one InvocationContext parameter
   final val InterceptorDefinition   = "C127" // S §9.2: bindings, one method per kind, no producers or observers
+  final val BeanMetadata            = "C128" // S §5.5.8: Bean[T] where it may not be injected, or with another type argument
   final val NotSupportedYet         = "C190" // a feature of a later phase (normal scopes, interceptors: phase C2)
   final val ExtensionInstance       = "C191" // 10.1
   final val ExtensionObserver       = "C192" // S §11.5

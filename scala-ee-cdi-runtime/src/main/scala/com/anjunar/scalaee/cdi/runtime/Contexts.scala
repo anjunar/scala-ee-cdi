@@ -4,7 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 import scala.collection.mutable.ArrayBuffer
 
-import com.anjunar.scalaee.cdi.spi.{AlterableContext, Contextual, CreationalContext, InjectionPoint}
+import com.anjunar.scalaee.cdi.spi.{AlterableContext, Bean, Contextual, CreationalContext, InjectionPoint}
 import com.anjunar.scalaee.reflection.SymbolId
 
 /** The dependent objects of one contextual instance (architecture document 6.8), as Weld's `CreationalContextImpl`:
@@ -17,6 +17,12 @@ private[runtime] final class CreationalContextImpl[T](val contextual: Option[Con
     * wrapped still finds it. `None` for a non-contextual instance or a lookup without one.
     */
   @volatile var injectionPoint: Option[InjectionPoint] = None
+
+  /** For the context of an interceptor instance: the bean whose instance it intercepts, which an `@Intercepted Bean[?]`
+    * injection receives (S §5.5.8, ADR-C17). `None` for every other context, and for the interceptors of a non-contextual
+    * instance.
+    */
+  @volatile var intercepted: Option[Bean[?]] = None
 
   private final class Dependent(val bean: BeanImpl[?], val instance: Any, val context: CreationalContextImpl[?]):
     def destroy(): Unit = bean.destroyAny(instance, context)
@@ -44,6 +50,15 @@ private[runtime] final class CreationalContextImpl[T](val contextual: Option[Con
     all.reverseIterator.foreach(_.destroy())
 
 private[runtime] object CreationalContextImpl:
+
+  /** The context of the dependents of `@TransientReference` parameters (S §6.4.2): its own, destroyed when the call
+    * returns, with the intercepted bean of `parent`, so that an interceptor's transient parameter sees it too.
+    */
+  def transientOf(parent: CreationalContextImpl[?]): CreationalContextImpl[Any] =
+    val cc = CreationalContextImpl[Any](None)
+    cc.intercepted = parent.intercepted
+    cc
+
   def of[T](cc: CreationalContext[T]): CreationalContextImpl[T] = cc match
     case impl: CreationalContextImpl[T] @unchecked => impl
     case other => throw new IllegalArgumentException("Not a creational context of this container: " + other)

@@ -369,4 +369,17 @@ object ConformanceSuite:
       check("§3.1.1", "an abstract class is not a bean", c.beanManager.getBeans(Reflection.typeOf[AbstractService]).isEmpty, true)
     }
 
+    // ---- bean metadata (S §5.5.8)
+
+    deploy("OrderProcessor", "MetaFactory", "WatchedService", "WatchingInterceptor")() { c =>
+      val p = c.select[OrderProcessor].get
+      check("§5.5.8", "Bean[T] of the bean itself, into a constructor and a field", (p.bean.name, p.bean.beanClass.name, p.self eq p.bean),
+        (Some("orders"), "OrderProcessor", true))
+      check("§5.5.8", "Bean[T] of a producer method, into its parameter: its result type, @Dependent", attempt(c.select[Described].get.text),
+        "MetaFactory Dependent Described")
+      c.select[WatchedService].get
+      check("§5.5.8", "@Intercepted Bean[?] and Bean[T] in an interceptor: the intercepted bean and its own", Log.take(),
+        Vector("watching WatchedService, interceptor WatchingInterceptor"))
+    }
+
     results.toVector

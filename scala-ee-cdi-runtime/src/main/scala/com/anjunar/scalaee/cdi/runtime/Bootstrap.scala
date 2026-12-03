@@ -1012,6 +1012,41 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def resolveTarget(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
     if !ip.invalid then resolveValid(ip, owner)
 
+  private val InterceptedKey = QualifierKey(Sym.Intercepted, Map.empty)
+
+  /** A `Bean` injection point with `@Default` or `@Intercepted` asks for bean metadata; with another qualifier it is an
+    * ordinary injection point.
+    */
+  private def isMetadata(ip: InjectionPointImpl): Boolean =
+    ip.keys.isEmpty || ip.keys == Set(QualifierKey.Default) || ip.keys == Set(InterceptedKey)
+
+  /** The built-in `@Dependent` beans of S §5.5.8: `Bean[T]` with `@Default` into a bean constructor, field or initializer
+    * (`T` the class declaring the injection point) or a producer method (`T` its result type); `@Intercepted Bean[?]` into
+    * an interceptor. Anywhere else, or with another type argument, a definition error. `Interceptor[T]`, the metadata of
+    * an interceptor itself, needs the SPI's `Interceptor` trait and is not built.
+    */
+  private def beanMetadata(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
+    val arg = ip.tpe.typeArguments.headOption
+    def fail(message: String): Unit = problems.error(Codes.BeanMetadata, ip.subject, message + " (S §5.5.8)")
+    if ip.keys.contains(InterceptedKey) then
+      owner match
+        case Some(b) if interceptorBeans.contains(b) =>
+          if arg.contains(Type.unbounded) then ip.target = Target.ToInterceptedBean
+          else fail("@Intercepted Bean takes an unbounded wildcard, Bean[?], not " + ip.tpe.show)
+        case _ => fail("@Intercepted Bean is injected into interceptors only")
+    else
+      owner match
+        case None =>
+          fail("bean metadata is injected into bean constructors, fields, initializer methods and producer methods, not into a disposer or observer method")
+        case Some(p: ProducerBean[?]) =>
+          val result = resultType(p)
+          if arg.exists(a => types.normalize(a) == types.normalize(result)) then ip.target = Target.ToBeanMetadata
+          else fail("a producer method injects Bean[" + result.show + "] of its result type, not " + ip.tpe.show)
+        case Some(b) =>
+          val declaring = ip.member.map(_.declaringClass.id).toSet + b.beanClass.id
+          if arg.exists(a => types.key(a).exists(declaring.contains)) then ip.target = Target.ToBeanMetadata
+          else fail("the type argument of Bean is the class declaring the injection point, " + b.beanClass.name + ", not " + ip.tpe.show)
+
   private def resolveValid(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
     types.key(ip.tpe) match
       case Some(s) if s == Sym.Instance || s == Sym.Provider => builtInArgument(ip, s.simpleName)(Target.ToInstance(_))
@@ -1022,6 +1057,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           case _ =>
             problems.error(Codes.InjectionPointScope, ip.subject, "InjectionPoint can be injected into @Dependent beans only (S §5.5.7)")
       case Some(s) if s == Sym.BeanManager || s == Sym.BeanContainer => ip.target = Target.ToBeanManager
+      case Some(s) if s == Sym.Bean && isMetadata(ip)                 => beanMetadata(ip, owner)
       case _ =>
         rt.resolver.resolve(ip.tpe, ip.requiredKeys) match
           case Resolution.Resolved(b) => ip.target = Target.ToBean(b)

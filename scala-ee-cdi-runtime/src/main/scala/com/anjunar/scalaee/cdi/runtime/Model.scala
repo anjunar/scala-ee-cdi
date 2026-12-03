@@ -49,6 +49,12 @@ private[runtime] enum Target:
   case ToBeanManager
   case ToEventMetadata
 
+  /** `Bean[T]` with `@Default`: the metadata of the bean that declares the injection point (S §5.5.8). */
+  case ToBeanMetadata
+
+  /** `@Intercepted Bean[?]` in an interceptor: the bean whose instance the interceptor instance belongs to (S §5.5.8). */
+  case ToInterceptedBean
+
 /** An injection point of a bean, producer, disposer or observer (S §5.5.7, 6.6). */
 private[runtime] final class InjectionPointImpl(
     @volatile var tpe: Type,
@@ -149,7 +155,7 @@ private[runtime] abstract class BeanImpl[T](val host: Host, initial: Attributes)
     * (S §6.4.2).
     */
   private[runtime] final def call[R](ips: Seq[InjectionPointImpl], cc: CreationalContextImpl[?], current: InjectionPoint)(f: Seq[Any] => R): R =
-    val transient = if ips.exists(_.transientReference) then Some(CreationalContextImpl[Any](None)) else None
+    val transient = if ips.exists(_.transientReference) then Some(CreationalContextImpl.transientOf(cc)) else None
     try f(ips.map(ip => host.inject(ip, if ip.transientReference then transient.get else cc, current)))
     finally transient.foreach(_.release())
 

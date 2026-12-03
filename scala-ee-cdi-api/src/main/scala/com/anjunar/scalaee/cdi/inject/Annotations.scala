@@ -79,6 +79,10 @@ final class Vetoed extends StaticAnnotation
 @reflect @notInherited @Qualifier
 final class Default extends StaticAnnotation
 
+/** Qualifies the `Bean[?]` an interceptor injects: the metadata of the bean whose instance it intercepts (S §5.5.8). */
+@reflect @notInherited @Qualifier
+final class Intercepted extends StaticAnnotation
+
 /** A bean name and qualifier (S §3.9); the empty value means the default name (4.7). */
 @reflect @notInherited @Qualifier
 final class Named(val value: String = "") extends StaticAnnotation

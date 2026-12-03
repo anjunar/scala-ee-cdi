@@ -73,3 +73,24 @@ Answer: "Lokales Ivy, nur CDI (Empfohlen)"
 Decision: this project publishes its own modules with `publishLocal` into the local Ivy repository; it never publishes,
 overwrites or deletes an artifact of Scala EE Reflection there. The rule of CLAUDE.md keeps its meaning for Reflection's
 artifacts.
+
+## Decision of 2026-12-03 on Scala EE Reflection's proxies (relayed by Reflection's main session)
+
+The owner decided, in the Scala EE Reflection main session: "Ja, Klassen-Proxies! damit wir auf jeder Plattform den
+gleichen Mechanismus haben." That session relayed it to the session that wrote draft 0.1 of this document, as
+information for CDI; the owner then asked that session to change this document ("ändere mal das dokument!").
+
+What was relayed: Reflection replaces its JDK interface proxies (its ADR-023, built in its phase 5) with proxies
+generated at build time as Scala source in its second pass, for traits and classes, the same mechanism on the JVM, in
+native images, on Scala.js and on Scala Native. The trait requirement for normal-scoped, intercepted and decorated beans
+is meant to go away; `java.lang.reflect.Method` disappears from the proxy boundary. The runtime contracts
+(`ProxyFactory`, `TargetSource`, `Interceptor`, `InvocationContext`, `ObjectMethods`) and the request annotations
+(`@proxied`, `@proxiedResult`, `@proxiedParameter`, `@proxied(optional = true)`, `reflectionProxyShapes`) are meant to
+stay, with their semantics. Open, and settled first by Reflection's session "Generierte Proxys für Traits und Klassen"
+(branch prefix `generated-proxies`): how a class whose primary constructor takes dependencies is proxied, and whether
+the proxy delegates to a separate target or is the instance; if no safe strategy exists for constructor-injected
+classes, that session stops and the owner decides again. Until its result is merged, the published `0.1.0-SNAPSHOT`
+keeps the JDK-proxy API of phase 5.
+
+Applied in draft 0.11: ADR-C05 revised; Q-C6 answered; Q-C14, Q-C15, RR-26, RR-27, R-C12, R-C13, A-C10, A-C11 added;
+sections 1, 2, 3.6, 3.7, 4.1, 7.2, 9, 12.1, 13, 14, 15, 16 and 18 changed (Appendix C).
