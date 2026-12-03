@@ -203,3 +203,7 @@ final class C192ProducerExtension extends Extension:
 final class C199InjectionTargetExtension extends Extension:
   def on(@Observes event: ProcessInjectionTarget[C199Targeted]): Unit =
     event.addDefinitionError(new IllegalStateException("added C199 in ProcessInjectionTarget"))
+
+// C201 with a default value: still an injection point, never the default (Q-C10, 6.1)
+final class Timeout(val seconds: Int)
+@Dependent class C201WithDefault(val timeout: Timeout = Timeout(5))

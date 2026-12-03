@@ -10,7 +10,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-out="$root/target/out/jvm/scala-3.9.0"
+out="$root/target/out/jvm/scala-${SCALA_EE_SCALA_VERSION:-3.9.0}"
 if [ "$#" -gt 0 ]; then jars=("$@"); else
   jars=(
     "$out/scala-ee-annotation/scala-ee-annotation_3-0.1.0-SNAPSHOT.jar"

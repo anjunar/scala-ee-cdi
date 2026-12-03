@@ -337,4 +337,36 @@ object ConformanceSuite:
         (1, 0))
     }
 
+    // ---- rules of sections 4 and 6 that had no test before the audit of M6 (E-C23)
+
+    deploy("Givens")() { c =>
+      check("§3.2 (Q-C8)", "a given is a bean only with @Produces", (c.select[Plain].isUnsatisfied, c.select[Clockwork].isResolvable), (true, true))
+    }
+
+    deploy("DogSource")() { c =>
+      check("§5.2.4 (Q-C2)", "invariant resolution: Source[Dog] satisfies Source[Dog], not Source[Animal]",
+        (c.select[Source[Dog]].isResolvable, c.select[Source[Animal]].isUnsatisfied), (true, true))
+    }
+
+    deploy("SmtpMailer", "MailerFactory", "Engine", "PlainMottos", "AlternativeMottos")() { c =>
+      check("§5.1.1, §5.2.2", "an alternative producer method with @Priority wins", attempt(c.select[Mailer].get.name), "test producer")
+      check("§5.1.1", "a producer of an alternative bean is an alternative with its priority", attempt(c.select[Motto].get.text), "alternative")
+    }
+
+    deploy("ChildFactory")() { c =>
+      c.beanManager.getEvent.select[Ping].fire(Ping(1))
+      check("§4.2", "observer methods are inherited, producers are not", (Log.take(), c.select[Badge].isUnsatisfied),
+        (Vector("observed by ChildFactory"), true))
+    }
+
+    deploy("UsesAuditedMembers", "Engine")() { c =>
+      c.select[UsesAuditedMembers].get
+      check("§4.2, 4.8", "concrete members of a trait: field injection and @PostConstruct", Log.take().filterNot(_ == "Engine created"),
+        Vector("trait @PostConstruct, engine injected=true"))
+    }
+
+    deploy("AbstractService")() { c =>
+      check("§3.1.1", "an abstract class is not a bean", c.beanManager.getBeans(Reflection.typeOf[AbstractService]).isEmpty, true)
+    }
+
     results.toVector

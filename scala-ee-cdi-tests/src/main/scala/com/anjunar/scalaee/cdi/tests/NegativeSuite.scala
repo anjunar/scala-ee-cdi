@@ -63,6 +63,7 @@ object NegativeSuite:
     Case("C199", "ProcessBeanAttributes sets an annotation that is not a scope (S §11.5.9)", Seq("C199Rescoped"), Seq(C199RescopingExtension())),
     Case("C199", "definition error added in ProcessInjectionTarget (S §23.6.8)", Seq("C199Targeted"), Seq(C199InjectionTargetExtension())),
     Case("C201", "unsatisfied dependency (S §5.2.2)", Seq("C201Car")),
+    Case("C201", "unsatisfied although the parameter has a default value (Q-C10, 6.1)", Seq("C201WithDefault")),
     Case("C202", "ambiguous dependency (S §5.2.2)", Seq("C202Axle", "FrontWheel", "BackWheel")),
     Case("C203", "cycle of pseudo-scoped beans (6.9)", Seq("C203Chicken", "C203Egg")),
     Case("C204", "bounded wildcard, not decidable before Reflection phase 4 (5.3)", Seq("C204BoundedWildcard", "DogBox")),

@@ -428,3 +428,51 @@ class NonContextual:
 trait Missing
 class NeedsMissing:
   @Inject var missing: Missing = uninitialized
+
+// ---- Rules of sections 4 and 6 that had no test before the audit of phase C1 M6 (E-C23) ----------------------------
+
+/** Q-C8 (6.7): a given is a bean only with @Produces. */
+final class Plain(val tag: String)
+final class Clockwork
+@Singleton object Givens:
+  given unannotated: Plain            = Plain("given")
+  @Produces given produced: Clockwork = Clockwork()
+
+/** Q-C2 (5.1): resolution is invariant; declaration-site variance is ignored. */
+trait Source[+A]
+class Animal
+class Dog extends Animal
+@Singleton class DogSource extends Source[Dog]
+
+/** 4.6: a producer can be an alternative itself, or through the alternative bean that declares it. */
+trait Mailer:
+  def name: String
+@Singleton class SmtpMailer extends Mailer:
+  def name: String = "smtp"
+final class TestMailer extends Mailer:
+  def name: String = "test producer"
+@Singleton object MailerFactory:
+  @Produces @Alternative @Priority(10) def testMailer(engine: Engine): Mailer = TestMailer()
+
+final class Motto(val text: String)
+@Singleton object PlainMottos:
+  @Produces val motto: Motto = Motto("plain")
+@Alternative @Priority(20) @Singleton class AlternativeMottos:
+  @Produces def motto: Motto = Motto("alternative")
+
+/** 4.8 (S §4.2): observer methods are inherited, producers are not. */
+final class Badge(val owner: String)
+final case class Ping(n: Int)
+@Dependent class ParentFactory:
+  @Produces def badge: Badge                 = Badge("parent")
+  def seen(@Observes ping: Ping): Unit       = Log.add("observed by " + getClass.getSimpleName)
+@Dependent class ChildFactory extends ParentFactory
+
+/** 4.8: concrete members of a trait are members of the class, injected and called as a superclass's would be. */
+trait AuditedMembers:
+  @Inject var auditEngine: Engine = uninitialized
+  @PostConstruct def audited(): Unit = Log.add("trait @PostConstruct, engine injected=" + (auditEngine != null))
+@Dependent class UsesAuditedMembers extends AuditedMembers
+
+/** 4.1: an abstract class is never a bean, whatever it carries. */
+@Dependent abstract class AbstractService

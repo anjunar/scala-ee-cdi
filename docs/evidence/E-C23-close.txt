@@ -1,0 +1,96 @@
+E-C23, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Git Bash;
+Scala EE Reflection 0.1.0-SNAPSHOT from master f40e476 (local Ivy repository).
+
+What: phase C1, milestone M6 (architecture document 18.4): the budgets of 17.6 re-measured on a quiet machine, the
+diagnostic catalogue final, the acceptance criteria of 18.2 checked, the conformance suite with the Next release, the
+phase report (docs/phase-c1/report.md).
+
+== 1. Budgets of 17.6, re-measured ==
+Load before measuring (Win32_Processor LoadPercentage, six samples): 1, 3, 9, 13, 3, 9 %; 9 % and 11 % before the
+native runs. Fresh SBT_LOCAL_CACHE; sbt "ap0Synth/writeClasspath"; scripts/measure-synth.sh jvm; native-image.cmd -cp
+<cp> -J-Xmx8g --exact-reachability-metadata -o target/native/synth synth.Measure (22.7 s; 9,660 types, 9,120 fields,
+43,822 methods reachable); scripts/measure-synth.sh native.
+
+Before the optimisation (the code of db998e8):
+  jvm bootstrap-cold-incl-registry-ms runs=[678.2 696.2 698.6 699.0 702.2 ] median=698.6
+  jvm bootstrap-warm-median-ms runs=[13.6 14.2 16.1 17.7 18.6 ] median=16.1
+  native bootstrap-cold-incl-registry-ms runs=[19.9 20.1 20.3 20.3 21.0 ] median=20.3
+  native bootstrap-warm-median-ms runs=[5.4 5.5 5.6 5.8 6.0 ] median=5.6
+Native phase timings (synth.exe -Dcom.anjunar.scalaee.cdi.timings=true, five runs): discovery and ProcessAnnotatedType
+5.4 to 5.6 ms (E-C14: 5.8), bean definitions and their events 9.9 to 10.2 ms (E-C14: 8.7), resolver index 1.1 to 1.3,
+validation 1.1 to 1.2 ms. JFR over 400 warm bootstraps on the JVM (warm median 3.7 ms; 181 execution samples, innermost
+frame of scala-ee-cdi-runtime): Bootstrap.managedBean 17, Runtime.typeLevel 7, Bootstrap.discover 6, resolveValid 5,
+ip 5, define 5+4, resolveTarget 5, View.has 4, Resolver 8, intercept 3; no single new hot spot.
+
+Optimisation: Bootstrap.intercept builds chains only when an interceptor is enabled; without one every chain is empty,
+as the beans' defaults already are, and only the check C125 runs. Rebuilt, nine alternating runs of the image before and
+after (bootstrap-cold-incl-registry-ms, sorted):
+  before 20.3 20.6 20.8 20.9 20.9 21.0 21.2 21.3 21.9 
+  after 19.8 19.8 20.0 20.1 20.4 20.4 20.5 20.7 21.1 
+  medians 20.9 and 20.4 ms
+
+After the optimisation:
+  jvm bootstrap-cold-incl-registry-ms runs=[670.0 672.0 687.1 690.5 700.4 ] median=687.1
+  jvm bootstrap-cold-ms runs=[550.6 551.4 566.2 568.0 571.2 ] median=566.2
+  jvm bootstrap-warm-median-ms runs=[13.2 13.7 14.2 15.0 16.5 ] median=14.2
+  jvm heap-after-bootstrap-mb runs=[10.1 10.1 10.1 10.1 10.1 ] median=10.1
+  native bootstrap-cold-incl-registry-ms runs=[19.4 19.6 19.6 19.7 19.8 ] median=19.6
+  native bootstrap-cold-ms runs=[16.9 17.0 17.1 17.2 17.2 ] median=17.1
+  native bootstrap-warm-median-ms runs=[4.8 4.9 5.0 5.1 5.1 ] median=5.0
+  native heap-after-bootstrap-mb runs=[5.5 5.5 5.5 5.5 5.5 ] median=5.5
+  native phases: discovery 5.3 to 5.4, definitions 9.1 to 9.2, resolver index 1.1, validation 1.1 to 1.2 ms.
+
+cdiValidate of ap0/synth, fresh action cache: "summary level=application beans=1110 errors=0 warnings=0
+bootstrap-ms=606", "cdiValidate[ap0-synth]: forked JVM in 775 ms, exit 0". Again with the same cache and
+-Dsbt.task.timings=true: "ap0Synth / cdiValidate : 16 ms"; the whole command 3 s (sbt's own checks of the module).
+
+                                    E-C14    M6 before   M6 after   budget
+  JVM bootstrap-cold-incl-registry  653.0    698.6       687.1      750
+  JVM bootstrap-warm-median-ms      15.6     16.1        14.2       100
+  native bootstrap-cold-incl-reg.   19.3     20.3        19.6       20
+  cdiValidate cold                  1.0 s    775 ms (forked JVM)    5 s
+  cdiValidate on a cache hit        16 ms    16 ms                  0.5 s
+
+== 2. Diagnostic catalogue ==
+Codes in Problems.scala: 38 (C101 to C118, C120 to C127, C190, C191, C192, C199, C201 to C204, C299, C301 to C303;
+C119 not assigned). Negative cases per code (NegativeSuite.cases): one each but C118 2, C190 2, C192 4, C199 4,
+C201 2 (since M6), C302 none. C302 only arises from discovery, which the suite disables; scripts/verify-ap0.sh now
+checks "C302 warning com.acme.app.ImplementsScopedTrait" in cdiValidate of ap0/app (check 12). The final table: 12.5.
+
+== 3. Audit of sections 4 and 6 against the tests ==
+Rules of sections 4 and 6 (and Q-C2 of 5.1) compared with AP0 checks 1 to 15 and the conformance suite. Without a test
+were: Q-C8 (a given is a bean only with @Produces), Q-C2 (invariance), Q-C10 (a default value does not satisfy an
+injection point), an alternative producer method, a producer of an alternative bean, inherited observers against
+non-inherited producers (S §4.2), concrete members of a trait (4.8), an abstract class (S §3.1.1). Added: seven
+conformance checks and one negative case; every one passed on its first run:
+  S §3.2 (Q-C8) ok a given is a bean only with @Produces: (true,true)
+  S §5.2.4 (Q-C2) ok invariant resolution: Source[Dog] satisfies Source[Dog], not Source[Animal]: (true,true)
+  S §5.1.1, §5.2.2 ok an alternative producer method with @Priority wins: test producer
+  S §5.1.1 ok a producer of an alternative bean is an alternative with its priority: alternative
+  S §4.2 ok observer methods are inherited, producers are not: (Vector(observed by ChildFactory),true)
+  S §4.2, 4.8 ok concrete members of a trait: field injection and @PostConstruct: Vector(trait @PostConstruct, engine injected=true)
+  S §3.1.1 ok an abstract class is not a bean: true
+  N C201 ok unsatisfied although the parameter has a default value (Q-C10, 6.1) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C201WithDefault(timeout)
+Not built and therefore not tested: the metadata beans Bean[T] and @Intercepted Bean[T] (S §5.5.8, 4.1): the resolver
+has no built-in target for them (Bootstrap.resolveValid handles Instance, Provider, Event, InjectionPoint, BeanManager
+and BeanContainer).
+
+== 4. Scala 3.10.1, the Next release ==
+build.sbt: scalaV from SCALA_EE_SCALA_VERSION, 3.9.0 by default, as Reflection's build does; the plugin always 3.9.0.
+scripts/verify-ap0.sh and scripts/forbidden-api.sh take the output directory from it, and leave out the plugin's
+scripted tests and samples/hello with another version, because `scripted` would publish 3.10 TASTy, which Scala 3.9
+cannot read, over the published artifacts. CI runs both versions on Linux and Windows (matrix scala).
+
+== 5. Verification of the final code (raw: docs/evidence/E-C23-verify-local.txt) ==
+Scala 3.9.0: every check passed; forbidden-API scan 0 findings in 316 classes; conformance=84 failed=0 negative=46
+failed=0, 131 lines identical on the JVM and natively; 2 scripted tests; samples/hello; the link check 22 lines.
+Scala 3.10.1: every check passed, the same numbers, the plugin step left out as described.
+A first run with 3.10.1 was stopped by hand before its native test step, because the test sources were changing for
+section 3 at the time; it had passed every step up to the link check (conformance=77, negative=45), and its native-image
+build was stopped with it.
+
+Findings:
+1. Every budget of 17.6 is met on a quiet machine; the native one with 0.4 ms of headroom, after the optimisation.
+2. The audit found tests missing, not defects: the eight added cases passed on their first run.
+3. The Next release changes nothing: every check passes with Scala 3.10.1, compiled against Reflection built with 3.9.
+4. Open for the owner (docs/phase-c1/report.md, section 6): the Linux CI run; the metadata beans of S §5.5.8.

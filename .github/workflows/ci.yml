@@ -31,15 +31,19 @@ env:
 
 jobs:
   ap0:
-    name: AP0 checks (${{ matrix.os }})
+    name: AP0 checks (${{ matrix.os }}, Scala ${{ matrix.scala }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        # 18.2: Scala 3.9 LTS and the current Next release. With the Next release the script leaves out the plugin's
+        # scripted tests and the sample, because the published artifacts are built with 3.9 LTS.
+        scala: ['3.9.0', '3.10.1']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
       SBT_OPTS: -Xmx4g -Xss4M
+      SCALA_EE_SCALA_VERSION: ${{ matrix.scala }}
     defaults:
       run:
         shell: bash
@@ -97,7 +101,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: verify-ap0-${{ matrix.os }}
+          name: verify-ap0-${{ matrix.os }}-scala-${{ matrix.scala }}
           path: |
             scala-ee-cdi/target/verify-ap0/
             scala-ee-cdi/target/agent/

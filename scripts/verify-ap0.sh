@@ -56,6 +56,8 @@ step "check 12: build-time validation"
 sbtrun "$out/validate.log" "show ap0Lib/cdiValidate" "show ap0App/cdiValidate" || fail "cdiValidate of ap0-lib or ap0-app"
 grep -q "summary level=library beans=5 errors=0" "$out/validate.log" || fail "ap0-lib: unexpected summary"
 grep -q "summary level=application beans=24 errors=0" "$out/validate.log" || fail "ap0-app: unexpected summary"
+# C302, the one code of the catalogue that only discovery produces, so that the negative suite cannot (17.9, 12.5)
+grep -q "C302 warning com.acme.app.ImplementsScopedTrait" "$out/validate.log" || fail "ap0-app: the warning C302 is missing"
 if $SBT ap0Broken/cdiValidate > "$out/validate-broken.log" 2>&1; then fail "cdiValidate passed ap0-broken"; fi
 # "[error] C102 error <subject>: ..." from the forked validator, in the order of ap0/expected/broken.txt
 grep -E '^\[error\] C[0-9]{3} error ' "$out/validate-broken.log" | sed 's/\r$//' | awk '{print "C11", $2, $3, $4}' | awk '!seen[$0]++' > "$out/validate-broken-lines.txt"
@@ -66,7 +68,7 @@ sbtrun "$out/package.log" annotation/package api/package runtime/package validat
 scripts/forbidden-api.sh | tee "$out/forbidden-api.txt" | tail -1
 
 step "check 15: the deployment report, twice"
-report="target/out/jvm/scala-3.9.0/ap0-app/cdi-report.txt"
+report="target/out/jvm/scala-${SCALA_EE_SCALA_VERSION:-3.9.0}/ap0-app/cdi-report.txt"
 sbtrun "$out/report-1.log" ap0App/cdiReport || fail "cdiReport"
 cp "$report" "$out/cdi-report-1.txt"
 sbtrun "$out/report-2.log" ap0App/cdiReport || fail "cdiReport"
@@ -81,11 +83,17 @@ diff scala-ee-cdi-tests/expected.txt "$out/tests-lines.txt" || fail "test lines 
 echo "   $(tail -1 "$out/tests-lines.txt")"
 
 step "phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)"
-sbtrun "$out/scripted.log" sbtScalaEeCdi/scripted || fail "sbtScalaEeCdi/scripted (see $out/scripted.log)"
-echo "   $(grep -cF '[info] + cdi/' "$out/scripted.log") scripted tests passed"
-( cd samples/hello && $SBT run ) > "$out/sample.log" 2>&1 || { tail -40 "$out/sample.log"; fail "samples/hello: run"; }
-grep -q "^Hello, Scala EE CDI!" "$out/sample.log" || fail "samples/hello printed something else (see $out/sample.log)"
-echo "   samples/hello: Hello, Scala EE CDI!"
+# The published artifacts are built with Scala 3.9 LTS only: with another SCALA_EE_SCALA_VERSION, `scripted` would publish
+# TASTy that 3.9 cannot read over them, so the step is left out.
+if [ -n "${SCALA_EE_SCALA_VERSION:-}" ] && [ "$SCALA_EE_SCALA_VERSION" != "3.9.0" ]; then
+  echo "   left out: the plugin and the published artifacts are built with Scala 3.9.0, not $SCALA_EE_SCALA_VERSION"
+else
+  sbtrun "$out/scripted.log" sbtScalaEeCdi/scripted || fail "sbtScalaEeCdi/scripted (see $out/scripted.log)"
+  echo "   $(grep -cF '[info] + cdi/' "$out/scripted.log") scripted tests passed"
+  ( cd samples/hello && $SBT run ) > "$out/sample.log" 2>&1 || { tail -40 "$out/sample.log"; fail "samples/hello: run"; }
+  grep -q "^Hello, Scala EE CDI!" "$out/sample.log" || fail "samples/hello printed something else (see $out/sample.log)"
+  echo "   samples/hello: Hello, Scala EE CDI!"
+fi
 
 step "phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)"
 # Scala Native needs clang: LLVM_BIN for a shell that does not have LLVM on its path, as Reflection's scripts set it.

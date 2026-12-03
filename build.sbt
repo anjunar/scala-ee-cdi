@@ -16,7 +16,9 @@
 
 import xsbti.HashedVirtualFileRef
 
-val scalaV = "3.9.0"
+// Scala 3.9 LTS; SCALA_EE_SCALA_VERSION selects another version (the Next release, 18.2), as Reflection's build does. The sbt plugin
+// is always built with 3.9.0, the Scala version of sbt 2.1's metabuild.
+val scalaV = sys.env.getOrElse("SCALA_EE_SCALA_VERSION", "3.9.0")
 
 ThisBuild / scalaVersion := scalaV
 ThisBuild / organization := "com.anjunar"
@@ -208,6 +210,7 @@ lazy val sbtScalaEeCdi = project
   .enablePlugins(SbtPlugin)
   .settings(
     name := "sbt-scala-ee-cdi",
+    scalaVersion := "3.9.0",
     addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % reflectionRelease),
     Compile / sourceGenerators += Def.task {
       val file = (Compile / sourceManaged).value / "PluginInfo.scala"

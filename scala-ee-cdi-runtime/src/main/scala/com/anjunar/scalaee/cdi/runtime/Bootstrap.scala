@@ -549,40 +549,45 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       disposed: Seq[Disposer],
       observing: Seq[ObserverImpl]
   ): Unit =
-    val v             = view(d)
-    val classBindings = anns.filter(meta.isInterceptorBinding) ++ anns.filter(meta.isStereotype).flatMap(meta.stereotype(_).bindings)
-    def bindingsOf(m: Method[?]): Seq[Annotation] = classBindings ++ v.of(m).filter(meta.isInterceptorBinding)
-    for p <- produced do
-      p.member match
-        case m: Method[?] => p.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(m))
-        case _            => ()
-    for x <- disposed do x.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(x.method))
-    for o <- observing do o.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(o.method))
-    val containerCalled =
-      produced.map(_.member).collect { case m: Method[?] => m.name } ++ disposed.map(_.method.name) ++ observing.map(_.method.name)
-    for m <- d.declared.methods if v.of(m).exists(meta.isInterceptorBinding) && !containerCalled.contains(m.name) do
+    val v = view(d)
+    def calledByContainer(name: String): Boolean =
+      produced.exists(p => p.member match
+        case m: Method[?] => m.name == name
+        case _            => false) || disposed.exists(_.method.name == name) || observing.exists(_.method.name == name)
+    for m <- d.declared.methods if v.of(m).exists(meta.isInterceptorBinding) && !calledByContainer(m.name) do
       problems.error(
         Codes.BindingNotInterceptable,
         b.id + "." + m.name,
         "an interceptor binding on a method the container does not call itself needs a proxy over a trait that declares it (9.5, phase C2)"
       )
-    val methodChains = produced.map(_.chain) ++ disposed.map(_.chain) ++ observing.map(_.chain)
-    if chain(InterceptionKind.AroundInvoke, classBindings).interceptors.nonEmpty then
-      problems.warning(
-        Codes.BusinessInterception,
-        b.id,
-        "@AroundInvoke interceptors bound to the class intercept the methods the container calls; calls from application code need proxies (phase C2)"
-      )
-    b match
-      case m: ManagedBean[?] =>
-        val around = chain(InterceptionKind.AroundConstruct, classBindings)
-        val post   = chain(InterceptionKind.PostConstruct, classBindings)
-        val pre    = chain(InterceptionKind.PreDestroy, classBindings)
-        val needed = (Seq(around, post, pre) ++ methodChains).flatMap(_.interceptors).distinct
-        m.interception = BeanInterception(needed, around, post, pre)
-      case o: ObjectBean[?] =>
-        o.interception = BeanInterception.None.copy(needed = methodChains.flatMap(_.interceptors).distinct)
-      case _ => ()
+    // Without an enabled interceptor every chain is empty, as the beans' defaults already are: nothing to wire. A
+    // deployment without interceptors pays no allocation per bean for them (E-C23).
+    if interceptors.nonEmpty then
+      val classBindings = anns.filter(meta.isInterceptorBinding) ++ anns.filter(meta.isStereotype).flatMap(meta.stereotype(_).bindings)
+      def bindingsOf(m: Method[?]): Seq[Annotation] = classBindings ++ v.of(m).filter(meta.isInterceptorBinding)
+      for p <- produced do
+        p.member match
+          case m: Method[?] => p.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(m))
+          case _            => ()
+      for x <- disposed do x.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(x.method))
+      for o <- observing do o.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(o.method))
+      val methodChains = produced.map(_.chain) ++ disposed.map(_.chain) ++ observing.map(_.chain)
+      if chain(InterceptionKind.AroundInvoke, classBindings).interceptors.nonEmpty then
+        problems.warning(
+          Codes.BusinessInterception,
+          b.id,
+          "@AroundInvoke interceptors bound to the class intercept the methods the container calls; calls from application code need proxies (phase C2)"
+        )
+      b match
+        case m: ManagedBean[?] =>
+          val around = chain(InterceptionKind.AroundConstruct, classBindings)
+          val post   = chain(InterceptionKind.PostConstruct, classBindings)
+          val pre    = chain(InterceptionKind.PreDestroy, classBindings)
+          val needed = (Seq(around, post, pre) ++ methodChains).flatMap(_.interceptors).distinct
+          m.interception = BeanInterception(needed, around, post, pre)
+        case o: ObjectBean[?] =>
+          o.interception = BeanInterception.None.copy(needed = methodChains.flatMap(_.interceptors).distinct)
+        case _ => ()
 
   /** The attributes of a class or producer (S §2): scope, qualifiers with `@Qualifiers.Any` and `@Default`, name,
     * stereotypes, alternative and priority, bean types restricted by `@Typed`.

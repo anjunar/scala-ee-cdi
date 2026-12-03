@@ -75,6 +75,13 @@ S §24.4.4, §23.6.10 ok events per bean in the order of S §24.4.4, with the su
 S §23.3.13 ok a non-contextual instance: injected, as configured, with its callbacks: Vector(NonContextual.init engine=true greeting=hi)
 S §23.3.13 ok configure() after createInjectionTarget; an unsatisfied injection point: (Vector(NonContextual.gone),IllegalStateException,IllegalArgumentException)
 S §11.1.12 ok getContexts: the context of @Singleton, none for a scope without one: (1,0)
+S §3.2 (Q-C8) ok a given is a bean only with @Produces: (true,true)
+S §5.2.4 (Q-C2) ok invariant resolution: Source[Dog] satisfies Source[Dog], not Source[Animal]: (true,true)
+S §5.1.1, §5.2.2 ok an alternative producer method with @Priority wins: test producer
+S §5.1.1 ok a producer of an alternative bean is an alternative with its priority: alternative
+S §4.2 ok observer methods are inherited, producers are not: (Vector(observed by ChildFactory),true)
+S §4.2, 4.8 ok concrete members of a trait: field injection and @PostConstruct: Vector(trait @PostConstruct, engine injected=true)
+S §3.1.1 ok an abstract class is not a bean: true
 N C101 ok two @Inject constructors (S §3.1.1) bootstrap=[C101] validate=[C101] subject=com.anjunar.scalaee.cdi.tests.negative.C101TwoInjectConstructors
 N C102 ok producer with a wildcard in its result type (S §3.2) bootstrap=[C102] validate=[C102] subject=com.anjunar.scalaee.cdi.tests.negative.C102Factory.anything
 N C103 ok @Inject on a val (S §3.6) bootstrap=[C103] validate=[C103] subject=com.anjunar.scalaee.cdi.tests.negative.C103InjectVal.service
@@ -114,10 +121,11 @@ N C199 ok synthetic observer method without notifyWith (S §11.5.3) bootstrap=[C
 N C199 ok ProcessBeanAttributes sets an annotation that is not a scope (S §11.5.9) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Rescoped
 N C199 ok definition error added in ProcessInjectionTarget (S §23.6.8) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Targeted
 N C201 ok unsatisfied dependency (S §5.2.2) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C201Car(engine)
+N C201 ok unsatisfied although the parameter has a default value (Q-C10, 6.1) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C201WithDefault(timeout)
 N C202 ok ambiguous dependency (S §5.2.2) bootstrap=[C202] validate=[C202] subject=com.anjunar.scalaee.cdi.tests.negative.C202Axle(wheel)
 N C203 ok cycle of pseudo-scoped beans (6.9) bootstrap=[C203] validate=[C203] subject=com.anjunar.scalaee.cdi.tests.negative.C203Chicken
 N C204 ok bounded wildcard, not decidable before Reflection phase 4 (5.3) bootstrap=[C204] validate=[C204] subject=com.anjunar.scalaee.cdi.tests.negative.C204BoundedWildcard(box)
 N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
 N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
 N C303 ok @AroundInvoke bound to a class before phase C2, warning (9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ClassBound
-T summary conformance=77 failed=0 negative=45 failed=0
+T summary conformance=84 failed=0 negative=46 failed=0
