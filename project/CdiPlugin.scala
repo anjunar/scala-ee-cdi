@@ -72,7 +72,8 @@ object CdiPlugin extends AutoPlugin:
       val args      = Vector("--level", if cdiApplication.value then "application" else "library", "--report")
       val (_, lines) = CdiValidatorRunner.run((cdiRuntimeClasspath.value ++ cdiValidatorClasspath.value).map(c.toPath).distinct, args)
       val out       = target.value / "cdi-report.txt"
-      IO.writeLines(out, lines)
+      // The timing of the summary line is left out: the report is compared byte for byte (17.4 check 15, E-C14).
+      IO.writeLines(out, lines.map(_.replaceAll(" bootstrap-ms=[0-9]+", "")))
       s.log.info(s"cdiReport[${name.value}]: $out")
       out
     },

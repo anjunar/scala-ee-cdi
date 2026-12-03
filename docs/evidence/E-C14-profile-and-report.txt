@@ -1,0 +1,63 @@
+E-C14, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0,
+Scala EE Reflection 0.1.0-SNAPSHOT (master cf90778).
+
+What: the rest of check 15 (the deployment report byte for byte), whether Linux can run on this machine, and the first
+task of phase C1 that 17.6 sets for a bootstrap budget missed by less than a factor of two: profiling the native
+bootstrap of ap0/synth (22.7 ms against 20 ms, E-C13) and optimising it.
+
+== Check 15: cdiReport byte for byte ==
+Command (Git Bash): sbt "ap0App/cdiReport", twice, in two sbt processes; the report copied after each.
+First result: the two files differed in their last line only, the summary's timing
+  < summary level=application beans=24 errors=0 warnings=2 bootstrap-ms=202
+  > summary level=application beans=24 errors=0 warnings=2 bootstrap-ms=227
+Change: cdiReport (project/CdiPlugin.scala) writes the summary without bootstrap-ms; cdiValidate still logs it.
+Second result: cmp reports no difference; both SHA-256 934acade9280b0de5f4bd70dd5a71e0aeb522ed7908f52ce056dca4f666e1cd5;
+27 lines (2 warnings, 24 beans, the summary), copied to docs/evidence/E-C14-cdi-report.txt.
+With E-C12 (the conformance program's bean lines identical on the JVM and in the native image, and from run to run)
+check 15 is complete on Windows.
+
+== Linux on this machine ==
+wsl.exe exists, but "Der Windows-Subsystem für Linux ist nicht installiert"; no docker. Installing either changes the
+owner's system and was not done. The Linux part of 17.6 criterion 1 needs CI.
+
+== Profile of the native bootstrap ==
+1. Phase timings in the native image (synth.exe -Dcom.anjunar.scalaee.cdi.timings=true, three runs, ms):
+     discovery and ProcessAnnotatedType 7.2 to 7.3, bean definitions 8.3 to 8.5, ProcessBean 0.8 to 1.2,
+     resolver index 0.9 to 1.0, validation 1.0 to 1.1, the rest 0.1 or less; bootstrap 19.0 to 20.1.
+2. Java Flight Recorder over 400 warm bootstraps on the JVM (java -XX:StartFlightRecording=...,settings=profile -cp
+   <ap0-synth.cp> synth.Measure --warm 400; warm median 4.4 ms; 213 execution samples; jfr print --events
+   jdk.ExecutionSample, aggregated by the innermost frame of scala-ee-cdi-runtime):
+     Bootstrap.run 13, ObserverResolver.resolve 10, Bootstrap.validate 10, Bootstrap.managedBean 10,
+     Bootstrap.typeLevel 8, Types.ofClass 7, Resolver index 5, the rest 4 or fewer each; self frames are Scala
+     collections, hashing and ConcurrentHashMap (including its resize, ConcurrentHashMap.transfer).
+   Reading: without any extension (ap0/synth has none) the bootstrap still built a ProcessAnnotatedType for each of
+   the 1,010 types and a ProcessBean for each of the 1,110 beans and resolved their observers through
+   ObserverResolver, whose cache grew by one entry per type; typeLevel and the bean types of each class were computed
+   twice, for the annotated type and for the definition.
+
+== Optimisation ==
+Bootstrap.scala: a lifecycle event is built and fired only when an extension observes its class (or Any); the
+annotated type of ProcessAnnotatedType only when it is observed; lifecycle observers are resolved directly, without
+the cache; typeLevel and the bean types are computed once per class.
+Fixture unchanged: sbt "ap0App/run" "ap0Broken/run" gives the 82 lines of E-C12 (diff: none) and the six C11 lines;
+the native image of ap0/app, rebuilt with the same command as in E-C12 (build-exit=0), prints the same 82 lines (diff
+against docs/evidence/E-C12-jvm-lines.txt: none).
+
+== Results (median of five processes, scripts/measure-synth.sh; raw: docs/evidence/E-C14-measure-raw.txt) ==
+                                    before (E-C13)   after     budget
+  JVM bootstrap-cold-incl-registry  718.2            653.0     750 (Q-C13)
+  JVM bootstrap-cold-ms             564.1            527.9
+  JVM bootstrap-warm-median-ms      18.7             15.6      100
+  native bootstrap-cold-incl-reg.   22.7             19.3      20
+  native bootstrap-cold-ms          20.2             16.8
+  native bootstrap-warm-median-ms   6.7              4.8
+  native heap-after-bootstrap-mb    5.5              5.5
+Native phase timings after: discovery 5.8, definitions 8.7, ProcessBean 0.0, resolver index 1.1, validation 1.1 ms.
+JVM phase timings after (cold): discovery 213.9, definitions 241.5 ms.
+
+Findings:
+1. Check 15 is complete; the timing in the report's summary was the only nondeterminism.
+2. With the three optimisations every budget of 17.6 criterion 3 is met: cold JVM 653 ms (750), warm 15.6 ms (100),
+   native 19.3 ms (20). The native margin is small (0.7 ms); the remaining cold cost is reading and first decoding of
+   every candidate class's members, which RR-24 would reduce.
+3. Linux cannot run on this machine without installing WSL or Docker; it needs CI.

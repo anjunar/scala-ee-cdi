@@ -48,12 +48,14 @@ object Measure:
     println("M first-event-to-100-observers-ms=" + ms(t4 - t3))
     println("M heap-after-bootstrap-mb=" + String.format(java.util.Locale.ROOT, "%.1f", (heapAfter - heapBefore) / 1048576.0))
 
-    val warm = (1 to 10).map { _ =>
+    // --warm <n>: more warm bootstraps, for sampling with Java Flight Recorder (E-C14); 10 by default.
+    val rounds = args.sliding(2).collectFirst { case Array("--warm", n) => n.toInt }.getOrElse(10)
+    val warm = (1 to rounds).map { _ =>
       val s = System.nanoTime()
       val c = SeContainerInitializer().initialize()
       val e = System.nanoTime()
       c.close()
       e - s
     }
-    val last = warm.drop(5).sorted
-    println("M bootstrap-warm-median-ms=" + ms(last(last.size / 2)) + " (median of runs 6 to 10 in one process)")
+    val last = warm.drop(rounds / 2).sorted
+    println("M bootstrap-warm-median-ms=" + ms(last(last.size / 2)) + " (median of the second half of " + rounds + " runs in one process)")

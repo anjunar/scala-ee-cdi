@@ -1,0 +1,82 @@
+== jvm (after E-C14)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=121.3
+M bootstrap-cold-ms=531.6 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=653.0
+M first-get-ms=4.3
+M first-event-to-100-observers-ms=27.3
+M heap-after-bootstrap-mb=10.0
+M bootstrap-warm-median-ms=16.3 (median of the second half of 10 runs in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=128.7
+M bootstrap-cold-ms=525.2 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=653.9
+M first-get-ms=3.6
+M first-event-to-100-observers-ms=22.7
+M heap-after-bootstrap-mb=10.0
+M bootstrap-warm-median-ms=12.9 (median of the second half of 10 runs in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=123.9
+M bootstrap-cold-ms=584.1 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=708.0
+M first-get-ms=4.3
+M first-event-to-100-observers-ms=26.8
+M heap-after-bootstrap-mb=10.0
+M bootstrap-warm-median-ms=15.6 (median of the second half of 10 runs in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=122.9
+M bootstrap-cold-ms=527.9 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=650.7
+M first-get-ms=3.9
+M first-event-to-100-observers-ms=25.8
+M heap-after-bootstrap-mb=10.0
+M bootstrap-warm-median-ms=14.9 (median of the second half of 10 runs in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=126.7
+M bootstrap-cold-ms=512.8 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=639.5
+M first-get-ms=3.8
+M first-event-to-100-observers-ms=23.5
+M heap-after-bootstrap-mb=10.0
+M bootstrap-warm-median-ms=16.2 (median of the second half of 10 runs in one process)
+== native (after E-C14)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.7
+M bootstrap-cold-ms=17.0 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=19.6
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=19.8
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=4.7 (median of the second half of 10 runs in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.5
+M bootstrap-cold-ms=16.6 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=19.1
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=18.9
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=4.9 (median of the second half of 10 runs in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.5
+M bootstrap-cold-ms=16.8 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=19.3
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=18.9
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=5.0 (median of the second half of 10 runs in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.5
+M bootstrap-cold-ms=16.6 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=19.1
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=19.2
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=4.7 (median of the second half of 10 runs in one process)
+M classes-in-registry=2141 beans=1110 bean=B999
+M registry-ms=2.5
+M bootstrap-cold-ms=17.0 (registry already assembled)
+M bootstrap-cold-incl-registry-ms=19.6
+M first-get-ms=0.0
+M first-event-to-100-observers-ms=18.7
+M heap-after-bootstrap-mb=5.5
+M bootstrap-warm-median-ms=4.8 (median of the second half of 10 runs in one process)

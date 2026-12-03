@@ -65,14 +65,20 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       val lifecycleEvent = m.parameters.find(isEventParameter).exists(p => types.key(p.tpe).exists(Sym.Lifecycle.contains))
       observer(e, m, lifecycleEvent).foreach(o => if lifecycleEvent then lifecycle += o else observers += o)
     rt.lifecycleResolver = ObserverResolver(types, lifecycle.toVector)
+    lifecycleObservers = lifecycle.toVector
 
     fire(_ => new BeforeBeanDiscovery {}, Type.Class(Sym.BeforeBeanDiscovery))
     phase("BeforeBeanDiscovery")
 
+    // The annotated type is built only when an extension observes ProcessAnnotatedType (E-C14: without extensions it
+    // cost a third of the discovery phase).
+    val typesObserved = observes(Sym.ProcessAnnotatedType)
     val discovered = discover().filter { d =>
-      val pat = ProcessAnnotatedTypeImpl(AnnotatedTypeImpl(d, types.ofClass(d).toSet, typeLevel(d)))
-      fire(_ => pat, Type.Applied(Type.Class(Sym.ProcessAnnotatedType), Seq(d.tpe)))
-      !pat.vetoed
+      !typesObserved || {
+        val pat = ProcessAnnotatedTypeImpl(AnnotatedTypeImpl(d, beanTypes(d).toSet, typeLevel(d)))
+        fire(_ => pat, Type.Applied(Type.Class(Sym.ProcessAnnotatedType), Seq(d.tpe)))
+        !pat.vetoed
+      }
     }
     phase("discovery and ProcessAnnotatedType (" + discovered.size + " types)")
 
@@ -82,13 +88,13 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val disposers = ArrayBuffer.empty[Disposer]
     discovered.foreach(d => define(d, beans, observers, disposers))
     phase("bean definitions")
-    beans.toVector.foreach(processBean)
+    if observes(Sym.ProcessBean) then beans.toVector.foreach(processBean)
     phase("ProcessBean")
 
     val configurators = ArrayBuffer.empty[BeanConfiguratorImpl[?]]
     fire(e => AfterBeanDiscoveryImpl(e, problems, configurators), Type.Class(Sym.AfterBeanDiscovery))
     val synthetic = configurators.toVector.zipWithIndex.flatMap((c, i) => synthesize(c, i))
-    synthetic.foreach(processBean)
+    if observes(Sym.ProcessBean) then synthetic.foreach(processBean)
     phase("AfterBeanDiscovery and synthetic beans")
 
     rt.beans = (beans ++ synthetic ++ extensions).toVector
@@ -142,12 +148,24 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     )
     ExtensionBean[Any](rt, attributes, d.asInstanceOf[ClassDescriptor[Any]], instance)
 
+  // The extensions' observers of container lifecycle events; few, so each event is resolved directly, without the
+  // cache of ObserverResolver, which would grow by one entry per type for ProcessAnnotatedType and ProcessBean.
+  private var lifecycleObservers: Vector[ObserverImpl] = Vector.empty
+
+  /** Whether an extension observes events of the lifecycle event class `event` (or `Any`). */
+  private def observes(event: SymbolId): Boolean =
+    lifecycleObservers.exists(o => types.key(o.observedType).exists(k => k == event || k == Type.AnySymbol))
+
   /** Notifies the extensions' observers of a lifecycle event, each with the event `make` builds for its extension. An
     * observer's exception is a definition error (S §11.5).
     */
   private def fire(make: ExtensionBean[?] => AnyRef, eventType: Type): Unit =
     val metadata = EventMetadataImpl(Set(meta.anyAnnotation), None, eventType)
-    for o <- rt.lifecycleResolver.resolve(Seq(eventType, Sym.AnyType), Set(QualifierKey.AnyKey, QualifierKey.Default), async = false, None) do
+    val eventKeys = Set(QualifierKey.AnyKey, QualifierKey.Default)
+    val targets = lifecycleObservers
+      .filter(o => o.keys.subsetOf(eventKeys) && (types.assignable(eventType, o.observedType).isYes || o.observedType == Sym.AnyType))
+      .sortBy(o => (o.priority, o.id))
+    for o <- targets do
       try o.notify(make(o.declaring.asInstanceOf[ExtensionBean[?]]), metadata)
       catch case NonFatal(t) => problems.error(Codes.ExtensionObserver, o.id, "threw on " + eventType.show + ": " + Lifecycle.describe(t))
 
@@ -202,7 +220,15 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     * whose annotation class carries CDI's `@Inherited`, nearest first; a scope only if no class in between declares one.
     * Traits contribute nothing.
     */
-  private def typeLevel(d: ClassDescriptor[?]): Seq[Annotation] =
+  // Per class, computed once: discovery, ProcessAnnotatedType and the definition all need them (E-C14).
+  private val typeLevelCache = mutable.HashMap.empty[String, Seq[Annotation]]
+  private val beanTypesCache = mutable.HashMap.empty[String, Seq[Type]]
+
+  private def beanTypes(d: ClassDescriptor[?]): Seq[Type] = beanTypesCache.getOrElseUpdate(d.id.value, types.ofClass(d))
+
+  private def typeLevel(d: ClassDescriptor[?]): Seq[Annotation] = typeLevelCache.getOrElseUpdate(d.id.value, computeTypeLevel(d))
+
+  private def computeTypeLevel(d: ClassDescriptor[?]): Seq[Annotation] =
     val result      = ArrayBuffer.from(d.declaredAnnotations)
     var scopeClosed = d.declaredAnnotations.exists(meta.isScope)
     val superclasses = d.baseTypes.drop(1).flatMap(types.key).flatMap(registry.bySymbol).filter(_.kind == ClassKind.Class)
@@ -233,7 +259,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     else
       val isObject     = d.kind == ClassKind.Object
       val defaultScope = if isObject then Sym.Singleton else Sym.Dependent
-      attributes(d.fullName, anns, types.ofClass(d), decapitalize(d.name), defaultScope, None).foreach { attrs =>
+      attributes(d.fullName, anns, beanTypes(d), decapitalize(d.name), defaultScope, None).foreach { attrs =>
         val bean = if isObject then objectBean(d, attrs) else managedBean(d, attrs)
         bean.foreach { b =>
           b.ips.foreach(_.attach(b))
