@@ -53,6 +53,11 @@ private[runtime] final class InjectionPointImpl(
   @volatile private var owner: Option[Bean[?]] = None
   @volatile var target: Target                 = Target.Unresolved
 
+  /** Set when a definition error was reported for this injection point; validation then does not resolve it, so that
+    * the error is not followed by an unsatisfied or undecidable dependency that only repeats it.
+    */
+  @volatile var invalid: Boolean = false
+
   def attach(bean: Bean[?]): Unit = owner = Some(bean)
 
   def bean: Option[Bean[?]] = owner

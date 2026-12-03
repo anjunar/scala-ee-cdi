@@ -83,7 +83,7 @@ jobs:
           sbt --server -batch
           'scalaEeReflectionApi/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal'
 
-      - name: AP0 checks 1 to 15, JVM and native image
+      - name: AP0 checks 1 to 15 and the phase C1 test suites, JVM and native image
         working-directory: scala-ee-cdi
         run: scripts/verify-ap0.sh --native
 

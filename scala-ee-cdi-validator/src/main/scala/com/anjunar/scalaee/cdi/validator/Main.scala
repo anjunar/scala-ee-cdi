@@ -10,8 +10,9 @@ import com.anjunar.scalaee.cdi.spi.Severity
   * at run time, and prints one line per diagnostic, then a summary line.
   *
   * Arguments: `--level application` (definition errors and deployment problems) or `--level library` (definition errors
-  * only), `--strict` (warnings fail), `--report` (also one line per bean). Exit code 0 when nothing fails, 1 when
-  * something does, 2 when the bootstrap itself crashed.
+  * only), `--strict` (warnings fail), `--report` (also one line per bean), `--classes a.B,c.D` (only these classes, by
+  * full name, with discovery disabled, as `SeContainerInitializer.disableDiscovery().addBeanClasses`). Exit code 0 when
+  * nothing fails, 1 when something does, 2 when the bootstrap itself crashed.
   */
 object Main:
 
@@ -22,7 +23,14 @@ object Main:
     val code =
       try
         val t0     = System.nanoTime()
-        val result = Validation.runWithReport(if level == "library" then Level.Definitions else Level.Deployment)
+        val lvl     = if level == "library" then Level.Definitions else Level.Deployment
+        val classes = args.sliding(2).collectFirst { case Array("--classes", cs) => cs.split(',').toSeq.filter(_.nonEmpty) }
+        val result = classes match
+          case Some(names) =>
+            val registry = com.anjunar.scalaee.reflection.Reflection.registry
+            val selected = names.map(n => registry.find(n).getOrElse(throw new IllegalArgumentException("not described: " + n)))
+            Validation.runSelected(lvl, selected, Seq.empty)
+          case None => Validation.runWithReport(lvl)
         val ms     = (System.nanoTime() - t0) / 1000000
         result.diagnostics.foreach(d => println(d.render))
         if report then result.beans.foreach(b => println("bean " + b))

@@ -1,0 +1,187 @@
+package com.anjunar.scalaee.cdi.tests
+
+import scala.collection.mutable.ArrayBuffer
+import scala.concurrent.Await
+import scala.concurrent.duration.*
+import scala.util.Try
+
+import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Named, Qualifiers, UnsatisfiedResolutionException}
+import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
+import com.anjunar.scalaee.cdi.spi.{CDI, Extension}
+import com.anjunar.scalaee.cdi.tests.conformance.*
+import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
+
+/** The conformance suite (architecture document 18.3, 18.4 M1), organised by section of CDI 4.1 ("S §x"), for what AP0
+  * and phase C1 build: pseudo-scoped beans, producers, disposers, injection, lifecycle, programmatic lookup, events,
+  * portable extensions and the SE container. Every case bootstraps its own deployment with discovery disabled. One line
+  * per check: `S <section> ok|FAIL <rule>: <observed>`.
+  */
+object ConformanceSuite:
+
+  private val Package = "com.anjunar.scalaee.cdi.tests.conformance."
+
+  private def descriptor(simpleName: String): ClassDescriptor[?] =
+    Reflection.registry.find(Package + simpleName).getOrElse(throw new IllegalStateException("not described: " + simpleName))
+
+  private def deploy[A](classes: String*)(extensions: Extension*)(body: SeContainer => A): A =
+    Log.take()
+    val c = SeContainerInitializer().disableDiscovery().addBeanClasses(classes.map(descriptor)*).addExtensions(extensions*).initialize()
+    try body(c)
+    finally c.close()
+
+  private val results = ArrayBuffer.empty[(Boolean, String)]
+
+  private def check(section: String, rule: String, observed: Any, expected: Any): Unit =
+    val ok = observed == expected
+    results += ((ok, "S " + section + " " + (if ok then "ok" else "FAIL") + " " + rule + ": " + observed +
+      (if ok then "" else " (expected " + expected + ")")))
+
+  private def attempt(body: => Any): String = Try(body).fold(e => e.getClass.getSimpleName, String.valueOf)
+
+  def run(): Seq[(Boolean, String)] =
+    results.clear()
+
+    deploy("JpaUsers")() { c =>
+      val b = c.beanManager.getBeans(Reflection.typeOf[JpaUsers]).head
+      check("§2.2.1", "bean types of a case class: its class, supertypes with arguments, AnyRef and Any, no markers",
+        b.types.map(_.show).toSeq.sorted.mkString(","), "Any,JpaUsers,Object,Repository[String],UserRepository")
+    }
+
+    deploy("NeedsBoxedInt", "Numbers")() { c =>
+      check("§2.2.1", "a primitive producer satisfies its box", c.select[NeedsBoxedInt].get.value.intValue, 42)
+    }
+
+    deploy("LoudSpeaker")() { c =>
+      check("§2.2.2", "@Typed keeps the listed type", c.select[Speaker].isResolvable, true)
+      check("§2.2.2", "@Typed removes the others", c.select[Loud].isUnsatisfied, true)
+    }
+
+    deploy("EuWarehouse", "UsWarehouse")() { c =>
+      check("§5.2.6", "qualifier members compared, @Nonbinding ignored", attempt(c.select[Warehouse].select(Region("eu", "x")).get.code), "eu")
+      check("§5.2.6", "another member value", attempt(c.select[Warehouse].select(Region("us")).get.code), "us")
+      check("§5.2.6", "no bean with that member value", c.select[Warehouse].select(Region("asia")).isUnsatisfied, true)
+      check("§2.3.1", "qualified beans have no @Default", c.select[Warehouse].isUnsatisfied, true)
+      check("§2.3.1", "every bean has @Any", c.select[Warehouse].select(Qualifiers.Any()).iterator.size, 2)
+    }
+
+    deploy("NamedByDefault", "NamedExplicitly")() { c =>
+      check("§3.9", "default name of a managed bean", c.beanManager.getBeans("namedByDefault").size, 1)
+      check("§3.9", "explicit name", c.beanManager.getBeans("explicit").size, 1)
+      check("§2.3.1", "a bean with only @Named has @Default", c.select[NamedByDefault].isResolvable, true)
+    }
+
+    deploy("StandardGateway", "LowGateway", "HighGateway", "DisabledGateway")() { c =>
+      check("§5.2.2", "the alternative with the highest priority wins", attempt(c.select[Gateway].get.name), "high")
+      check("§5.1.2", "an alternative without priority is not available", c.select[Gateway].iterator.map(_.name).toSeq.sorted.mkString(","),
+        "high,low,standard")
+    }
+
+    deploy("StandardGateway", "DisabledGateway")() { c =>
+      check("§5.1.2", "a disabled alternative does not compete", attempt(c.select[Gateway].get.name), "standard")
+    }
+
+    deploy("StereotypedService", "MockGateway", "StandardGateway")() { c =>
+      val service = c.beanManager.getBeans(Reflection.typeOf[StereotypedService]).head
+      check("§2.8.1", "the stereotype's scope", service.scope.simpleName, "Singleton")
+      check("§2.8.1", "the stereotype's empty @Named gives the default name", service.name, Some("stereotypedService"))
+      check("§2.8.1", "the stereotype's @Alternative @Priority", attempt(c.select[Gateway].get.name), "mock")
+    }
+
+    deploy("Car", "Engine", "Labels")() { c =>
+      c.select[Car].get
+      check("§3.1.1", "a secondary @Inject constructor is the bean constructor", Log.take().filterNot(_ == "Engine created"),
+        Vector("secondary constructor label"))
+    }
+
+    deploy("Derived", "Engine")() { c =>
+      c.select[Derived].get
+      check("§5.5.2", "fields, then initializers, superclass first; @PostConstruct last, superclass first; an override without the annotation is no callback",
+        Log.take().filterNot(_ == "Engine created"),
+        Vector("Base.init after field=true", "Derived.init after field=true", "Base.postConstruct", "Derived.postConstruct"))
+    }
+
+    deploy("InheritsNothing", "InheritsPooled")() { c =>
+      check("§4.1", "@Singleton (no @Inherited) is not inherited", c.beanManager.getBeans(Reflection.typeOf[InheritsNothing]).head.scope.simpleName,
+        "Dependent")
+      check("§4.1", "a scope with @Inherited is inherited from the superclass",
+        c.beanManager.getBeans(Reflection.typeOf[InheritsPooled]).head.scope.simpleName, "Pooled")
+    }
+
+    deploy("UsesResource", "ResourceFactory")() { c =>
+      val user = c.select[UsesResource].get
+      check("§6.4.2", "the @Dependent receiver of a producer is destroyed after the call", Log.take(),
+        Vector("factory created", "factory destroyed"))
+      c.destroy(user)
+      check("§3.4", "destroying the user destroys its dependent product through the disposer, with a new receiver", Log.take(),
+        Vector("user destroyed", "factory created", "disposed resource 1", "factory destroyed"))
+    }
+
+    deploy("HasLogger", "Logger")() { c =>
+      val owner = c.select[HasLogger].get
+      check("§5.5.7", "InjectionPoint of a dependent bean: member, bean, type", owner.logger.where, "<init> in HasLogger type=Logger")
+      check("§5.5.7", "InjectionPoint without an injection point: no member, no bean", c.select[Logger].get.where, "- in - type=Logger")
+      c.destroy(owner)
+      check("§6.4.2", "dependents are destroyed after their parent's @PreDestroy", Log.take().filter(l => l.startsWith("owner") || l.contains("<init>")),
+        Vector("owner destroyed", "logger destroyed: <init> in HasLogger type=Logger"))
+    }
+
+    deploy("UsesTransient", "Temporary")() { c =>
+      c.select[UsesTransient].get
+      check("§6.4.2", "@TransientReference: destroyed when the constructor returns", Log.take(),
+        Vector("constructed with transient", "transient destroyed"))
+    }
+
+    deploy("Lookups", "StandardGateway", "LowGateway", "Engine")() { c =>
+      val l = c.select[Lookups].get
+      check("§5.6.1", "Instance.get applies alternatives", l.gateways.get.name, "low")
+      check("§5.6.1", "Instance iterates every available bean", l.gateways.iterator.size, 2)
+      check("§5.6.1", "select narrows the type", attempt(l.gateways.select[StandardGateway].get.name), "standard")
+      check("§5.6.1", "an unsatisfied select", Try(l.gateways.select(Named("none")).get).failed.toOption.map(_.getClass.getSimpleName),
+        Some(classOf[UnsatisfiedResolutionException].getSimpleName))
+      check("§5.6.1", "handles are lazy", { Log.take(); val h = l.gateways.handles.toSeq; (h.size, Log.take().size) }, (2, 0))
+      check("§5.6", "Provider.get creates a dependent instance", { l.provider.get; Log.take() }, Vector("Engine created"))
+    }
+
+    deploy("Observers", "Fires")() { c =>
+      val fires = c.select[Fires].get
+      fires.event.fire(Placed(1))
+      check("§9.5.2", "observers by priority, then by method; @Default only for unqualified events; EventMetadata", Log.take(),
+        Vector("priority 1: 1", "@Default: 1", "supertype: Placed(1)", "metadata qualifiers=Any,Default"))
+      fires.event.select(Important()).fire(Placed(2))
+      check("§9.3", "a qualified event reaches observers of a subset of its qualifiers", Log.take(),
+        Vector("priority 1: 2", "supertype: Placed(2)", "@Important: 2", "metadata qualifiers=Any,Important"))
+      Await.result(fires.event.fireAsync(Placed(3)), 10.seconds)
+      check("§9.5.1", "an asynchronous observer", Log.take(), Vector("async: 3"))
+    }
+
+    deploy("ConditionalReceiver", "Fires")() { c =>
+      val fires = c.select[Fires].get
+      fires.event.fire(Placed(1))
+      check("§9.4.4", "a conditional observer without an instance is not notified", Log.take(), Vector.empty)
+      c.select[ConditionalReceiver].get
+      fires.event.fire(Placed(2))
+      check("§9.4.4", "and is notified once its instance exists", Log.take(), Vector("conditional receiver created", "conditional: 2"))
+    }
+
+    val recorder = Recorder()
+    deploy("Vetoed", "Kept", "ShutdownWatcher")(recorder) { c =>
+      check("§11.5", "lifecycle events in the order of S §24.2", recorder.seen.toVector,
+        Vector("BeforeBeanDiscovery", "ProcessAnnotatedType Kept", "ProcessAnnotatedType ShutdownWatcher", "ProcessAnnotatedType Vetoed",
+          "AfterTypeDiscovery", "ProcessBean Kept", "ProcessBean ShutdownWatcher", "AfterBeanDiscovery", "ProcessBean Recorder",
+          "AfterDeploymentValidation"))
+      check("§11.5.6", "a vetoed type is no bean", c.beanManager.getBeans(Reflection.typeOf[Vetoed]).isEmpty, true)
+      check("§11.5.3", "a synthetic bean", attempt(c.select[String].select(Named("synthetic")).get), "made by an extension")
+      check("§11.3.1", "getExtension returns the instance given", c.beanManager.getExtension[Recorder] eq recorder, true)
+      check("§11.3.1", "CDI.current is the running container", CDI.current.beanManager eq c.beanManager, true)
+      c.select[ShutdownWatcher].get
+      Log.take()
+    }
+    check("§9.6.2, §11.5.5", "Shutdown, then the contexts, then BeforeShutdown", Log.take(),
+      Vector("Shutdown event", "singleton destroyed", "BeforeShutdown"))
+
+    deploy("Kept")() { c =>
+      check("§25.1 (Weld SE)", "with discovery disabled no extension is discovered (E-C16)",
+        Try(c.beanManager.getExtension[Recorder]).failed.toOption.map(_.getClass.getSimpleName), Some("IllegalArgumentException"))
+    }
+
+    results.toVector

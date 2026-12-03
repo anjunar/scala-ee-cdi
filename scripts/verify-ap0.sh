@@ -7,6 +7,8 @@
 #   check 12            cdiValidate passes ap0-lib (library level) and ap0-app, and fails ap0-broken with the same problems
 #   check 14            the forbidden-API scan (scripts/forbidden-api.sh); with --native also the agent trace
 #   check 15            cdiReport twice, byte for byte; with --native the native image's lines equal the JVM's
+#   phase C1 suites     scala-ee-cdi-tests (conformance by CDI section, negative suite): its lines equal
+#                       scala-ee-cdi-tests/expected.txt, with --native also as a native image
 #
 # Usage: scripts/verify-ap0.sh [--native]
 # Environment: SBT (default "sbt --server -batch"); NATIVE_IMAGE (default: native-image, else native-image.cmd).
@@ -67,6 +69,12 @@ cp "$report" "$out/cdi-report-2.txt"
 cmp "$out/cdi-report-1.txt" "$out/cdi-report-2.txt" || fail "the deployment report differs between two runs"
 echo "   byte-identical, $(wc -l < "$out/cdi-report-1.txt") lines"
 
+step "phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)"
+sbtrun "$out/tests-run.log" tests/run || fail "tests/run (a check failed: see $out/tests-run.log)"
+lines '^(S|N|T) ' "$out/tests-run.log" > "$out/tests-lines.txt"
+diff scala-ee-cdi-tests/expected.txt "$out/tests-lines.txt" || fail "test lines differ from scala-ee-cdi-tests/expected.txt"
+echo "   $(tail -1 "$out/tests-lines.txt")"
+
 if $native; then
   step "native image of the conformance program (no metadata file)"
   sbtrun "$out/classpath.log" ap0App/writeClasspath || fail "writeClasspath"
@@ -90,6 +98,17 @@ if $native; then
     META-INF/services/com.anjunar.scalaee.reflection.spi.MetadataModule \
     META-INF/services/com.anjunar.scalaee.reflection.spi.ReflectionProvider | sort > "$out/agent-expected.txt"
   diff "$out/agent-expected.txt" "$out/agent-resources.txt" || fail "the agent recorded other resources"
+
+  step "native image of the test suites"
+  sbtrun "$out/tests-classpath.log" tests/writeClasspath || fail "tests/writeClasspath"
+  "$tool" -cp "$(cat target/native/scala-ee-cdi-tests.cp)" -J-Xmx6g --exact-reachability-metadata -H:+ReportExceptionStackTraces \
+    -o target/native/tests com.anjunar.scalaee.cdi.tests.Suite > "$out/tests-native-build.log" 2>&1 \
+    || { tail -40 "$out/tests-native-build.log"; fail "native-image of the test suites"; }
+  texe="target/native/tests"; [ -f "$texe.exe" ] && texe="$texe.exe"
+  "$texe" -Dstdout.encoding=UTF-8 > "$out/tests-native-run.log" 2> "$out/tests-native-run.err" || fail "the native test program failed"
+  lines '^(S|N|T) ' "$out/tests-native-run.log" > "$out/tests-native-lines.txt"
+  diff scala-ee-cdi-tests/expected.txt "$out/tests-native-lines.txt" || fail "native test lines differ from the expected ones"
+  echo "   $(wc -l < "$out/tests-native-lines.txt") lines as expected"
 fi
 
 echo "verify-ap0: every check passed$($native && echo ' (with the native image)')"

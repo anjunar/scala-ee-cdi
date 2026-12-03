@@ -112,8 +112,10 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
   // ---- extensions and lifecycle events (10.1)
 
+  // As Weld SE (Weld.getExtensions: ServiceLoader only `if (discoveryEnabled)`, E-C16): with discovery disabled only the
+  // extensions given to the initializer are used, so that a test deployment contains nothing it did not name.
   private def discoverExtensions(): Seq[ExtensionBean[?]] =
-    val found = registry
+    val found = if !options.discovery then Seq.empty else registry
       .subtypesOf[Extension]
       .filter(d => d.kind == ClassKind.Object || (d.kind == ClassKind.Class && !d.modifiers.isAbstract))
       .sortBy(_.id.value)
@@ -354,7 +356,9 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       problems.error(Codes.ObjectScope, d.fullName, "an object is a @Singleton bean; the scope @" + attrs.scope.simpleName + " is not allowed (4.1)")
       None
     else
-      val injected  = d.properties.filter(has(_, Sym.Inject)).map(_.name) ++ d.methods.filter(has(_, Sym.Inject)).map(_.name)
+      // A member that also carries @Produces is reported once, by the producer rule (C118), not as injection here.
+      val injected  = d.properties.filter(p => has(p, Sym.Inject) && !has(p, Sym.Produces)).map(_.name) ++
+        d.methods.filter(m => has(m, Sym.Inject) && !has(m, Sym.Produces)).map(_.name)
       val callbacks = d.methods.filter(m => has(m, Sym.PostConstruct) || has(m, Sym.PreDestroy)).map(_.name)
       if injected.nonEmpty then
         problems.error(Codes.ObjectCallback, d.fullName, "an object has no injection: the JVM initialises it (4.1): " + injected.mkString(", "))
@@ -397,10 +401,11 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         None
       else Some((depthOf(p), 0, InjectionStep.Field(p, ip(p.tpe, p.declaredAnnotations, Some(p), Some(p), subject + "." + p.name, Some(p.name)))))
     }
-    val initializers = d.methods.filter(m => has(m, Sym.Inject) && !m.modifiers.isAbstract).flatMap { m =>
+    // A method with @Inject and @Produces is reported once, by the producer rule (C118).
+    val initializers = d.methods.filter(m => has(m, Sym.Inject) && !m.modifiers.isAbstract && !has(m, Sym.Produces)).flatMap { m =>
       val s = subject + "." + m.name
-      if m.typeParameters.nonEmpty || m.parameters.exists(p => isEventParameter(p) || has(p, Sym.Disposes)) || has(m, Sym.Produces) then
-        problems.error(Codes.InitializerParameters, s, "an initializer method must not be generic, a producer, a disposer or an observer (S §3.7)")
+      if m.typeParameters.nonEmpty || m.parameters.exists(p => isEventParameter(p) || has(p, Sym.Disposes)) then
+        problems.error(Codes.InitializerParameters, s, "an initializer method must not be generic, a disposer or an observer (S §3.7)")
         None
       else if !invocable(s, m) then None
       else Some((depthOf(m), 1, InjectionStep.Initializer(m, m.parameters.map(p => parameterIp(p, m, s)))))
@@ -409,7 +414,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
     def callbacks(annotation: SymbolId): Seq[Method[Any]] =
       val found = d.methods.filter(has(_, annotation))
-      for (owner, ms) <- found.groupBy(_.declaringClass.id.value) if ms.size > 1 do
+      for (owner, ms) <- found.groupBy(_.declaringClass.fullName) if ms.size > 1 do
         problems.error(Codes.TwoCallbacks, owner, "more than one @" + annotation.simpleName + " method: " + ms.map(_.name).mkString(", "))
       for m <- found if m.parameters.nonEmpty do
         problems.error(Codes.TwoCallbacks, subject + "." + m.name, "a @" + annotation.simpleName + " method takes no parameters")
@@ -432,18 +437,24 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       fieldName: Option[String]
   ): InjectionPointImpl =
     val qualifiers = anns.filter(meta.isQualifier)
-    for a <- qualifiers if a.annotationType == Sym.Named && meta.namedValue(a).isEmpty && fieldName.isEmpty do
+    val namedWithoutValue = qualifiers.exists(a => a.annotationType == Sym.Named && meta.namedValue(a).isEmpty) && fieldName.isEmpty
+    if namedWithoutValue then
       problems.error(Codes.NamedWithoutValue, subject, "@Named without a value is allowed on an injected field only (S §3.11)")
     val keys = qualifiers.map(a => meta.key(a, fieldName.getOrElse(""))).toSet
     val shown = qualifiers.map { a =>
       if a.annotationType == Sym.Named then meta.namedAnnotation(meta.namedValue(a).orElse(fieldName).getOrElse("")) else a
     }
-    InjectionPointImpl(tpe, shown, keys, member, annotated, subject, anns.exists(_.annotationType == Sym.TransientReference), () => meta.defaultAnnotation)
+    val result =
+      InjectionPointImpl(tpe, shown, keys, member, annotated, subject, anns.exists(_.annotationType == Sym.TransientReference), () => meta.defaultAnnotation)
+    result.invalid = namedWithoutValue
+    result
 
   private def parameterIp(p: Parameter, owner: Executable, subject: String): InjectionPointImpl =
+    val created = ip(p.tpe, p.declaredAnnotations, Some(owner), Some(p), subject + "(" + p.name + ")", None)
     if p.isByName then
       problems.error(Codes.ByNameParameter, subject + "(" + p.name + ")", "a by-name parameter is not an injection point; use Provider[T] (6.1)")
-    ip(p.tpe, p.declaredAnnotations, Some(owner), Some(p), subject + "(" + p.name + ")", None)
+      created.invalid = true
+    created
 
   // ---- producers and disposers (6.7)
 
@@ -629,6 +640,9 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         problems.error(Codes.BuiltInTypeArgument, ip.subject, what + " needs an actual type argument, not " + ip.tpe.show + " (S §5.6)")
 
   private def resolveTarget(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
+    if !ip.invalid then resolveValid(ip, owner)
+
+  private def resolveValid(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
     types.key(ip.tpe) match
       case Some(s) if s == Sym.Instance || s == Sym.Provider => builtInArgument(ip, s.simpleName)(Target.ToInstance(_))
       case Some(s) if s == Sym.Event                         => builtInArgument(ip, "Event")(Target.ToEvent(_))

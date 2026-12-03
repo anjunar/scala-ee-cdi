@@ -1,0 +1,83 @@
+S §2.2.1 ok bean types of a case class: its class, supertypes with arguments, AnyRef and Any, no markers: Any,JpaUsers,Object,Repository[String],UserRepository
+S §2.2.1 ok a primitive producer satisfies its box: 42
+S §2.2.2 ok @Typed keeps the listed type: true
+S §2.2.2 ok @Typed removes the others: true
+S §5.2.6 ok qualifier members compared, @Nonbinding ignored: eu
+S §5.2.6 ok another member value: us
+S §5.2.6 ok no bean with that member value: true
+S §2.3.1 ok qualified beans have no @Default: true
+S §2.3.1 ok every bean has @Any: 2
+S §3.9 ok default name of a managed bean: 1
+S §3.9 ok explicit name: 1
+S §2.3.1 ok a bean with only @Named has @Default: true
+S §5.2.2 ok the alternative with the highest priority wins: high
+S §5.1.2 ok an alternative without priority is not available: high,low,standard
+S §5.1.2 ok a disabled alternative does not compete: standard
+S §2.8.1 ok the stereotype's scope: Singleton
+S §2.8.1 ok the stereotype's empty @Named gives the default name: Some(stereotypedService)
+S §2.8.1 ok the stereotype's @Alternative @Priority: mock
+S §3.1.1 ok a secondary @Inject constructor is the bean constructor: Vector(secondary constructor label)
+S §5.5.2 ok fields, then initializers, superclass first; @PostConstruct last, superclass first; an override without the annotation is no callback: Vector(Base.init after field=true, Derived.init after field=true, Base.postConstruct, Derived.postConstruct)
+S §4.1 ok @Singleton (no @Inherited) is not inherited: Dependent
+S §4.1 ok a scope with @Inherited is inherited from the superclass: Pooled
+S §6.4.2 ok the @Dependent receiver of a producer is destroyed after the call: Vector(factory created, factory destroyed)
+S §3.4 ok destroying the user destroys its dependent product through the disposer, with a new receiver: Vector(user destroyed, factory created, disposed resource 1, factory destroyed)
+S §5.5.7 ok InjectionPoint of a dependent bean: member, bean, type: <init> in HasLogger type=Logger
+S §5.5.7 ok InjectionPoint without an injection point: no member, no bean: - in - type=Logger
+S §6.4.2 ok dependents are destroyed after their parent's @PreDestroy: Vector(owner destroyed, logger destroyed: <init> in HasLogger type=Logger)
+S §6.4.2 ok @TransientReference: destroyed when the constructor returns: Vector(constructed with transient, transient destroyed)
+S §5.6.1 ok Instance.get applies alternatives: low
+S §5.6.1 ok Instance iterates every available bean: 2
+S §5.6.1 ok select narrows the type: standard
+S §5.6.1 ok an unsatisfied select: Some(UnsatisfiedResolutionException)
+S §5.6.1 ok handles are lazy: (2,0)
+S §5.6 ok Provider.get creates a dependent instance: Vector(Engine created)
+S §9.5.2 ok observers by priority, then by method; @Default only for unqualified events; EventMetadata: Vector(priority 1: 1, @Default: 1, supertype: Placed(1), metadata qualifiers=Any,Default)
+S §9.3 ok a qualified event reaches observers of a subset of its qualifiers: Vector(priority 1: 2, supertype: Placed(2), @Important: 2, metadata qualifiers=Any,Important)
+S §9.5.1 ok an asynchronous observer: Vector(async: 3)
+S §9.4.4 ok a conditional observer without an instance is not notified: Vector()
+S §9.4.4 ok and is notified once its instance exists: Vector(conditional receiver created, conditional: 2)
+S §11.5 ok lifecycle events in the order of S §24.2: Vector(BeforeBeanDiscovery, ProcessAnnotatedType Kept, ProcessAnnotatedType ShutdownWatcher, ProcessAnnotatedType Vetoed, AfterTypeDiscovery, ProcessBean Kept, ProcessBean ShutdownWatcher, AfterBeanDiscovery, ProcessBean Recorder, AfterDeploymentValidation)
+S §11.5.6 ok a vetoed type is no bean: true
+S §11.5.3 ok a synthetic bean: made by an extension
+S §11.3.1 ok getExtension returns the instance given: true
+S §11.3.1 ok CDI.current is the running container: true
+S §9.6.2, §11.5.5 ok Shutdown, then the contexts, then BeforeShutdown: Vector(Shutdown event, singleton destroyed, BeforeShutdown)
+S §25.1 (Weld SE) ok with discovery disabled no extension is discovered (E-C16): Some(IllegalArgumentException)
+N C101 ok two @Inject constructors (S §3.1.1) bootstrap=[C101] validate=[C101] subject=com.anjunar.scalaee.cdi.tests.negative.C101TwoInjectConstructors
+N C102 ok producer with a wildcard in its result type (S §3.2) bootstrap=[C102] validate=[C102] subject=com.anjunar.scalaee.cdi.tests.negative.C102Factory.anything
+N C103 ok @Inject on a val (S §3.6) bootstrap=[C103] validate=[C103] subject=com.anjunar.scalaee.cdi.tests.negative.C103InjectVal.service
+N C104 ok type variable in the result of a producer that is not @Dependent (S §3.2) bootstrap=[C104] validate=[C104] subject=com.anjunar.scalaee.cdi.tests.negative.C104Factory.list
+N C105 ok disposer with two @Disposes parameters (S §3.4) bootstrap=[C105] validate=[C105] subject=com.anjunar.scalaee.cdi.tests.negative.C105Factory.dispose
+N C106 ok disposer without a producer (S §3.4.2) bootstrap=[C106] validate=[C106] subject=com.anjunar.scalaee.cdi.tests.negative.C106Disposer.dispose
+N C107 ok two scopes on one class (S §2.4.3) bootstrap=[C107] validate=[C107] subject=com.anjunar.scalaee.cdi.tests.negative.C107TwoScopes
+N C108 ok object with another scope than @Singleton (4.1) bootstrap=[C108] validate=[C108] subject=com.anjunar.scalaee.cdi.tests.negative.C108DependentObject
+N C109 ok InjectionPoint in a bean that is not @Dependent (S §5.5.7) bootstrap=[C109] validate=[C109] subject=com.anjunar.scalaee.cdi.tests.negative.C109SingletonWithInjectionPoint(ip)
+N C110 ok by-name constructor parameter (6.1) bootstrap=[C110] validate=[C110] subject=com.anjunar.scalaee.cdi.tests.negative.C110ByName(service)
+N C111 ok constructor without a dispatch case: opaque-typed parameter (RR-20) bootstrap=[C111] validate=[C111] subject=com.anjunar.scalaee.cdi.tests.negative.C111OpaqueParameter
+N C112 ok two @PostConstruct methods in one class (Interceptors 2.2 §2.7) bootstrap=[C112] validate=[C112] subject=com.anjunar.scalaee.cdi.tests.negative.C112TwoPostConstructs
+N C113 ok observer method with two event parameters (S §9.4) bootstrap=[C113] validate=[C113] subject=com.anjunar.scalaee.cdi.tests.negative.C113TwoEventParameters.on
+N C114 ok conditional observer of a @Dependent bean (S §9.4.4) bootstrap=[C114] validate=[C114] subject=com.anjunar.scalaee.cdi.tests.negative.C114ConditionalDependent.on
+N C115 ok no described constructor (6.2) bootstrap=[C115] validate=[C115] subject=com.anjunar.scalaee.cdi.tests.negative.C115PrivateConstructor
+N C116 ok lifecycle callback on an object (4.1) bootstrap=[C116] validate=[C116] subject=com.anjunar.scalaee.cdi.tests.negative.C116ObjectCallback
+N C117 ok generic class that is not @Dependent (S §3.1) bootstrap=[C117] validate=[C117] subject=com.anjunar.scalaee.cdi.tests.negative.C117Generic
+N C118 ok producer method of an object that is also an initializer (S §3.2) bootstrap=[C118] validate=[C118] subject=com.anjunar.scalaee.cdi.tests.negative.C118Factory.text
+N C118 ok producer method of a class that is also an initializer (S §3.2) bootstrap=[C118] validate=[C118] subject=com.anjunar.scalaee.cdi.tests.negative.C118ClassFactory.text
+N C120 ok Instance without an actual type argument (S §5.6) bootstrap=[C120] validate=[C120] subject=com.anjunar.scalaee.cdi.tests.negative.C120RawInstance(all)
+N C121 ok @Named without a value on a constructor parameter (S §3.11) bootstrap=[C121] validate=[C121] subject=com.anjunar.scalaee.cdi.tests.negative.C121NamedParameter(service)
+N C122 ok two disposers for one producer (S §3.4.2) bootstrap=[C122] validate=[C122] subject=com.anjunar.scalaee.cdi.tests.negative.C122Factory.text
+N C123 ok generic initializer method (S §3.7) bootstrap=[C123] validate=[C123] subject=com.anjunar.scalaee.cdi.tests.negative.C123GenericInitializer.init
+N C124 ok @Typed naming a class that is no bean type (S §2.2.2) bootstrap=[C124] validate=[C124] subject=com.anjunar.scalaee.cdi.tests.negative.C124TypedForeign
+N C190 ok normal scope before phase C2 bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalScoped
+N C190 ok interceptor before phase C1 M2 bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190Interceptor
+N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validate=[C191] subject=com.anjunar.scalaee.cdi.tests.NegativeSuite$$anon$1
+N C192 ok lifecycle observer that injects something else than BeanManager (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192InjectingExtension.on(text)
+N C192 ok lifecycle observer that throws (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ThrowingExtension.on
+N C199 ok definition error added by an extension (S §11.5.3) bootstrap=[C199] validate=[C199] subject=com.anjunar.scalaee.cdi.tests.negative.C199Extension
+N C201 ok unsatisfied dependency (S §5.2.2) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C201Car(engine)
+N C202 ok ambiguous dependency (S §5.2.2) bootstrap=[C202] validate=[C202] subject=com.anjunar.scalaee.cdi.tests.negative.C202Axle(wheel)
+N C203 ok cycle of pseudo-scoped beans (6.9) bootstrap=[C203] validate=[C203] subject=com.anjunar.scalaee.cdi.tests.negative.C203Chicken
+N C204 ok bounded wildcard, not decidable before Reflection phase 4 (5.3) bootstrap=[C204] validate=[C204] subject=com.anjunar.scalaee.cdi.tests.negative.C204BoundedWildcard(box)
+N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
+N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
+T summary conformance=46 failed=0 negative=36 failed=0

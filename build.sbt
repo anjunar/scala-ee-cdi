@@ -25,7 +25,7 @@ val reflectionRelease = "0.1.0-SNAPSHOT"
 
 lazy val root = project
   .in(file("."))
-  .aggregate(annotation, api, runtime, validator, ap0Lib, ap0App, ap0Broken, ap0Synth)
+  .aggregate(annotation, api, runtime, validator, tests, ap0Lib, ap0App, ap0Broken, ap0Synth)
   .settings(
     name           := "scala-ee-cdi-build",
     publish / skip := true
@@ -135,4 +135,17 @@ lazy val ap0Synth = project
     cdiApplication      := true,
     Compile / mainClass := Some("synth.Measure"),
     Compile / sourceGenerators += Def.task(SynthGen.generate((Compile / sourceManaged).value / "synth")).taskValue
+  )
+
+// The conformance and negative suites of phase C1 (12.1, 18.3, 18.4 M1): fixtures and one program, JVM and native image.
+// Its fixtures are broken on purpose, so it enables Reflection's plugin, not CdiPlugin: nothing validates the module as
+// a whole; every case selects its own deployment.
+lazy val tests = project
+  .in(file("scala-ee-cdi-tests"))
+  .dependsOn(api, runtime)
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(fixtureRun)
+  .settings(
+    name                := "scala-ee-cdi-tests",
+    Compile / mainClass := Some("com.anjunar.scalaee.cdi.tests.Suite")
   )

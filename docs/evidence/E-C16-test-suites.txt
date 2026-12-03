@@ -1,0 +1,69 @@
+E-C16, 2026-12-03, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash,
+Scala EE Reflection 0.1.0-SNAPSHOT (master cf90778).
+
+What: phase C1, milestone M1 (architecture document 18.4): the conformance suite by CDI 4.1 section and the negative
+suite, one case per code of the diagnostic catalogue; and Weld SE's extension loading with discovery disabled, which
+the test cases' isolation depends on.
+
+== Weld SE: extensions with discovery disabled (source) ==
+Source: https://raw.githubusercontent.com/weld/core/master/environments/se/core/src/main/java/org/jboss/weld/environment/se/Weld.java,
+read on 2026-12-03 through a fetching agent, method getExtensions():
+  protected Iterable<Metadata<Extension>> getExtensions() {
+      Set<Metadata<Extension>> result = new HashSet<Metadata<Extension>>();
+      if (discoveryEnabled) {
+          Iterables.addAll(result, loadExtensions(resourceLoader));
+      }
+      if (!extensions.isEmpty()) {
+          result.addAll(extensions);
+      }
+  (loadExtensions is ServiceLoader.load(Extension.class, resourceLoader); Weld adds its own synthetic extensions
+  besides.) disableDiscovery()'s Javadoc speaks of the synthetic bean archive only.
+Finding: with discovery disabled Weld SE loads only the extensions added explicitly. Architecture 10.1 had assumed the
+opposite [A]; the bootstrap followed the assumption. Changed: Bootstrap.discoverExtensions queries the registry only
+when discovery is enabled; 10.1 now says so with [V].
+
+== The suites ==
+Module scala-ee-cdi-tests (12.1), program com.anjunar.scalaee.cdi.tests.Suite, expected output
+scala-ee-cdi-tests/expected.txt (83 lines). Every case bootstraps its own deployment:
+SeContainerInitializer().disableDiscovery().addBeanClasses(...).addExtensions(...). Each negative case is also run
+through Validation.runSelected, the entry point cdiValidate's forked JVM uses, with the same selection (the validator
+accepts the same selection as --classes).
+  Conformance: 46 checks, lines "S <section> ok <rule>: <observed>", sections §2.2.1, §2.2.2, §2.3.1, §2.8.1, §3.1.1,
+  §3.4, §3.9, §4.1, §5.1.2, §5.2.2, §5.2.6, §5.5.2, §5.5.7, §5.6, §5.6.1, §6.4.2, §9.3, §9.4.4, §9.5.1, §9.5.2, §9.6.2,
+  §11.3.1, §11.5, §11.5.3, §11.5.5, §11.5.6, §25.1.
+  Negative: 36 cases, lines "N <code> ok <title> bootstrap=[codes] validate=[codes] subject=...", covering C101 to
+  C124 (C119 is not assigned), C190 (normal scope, interceptor), C191, C192 (two), C199, C201 to C204, C299 and the
+  warning C301. Not covered: C302, which only discovery produces; ap0/app covers it (E-C10).
+
+First runs (sbt "tests/run"):
+  1. 34 of 35 negative cases ok. FAIL: C118 (`@Produces @Inject` on a member of a @Singleton object) reported as C116
+     ("an object has no injection"), because the object check dropped the bean before the producer rule ran. The same
+     member of a class would have been reported twice, as C123 (initializer) and C118 (producer). C112's subject was a
+     SymbolId (com/.../C112TwoPostConstructs#) instead of the full name.
+     Fixed in Bootstrap: a member with @Produces counts neither as injection of an object nor as an initializer; only
+     the producer rule reports it (C118). Callback subjects use the declaring class's full name. A second C118 case with
+     a class was added.
+  2. Before that, while writing the cases: a by-name parameter (C110) or @Named without value on a parameter (C121)
+     would also have produced C204 or C201 for the same injection point. Fixed: such an injection point is marked
+     invalid and validation does not resolve it.
+  3. Then: conformance 46 of 46, negative 36 of 36.
+
+Native image: native-image.cmd -cp <target/native/scala-ee-cdi-tests.cp> -J-Xmx8g --exact-reachability-metadata
+-H:+ReportExceptionStackTraces -o target\native\tests com.anjunar.scalaee.cdi.tests.Suite; build-exit=0; tests.exe exit 0,
+its 83 lines identical to scala-ee-cdi-tests/expected.txt.
+
+== Everything together ==
+scripts/verify-ap0.sh now also runs the suites (JVM; with --native as a native image, stdout.encoding=UTF-8 for the "§").
+Command (Git Bash): scripts/verify-ap0.sh --native; output docs/evidence/E-C16-verify-local.txt:
+  every AP0 check as in E-C15, the forbidden-API scan over 244 classes, "T summary conformance=46 failed=0
+  negative=36 failed=0", the native test program's 83 lines as expected; "verify-ap0: every check passed (with the
+  native image)"; real 2m36.689s, exit 0. The CI workflow runs the same script.
+
+Findings:
+1. Every code of the diagnostic catalogue but the discovery-only C302 has a negative case, checked at run time and
+   through the validation entry point (18.2, phase C1: "every definition error and deployment problem of the catalogue
+   has a negative test, at bootstrap and in cdiValidate").
+2. The suites found four defects of AP0's bootstrap, all fixed: a wrong code (C118 as C116), a double report
+   (C118 and C123), cascades after a definition error of an injection point, and extension discovery with discovery
+   disabled against Weld SE's behaviour.
+3. The suites run identically on the JVM and in a native image without metadata.

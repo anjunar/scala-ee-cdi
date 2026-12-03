@@ -79,9 +79,17 @@ object Validation:
   def run(level: Level): Seq[Diagnostic] = runWithReport(level).diagnostics
 
   /** The diagnostics and the beans of a validation bootstrap; `beans` are lines in a stable order, for `cdiReport`. */
-  def runWithReport(level: Level): ValidationResult =
+  def runWithReport(level: Level): ValidationResult = runWithReport(level, Options())
+
+  /** A validation bootstrap of a selected deployment, as `SeContainerInitializer.disableDiscovery().addBeanClasses(...)
+    * .addExtensions(...)` selects it: the negative suite checks each case both ways (18.4, M1).
+    */
+  def runSelected(level: Level, beanClasses: Seq[ClassDescriptor[?]], extensions: Seq[Extension]): ValidationResult =
+    runWithReport(level, Options(discovery = false, beanClasses = beanClasses, extensions = extensions))
+
+  private def runWithReport(level: Level, options: Options): ValidationResult =
     val rt       = Runtime(Reflection.registry, BootstrapMode.Validate)
-    val problems = Bootstrap(rt, Options(), level).run()
+    val problems = Bootstrap(rt, options, level).run()
     ValidationResult(problems.all, rt.beans.map(b => b.kind + " " + b.id + " " + b.attributes.typeSeq.map(_.show).mkString("[", ", ", "]")).sorted)
 
   /** Throws [[DeploymentException]] when a deployment problem is among the errors, else [[DefinitionException]] when

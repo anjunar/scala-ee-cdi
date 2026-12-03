@@ -1,0 +1,149 @@
+package com.anjunar.scalaee.cdi.tests.negative
+
+import com.anjunar.scalaee.annotation.PostConstruct
+import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent}
+import com.anjunar.scalaee.cdi.event.{Observes, Reception}
+import com.anjunar.scalaee.cdi.inject.*
+import com.anjunar.scalaee.cdi.interceptor.Interceptor
+import com.anjunar.scalaee.cdi.spi.*
+
+// The fixtures of the negative suite (architecture document 18.3, 18.4 M1): for each code of the diagnostic catalogue
+// (17.9) the smallest deployment that has that problem and no other. Each case selects its classes explicitly
+// (discovery disabled), so the problems of one case never reach another.
+
+trait Service
+@Dependent class ServiceImpl extends Service
+
+// C101: two @Inject constructors (S §3.1.1)
+@Dependent class C101TwoInjectConstructors(val n: Int):
+  @Inject def this(s: Service) = this(1)
+  @Inject def this(s: Service, flag: Boolean) = this(2)
+
+// C102: a producer whose result type contains a wildcard (S §3.2)
+@Singleton object C102Factory:
+  @Produces def anything: List[?] = Nil
+
+// C103: @Inject on a val (S §3.6)
+@Dependent class C103InjectVal:
+  @Inject val service: Service = ServiceImpl()
+
+// C104: a type variable in the result of a producer that is not @Dependent (S §3.2)
+@Singleton object C104Factory:
+  @Produces @Singleton def list[T]: List[T] = Nil
+
+// C105: a disposer with two @Disposes parameters (S §3.4)
+@Singleton object C105Factory:
+  @Produces def text: String                                         = "x"
+  def dispose(@Disposes a: String, @Disposes b: String): Unit        = ()
+
+// C106: a disposer without a producer (S §3.4.2)
+@Singleton object C106Disposer:
+  def dispose(@Disposes service: Service): Unit = ()
+
+// C107: two scopes on one class (S §2.4.3)
+@Dependent @Singleton class C107TwoScopes
+
+// C108: an object with another scope than @Singleton (4.1)
+@Dependent object C108DependentObject
+
+// C109: InjectionPoint injected into a bean that is not @Dependent (S §5.5.7)
+@Singleton class C109SingletonWithInjectionPoint(val ip: InjectionPoint)
+
+// C110: a by-name constructor parameter (6.1)
+@Dependent class C110ByName(service: => Service):
+  def get: Service = service
+
+// C111: a constructor Reflection cannot dispatch: a parameter of opaque type (E-C8, RR-20)
+object C111Types:
+  opaque type Url = String
+  def url(s: String): Url = s
+@Dependent class C111OpaqueParameter(val url: C111Types.Url)
+
+// C112: two @PostConstruct methods in one class (Interceptors 2.2 §2.7)
+@Dependent class C112TwoPostConstructs:
+  @PostConstruct def first(): Unit  = ()
+  @PostConstruct def second(): Unit = ()
+
+// C113: an observer method with two event parameters (S §9.4)
+@Dependent class C113TwoEventParameters:
+  def on(@Observes a: String, @Observes b: String): Unit = ()
+
+// C114: a conditional observer of a @Dependent bean (S §9.4.4)
+@Dependent class C114ConditionalDependent:
+  def on(@Observes(notifyObserver = Reception.IfExists) event: String): Unit = ()
+
+// C115: no described constructor: a private one without `derives PrivateAccess` (6.2)
+@Dependent class C115PrivateConstructor private ()
+
+// C116: a lifecycle callback on an object (4.1)
+@Singleton object C116ObjectCallback:
+  @PostConstruct def init(): Unit = ()
+
+// C117: a generic class that is not @Dependent (S §3.1)
+@Singleton class C117Generic[T]
+
+// C118: a producer method that is also an initializer (S §3.2)
+@Singleton object C118Factory:
+  @Produces @Inject def text(service: Service): String = "x"
+@Singleton class C118ClassFactory:
+  @Produces @Inject def text(service: Service): String = "x"
+
+// C120: Instance without an actual type argument (S §5.6)
+@Dependent class C120RawInstance(val all: Instance[?])
+
+// C121: @Named without a value on a constructor parameter (S §3.11)
+@Dependent class C121NamedParameter(@Named service: Service)
+
+// C122: two disposers for one producer (S §3.4.2)
+@Singleton object C122Factory:
+  @Produces def text: String                    = "x"
+  def first(@Disposes text: String): Unit       = ()
+  def second(@Disposes text: String): Unit      = ()
+
+// C123: a generic initializer method (S §3.7)
+@Dependent class C123GenericInitializer:
+  @Inject def init[T](value: T): Unit = ()
+
+// C124: @Typed naming a class that is not a bean type (S §2.2.2)
+@Typed(classOf[Service]) @Dependent class C124TypedForeign
+
+// C190: features of later phases: a normal scope, an interceptor
+@ApplicationScoped class C190NormalScoped
+@Interceptor class C190Interceptor
+
+// C192: lifecycle observers: one that injects something else than BeanManager, one that throws (S §11.5)
+final class C192InjectingExtension extends Extension:
+  def on(@Observes event: BeforeBeanDiscovery, text: String): Unit = ()
+final class C192ThrowingExtension extends Extension:
+  def on(@Observes event: AfterTypeDiscovery): Unit = throw new IllegalStateException("boom")
+
+// C199 and C299: problems added by an extension (S §11.5.3, §11.5.4)
+final class C199Extension extends Extension:
+  def on(@Observes event: AfterBeanDiscovery): Unit = event.addDefinitionError(new IllegalArgumentException("added C199"))
+final class C299Extension extends Extension:
+  def on(@Observes event: AfterDeploymentValidation): Unit = event.addDeploymentProblem(new IllegalStateException("added C299"))
+
+// C201: an unsatisfied dependency (S §5.2.2)
+trait Engine
+@Dependent class C201Car(val engine: Engine)
+
+// C202: an ambiguous dependency (S §5.2.2)
+trait Wheel
+@Dependent class FrontWheel extends Wheel
+@Dependent class BackWheel  extends Wheel
+@Dependent class C202Axle(val wheel: Wheel)
+
+// C203: a cycle of pseudo-scoped beans (6.9)
+@Singleton class C203Chicken(val egg: C203Egg)
+@Dependent class C203Egg(val chicken: C203Chicken)
+
+// C204: an injection point with a bounded wildcard, not decidable before Reflection phase 4 (5.3, ADR-C07)
+trait Animal
+final class Dog extends Animal
+trait Box[T]
+@Dependent class DogBox extends Box[Dog]
+@Dependent class C204BoundedWildcard(val box: Box[? <: Animal])
+
+// C301: a CDI annotation on a trait (4.8), warning
+@Dependent trait C301AnnotatedTrait
+@Dependent class C301Implementation extends C301AnnotatedTrait
