@@ -2,6 +2,9 @@ package com.anjunar.scalaee.cdi.runtime
 
 import java.util.concurrent.ConcurrentHashMap
 
+import scala.collection.mutable
+import scala.collection.mutable.ArrayBuffer
+
 import com.anjunar.scalaee.reflection.{SymbolId, Type}
 
 /** The outcome of typesafe resolution (S §5.2). */
@@ -12,7 +15,7 @@ private[runtime] enum Resolution:
   case Undecidable(reasons: Seq[String])
 
 /** The beans that match a required type and qualifiers before alternatives are applied, and the candidates whose
-  * assignability is not decidable before Reflection's phase 4.
+  * assignability Reflection's conformance cannot decide (5.3).
   */
 private[runtime] final case class Matches(beans: Seq[BeanImpl[?]], undecidable: Seq[String])
 
@@ -25,10 +28,15 @@ private[runtime] final class Resolver(types: Types, beans: Seq[BeanImpl[?]]):
 
   private val available: Seq[BeanImpl[?]] = beans.filter(_.isEnabled)
 
-  private val index: Map[SymbolId, Seq[(BeanImpl[?], Type)]] =
-    available
-      .flatMap(b => b.attributes.typeSeq.flatMap(t => types.key(t).map(k => (k, (b, t)))))
-      .groupMap(_._1)(_._2)
+  // One pass over every bean type (E-C34): indexed by its class symbol (most keys have one or two beans, hence the small
+  // buffers), or, without one (unions and other structural types), kept apart and matched by equality (5.1). Read-only
+  // once built; the resolver is published through a volatile field.
+  private val index   = mutable.HashMap.empty[SymbolId, ArrayBuffer[(BeanImpl[?], Type)]]
+  private val unkeyed = ArrayBuffer.empty[(BeanImpl[?], Type)]
+  for b <- available; t <- b.attributes.typeSeq do
+    types.key(t) match
+      case Some(k) => index.getOrElseUpdate(k, new ArrayBuffer(2)) += ((b, t))
+      case None    => unkeyed += ((b, types.normalize(t)))
 
   private val matchCache   = new ConcurrentHashMap[(Type, Set[QualifierKey]), Matches]()
   private val resolveCache = new ConcurrentHashMap[(Type, Set[QualifierKey]), Resolution]()
@@ -46,24 +54,36 @@ private[runtime] final class Resolver(types: Types, beans: Seq[BeanImpl[?]]):
       result
 
   private def compute(requiredType: Type, required: Set[QualifierKey]): Matches =
-    val normalized = types.normalize(requiredType)
-    types.key(normalized) match
-      case None =>
-        Matches(Seq.empty, Seq("the required type " + requiredType.show + " is not supported before Reflection phase 4"))
-      case Some(k) =>
-        val byBean = index.getOrElse(k, Seq.empty).groupMap(_._1)(_._2).toSeq.sortBy(_._1.id)
-        val decided = byBean.map { (bean, beanTypes) =>
-          val answers = beanTypes.map(t => types.assignable(t, normalized))
-          val answer =
-            if answers.exists(_.isYes) then Assignable.Yes
-            else answers.collectFirst { case u: Assignable.Undecidable => u }.getOrElse(Assignable.No)
-          (bean, answer)
-        }
-        val qualified = decided.filter((bean, _) => required.subsetOf(bean.attributes.keys))
-        Matches(
-          qualified.collect { case (b, Assignable.Yes) => b },
-          qualified.collect { case (b, Assignable.Undecidable(reason)) => b.id + ": " + reason }
-        )
+    val decided = candidates(types.normalize(requiredType)).toSeq.sortBy(_._1.id)
+    val qualified = decided.filter((bean, _) => required.subsetOf(bean.attributes.keys))
+    Matches(
+      qualified.collect { case (b, Assignable.Yes) => b },
+      qualified.collect { case (b, Assignable.Undecidable(reason)) => b.id + ": " + reason }
+    )
+
+  /** Every bean that may have a bean type assignable to `normalized`, with the answer for its best bean type: one
+    * `Yes` decides, else one `Undecidable`. An intersection `A & B` needs each member satisfied by some bean type of the
+    * same bean (5.3); a type without a class is satisfied by an equal bean type only (5.1).
+    */
+  private def candidates(normalized: Type): Map[BeanImpl[?], Assignable] = normalized match
+    case Type.Intersection(ms) =>
+      val perMember = ms.map(candidates)
+      perMember.headOption.fold(Map.empty)(_.keySet.filter(b => perMember.forall(_.contains(b))).map(b => b -> Assignable.all(perMember.map(_(b)))).toMap)
+    case _ =>
+      types.key(normalized) match
+        case None => unkeyed.collect { case (b, t) if t == normalized => b -> Assignable.Yes }.toMap
+        case Some(k) =>
+          index.get(k) match
+            case None => Map.empty
+            case Some(entries) =>
+              // Per bean the disjunction over its bean types under this key; a `Yes` spares the rest.
+              val answers = mutable.HashMap.empty[BeanImpl[?], Assignable]
+              for (bean, t) <- entries do
+                answers.updateWith(bean) {
+                  case None       => Some(types.assignable(t, normalized))
+                  case Some(prev) => Some(prev || types.assignable(t, normalized))
+                }
+              answers.toMap
 
   /** Resolution with alternative selection (S §5.2.2). */
   def resolve(requiredType: Type, required: Set[QualifierKey]): Resolution =
@@ -95,8 +115,9 @@ private[runtime] final class Resolver(types: Types, beans: Seq[BeanImpl[?]]):
   /** The available beans with this name (S §5.3). */
   def byName(name: String): Seq[BeanImpl[?]] = available.filter(_.name.contains(name))
 
-/** Observer resolution (S §9.3, 8.1): the observed type assignable from one of the event types, and the observer's
-  * qualifiers a subset of the event's. Synchronous observers in priority order, then by method, so that the order never
+/** Observer resolution (S §9.3, 8.1): one of the event types assignable to the observed type by S §9.3.1, and the
+  * observer's qualifiers a subset of the event's. Where that is not decidable for an event, `resolve` throws
+  * `IllegalArgumentException` with Reflection's reason instead of leaving the observer out (5.3, ADR-C07). Synchronous observers in priority order, then by method, so that the order never
   * depends on discovery (8.1).
   */
 private[runtime] final class ObserverResolver(types: Types, observers: Seq[ObserverBase]):
@@ -114,8 +135,17 @@ private[runtime] final class ObserverResolver(types: Types, observers: Seq[Obser
       val result = observers
         .filter(o => o.async == async && o.keys.subsetOf(eventKeys))
         .filter { o =>
-          eventTypes.exists(et => types.assignable(et, o.observedType).isYes) ||
-          runtimeClass.exists(c => o.observedType.typeArguments.isEmpty && o.eventClass.exists(_.isAssignableFrom(c)))
+          Assignable.any(eventTypes.map(types.observes(_, o.observedType))) match
+            case Assignable.Yes => true
+            case Assignable.Undecidable(reason) =>
+              if runtimeClass.exists(c => o.observedType.typeArguments.isEmpty && o.eventClass.exists(_.isAssignableFrom(c))) then true
+              else
+                throw new IllegalArgumentException(
+                  "whether the observer " + o.id + " of " + o.observedType.show + " is notified of an event of type " +
+                    eventTypes.headOption.fold("?")(_.show) + " is not decidable (5.3, ADR-C07): " + reason
+                )
+            case Assignable.No =>
+              runtimeClass.exists(c => o.observedType.typeArguments.isEmpty && o.eventClass.exists(_.isAssignableFrom(c)))
         }
         .sortBy(o => (o.priority, o.id))
       cache.putIfAbsent(key, result)

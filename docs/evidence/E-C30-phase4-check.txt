@@ -1,0 +1,219 @@
+E-C30, 2026-12-04, Windows 11, Git Bash; read only, nothing built or run.
+
+What: the first step of phase C3 (section 14, 18.1): CDI's requirements RR-6, RR-7 and RR-8, and what else resolution
+stage 2 (5.3) needs, checked against phase 4 of Scala EE Reflection as merged at 5345ed4. The behaviour of `conforms`
+and `unify` on CDI's cases was traced through the source; none of it was executed here.
+
+== Setup ==
+Reflection, a clone checked out at 5345ed4a2fb3 (detached, clean; 2026-12-03 16:40; against the phase-4 merge a0f5bba it
+adds one document under docs/platforms/). Read:
+  docs/phase4/report.md (cited "P4 n"), docs/phase4/evidence/m4-phase4-checks-jvm.txt
+  docs/ARCHITECTURE.md 6.3 to 6.8
+  scala-ee-reflection-api/.../reflection/{Conformance,Type,TypeToken,Reflection}.scala, parts of Descriptors.scala,
+    internal/quoted/TypeConversion.scala
+  scala-ee-reflection-runtime/.../runtime/Registry.scala (lines 225 to 341)
+  scala-ee-reflection-compiler/.../compiler/{Extractor,Generator,Main}.scala (the type-information parts)
+  sbt-scala-ee-reflection/.../sbt/ScalaEeReflectionPlugin.scala (keys, configurations, passSettings)
+  ap0/phase4/checks/.../Phase4Checks.scala, ap0/phase4/fixture/.../Types.scala
+Beyond the checked commit, only to see what was decided since (read only: git log, show, diff on
+C:\Users\Patrick\IdeaProjects\scala-ee-reflection): master fc08cd7, the commit this build's CI pins, which holds
+architecture draft 0.9 revision 11.
+This repository (working tree of 2026-12-04, uncommitted changes of phase C2 included; line numbers are of that tree):
+docs/ARCHITECTURE.md 4.2, 5, 8.1, 14, 16.4, 18; runtime Types.scala, Resolver.scala, parts of Bootstrap.scala,
+Runtime.scala, Symbols.scala. Bootstrap.scala was being edited while this was written; its line numbers are those of
+its state of 2026-12-04 01:01.
+CDI 4.1 specification (S), §2.2.1, §3.2.1, §5.2.3, §5.2.4, §9.1, §9.3, §9.4, §20.3.1, read in the browser at
+https://jakarta.ee/specifications/cdi/4.1/jakarta-cdi-spec-4.1.html.
+Scala standard library 3.9.0: scala/package.scala, collection/Seq.scala, collection/mutable/ArrayBuffer.scala from the
+cached sources JAR (unpacked into a scratch directory), and `javap` over every `scala.*` supertype of
+`scala.collection.mutable.ArrayBuffer` in the library JAR.
+
+== What phase 4 delivers (P4 1 to 5) ==
+- `enum Conformance { Yes, No, Unknown(reason) }` with three-valued `&&` and `||` (Conformance.scala:9-33); every reason
+  starts with a fixed cause and a colon.
+- `TypeInfo` (ClassInfo with level Skeleton or Full, OpaqueInfo, AliasInfo, ValueInfo), `TypeLookup`, `TypeAlgebra`
+  (conforms, equivalent, baseType, asSeenFrom, substitute, matchType) (Conformance.scala:46-114, 164-247).
+- `Type.conformsTo`, `<:<`, `substitute`, `baseType` (Type.scala:120-137).
+- `ClassRegistry extends TypeLookup` with `typeInfo`, `subtypesOf` by conformance, `subtypeCandidates`, `unify`
+  (Reflection.scala:72, 112-134; Registry.scala:250-319).
+- Per module a type-information document (`MetadataModule.types`, additive under ABI 4): skeletons of the base classes of
+  described classes that have no descriptor, opaque types, aliases, stable values, and with the generator option
+  `--signature-skeletons true` the skeletons of every class the signatures use (Extractor.scala:196-246).
+- Measured by Reflection (P4 3): 52,900 type pairs against the compiler, no `Yes` or `No` disagrees; `Unknown` 3.6 % with
+  type information for every class, 35.6 % with only described classes.
+- Not built: milestones 5 to 7 (library descriptors, the renderer's limits with RR-20, Q-7 and Q-8). Built and run on
+  Windows only at 5345ed4.
+
+== The check, requirement by requirement ==
+RR-6  conformance algebra, subtypesOf by conformance   MET [V by reading; Reflection's evidence].
+        API: Type.conformsTo(using TypeLookup), TypeAlgebra.conforms(a, b, lookup), the registry as the lookup;
+        wildcards with both bounds (Conformance.scala:541-569), type parameters through their bounds (373-375, 431-446),
+        unions, intersections, opaque types, singletons (343-418); subtypesOf and subtypeCandidates three-valued
+        (Registry.scala:250-263). Checks m4: "subtypesOf[Repository[User]]", "subtypeCandidates(...) reports Unknown".
+        Limit that matters to CDI: the answer is only as good as the type information (RR-8).
+RR-7  matching with bindings                           MET [V by reading; Reflection's evidence].
+        API: registry.unify(beanType, requiredType): TypeMatch = Matched(bindings) | Mismatched(reason) |
+        Undecided(reason) (Reflection.scala:127-134; Conformance.scala:119-124, 246-247, 703-768). Richer than the
+        `Option[Map]` asked for. Method-owned type parameters resolve through the descriptor (Registry.scala:311-319).
+        Checks m4: Matched for GenericRepository and BoundedRepository, Mismatched for a violated bound, Undecided where
+        a bound cannot be checked (Phase4Checks.scala:246-269).
+        It is not CDI's assignability test (F3).
+RR-8  skeleton types and typeInfo                      MET IN PART [V by reading].
+        Met: registry.typeInfo(symbol) (Registry.scala:292-306: described classes Full, else the modules' type
+        documents); skeletons of every base class of a described class, recorded by default (Extractor.scala:223), which
+        covers 4.8's "class or trait" question (ClassInfo.kind). Check m4: "every base class of a described class has
+        type information".
+        Not met by default: classes that occur only in signatures, such as a producer's result type
+        `ArrayBuffer[String]`, get a skeleton only with `--signature-skeletons true` (Extractor.scala:238; default false:
+        Generator.scala:54, Main.scala:129; same default on master fc08cd7). Reflection decided on 2026-12-03 (its
+        revision 11, 6.5 and P1/Q-7) that the default becomes true, "built in 6a-T". F1.
+
+== The assignability table of 5.1, row by row ==
+CDI compares type arguments position by position (S §5.2.4); Reflection decides only the bounds. CDI must never ask
+`conforms` whether a whole bean type is assignable to a whole required type: that is Scala subtyping, with declaration-site
+variance, which Q-C2 excludes. "info" below: registry.typeInfo(symbol), then TypeAlgebra.builtIn.
+
+| Row | Decided by | Can it be unknown? |
+|---|---|---|
+| Same class, no type arguments | `==` on normalised types; no Reflection call | No |
+| Both parameterized, actual arguments | `==` per position, recursively (invariant); no Reflection call | No. Normalisation must strip `Type.Annotated` first (F9) |
+| Unbounded wildcard `?` | `arg == Type.unbounded`; accept | No |
+| Bounded wildcard, actual argument (S: assignable to the upper bound, from the lower) | `conforms(actual, upper) && conforms(lower, actual)`, the registry as lookup | Yes: `Unknown` with causes "no type information" (class with neither descriptor nor skeleton; `java.lang.String` is not built in, so even `String <: AnyRef` needs its skeleton), "type constructor", "type lambda", "path-dependent type", "unsupported type" (refinement, match type), unions and intersections, "wildcard of an F-bounded type parameter", "recursion limit". Primitives: F6 |
+| Bounded wildcard, bean type variable (S: var's upper bound assignable to OR from the wildcard's upper bound, and from its lower) | bounds by `registry.typeParameter(owner, index)`; `(conforms(vu, wu) \|\| conforms(wu, vu)) && conforms(wl, vu)` | Yes, as above, and "bounds of ... unknown" if the owner has no type information |
+| Type variable in the bean type, actual required argument (S: actual assignable to the variable's upper bound) | `conforms(actual, upper)`; substitute the other bindings into the bound first (`Type.substitute`), for `T <: Comparable[T]` or `A <: B`. Scala also has lower bounds: `conforms(lower, actual)` | Yes, as above |
+| Type variable required, type variable in the bean type (S: required's upper bound assignable to the bean's) | `conforms(upper(required), upper(bean))` | Yes, as above |
+| Type variable required, actual bean argument | No rule in S §5.2.4: not assignable. A required type that is itself a type variable is a definition error (S §5.2.3), not C204 | No |
+| Raw types (S §5.2.4, both directions) | Scala has no raw types. Where an unapplied constructor reaches the resolver, CDI applies S's rule itself with `typeInfo(s).parameters` and their bounds; `conforms` answers `Unknown("type constructor")`. How Java raw signatures convert was not checked [A] | CDI decides |
+| Primitive against box | CDI's table (`Types.normalize`); no Reflection call for identity | No for identity; for bounds see F6 |
+| `Any`, `AnyRef` | Bean types by construction (equality). As an upper bound: `Any` is `Yes` for every proper type without type information; `AnyRef` (`java.lang.Object`) needs the argument's type information | `AnyRef` only |
+| Aliases | Dealiased in every `Type` (Refl. 6.6); `AliasInfo` describes declarations only | No |
+| Opaque types | `==` (nominal). As arguments against a bound, `conforms` goes through the opaque type's upper bound (`OpaqueInfo`, recorded by default) | Yes if no `OpaqueInfo`. Injection of opaque parameters is still RR-20 (6a-T) |
+| Unions, intersections | `==`; `A & B` required: `Type.key` has no class for it, so stage 2 needs its own candidate search (each member satisfied by some bean type under these rules respects `@Typed`). `subtypeCandidates` throws for them (Registry.scala:259) | With `conforms`: yes |
+| Scala variance | Ignored at the positions CDI compares. Inside a bound, `conforms` honours it (`Repository[? <: Seq[Animal]]` accepts `Repository[List[Dog]]`); read as the Scala bound the developer wrote [A, working assumption] | - |
+
+An `Unknown` is never a match (ADR-C07): at an injection point it is C204 with Reflection's reason; in a programmatic
+lookup `UnsatisfiedResolutionException` with the reason; for observers see F5.
+
+== typeInfo for a producer result type without descriptor (the criterion of 18.2) ==
+- With signature skeletons: `typeInfo(scala/collection/mutable/ArrayBuffer#)` is a `ClassInfo` whose `baseTypes` are the
+  compiler's linearisation in the class's own parameters; the bean types are
+  `info.baseTypes.map(_.substitute(info.symbol, arguments))`. Its base classes get skeletons too, because converting a
+  skeleton's base types adds them to the references the same loop processes (TypeConversion.referenced;
+  Extractor.scala:232-238) [V by reading].
+- Without them (the default): `None`; the supertypes are unknown. `Types.closure` today reads only
+  `registry.bySymbol` and returns the type itself.
+- The criterion as worded is wrong (F2).
+
+== Observer resolution with type variables (8.1): can it use unify? ==
+Only in part.
+- Observed type a bare type variable (`@Observes def on[T <: Persistent](e: T)`): yes. `unify(T, eventType)` binds T and
+  checks its bounds, which is S §9.3.1's first rule; `Undecided` stays undecided.
+- Parameterized observed type: no. S §9.3.1 takes the observed arguments one by one (actual: identical raw type,
+  recursively; wildcard: the event argument within the bounds; variable: the event argument within its upper bound).
+  `unify` differs as in F3. CDI writes this rule next to S §5.2.4's, with `conforms` for the bounds.
+
+== Findings ==
+F1  Signature skeletons are off by default. At 5345ed4 and at fc08cd7 a producer of a library class has no type
+    information. Until Reflection's 6a-T, `sbt-scala-ee-cdi` could append `--signature-skeletons true` to
+    `Reflect / reflectionGeneratorOptions` and `ReflectTest / reflectionGeneratorOptions` (a public setting,
+    ScalaEeReflectionPlugin.scala:110; set with `:=` in passSettings, 296-305) [A, not tried]. Modules built without the
+    option contribute no signature skeletons even after that.
+F2  "A producer of `ArrayBuffer[String]` satisfies an injection point of `Seq[String]`" (18.2, and RR-8's text) is false
+    in Scala. `Seq` is `scala.collection.immutable.Seq` (scala/package.scala:60), and no `immutable` type is among the
+    supertypes of `mutable.ArrayBuffer` (javap closure; ArrayBuffer.scala:43-49) [V]. The right answer is "not
+    assignable". Assignable are `scala.collection.Seq[String]`, `collection.mutable.Seq[String]`,
+    `mutable.Buffer[String]` and `Iterable[String]`. The criterion should name one of these and add `Seq[String]` as the
+    negative case.
+    The same error is in Reflection: its phase-4 check "Q-7" says of `ArrayBuffer[String] <: Seq[String]` "the compiler
+    says yes" and passes only while the answer is not `No` (Phase4Checks.scala:229-230). With skeletons on, the algebra
+    should answer `No` and the check would fail [A, by reading]. For Reflection's owner.
+F3  `unify` is not the assignability of S §5.2.4 or §9.3.1 [V by reading Conformance.scala:703-768]:
+    a) Wildcards in the required type. A variable is bound to the wildcard itself and the bound check demands
+       `wildcard upper <: variable upper` (727). Variable `T <: User` against `Repository[?]` gives `Mismatched`
+       (`Any <: User` is `No`); `T <: Dog` against `Repository[? <: Animal]` gives `Mismatched`. S accepts both (§5.2.4,
+       third rule and its `Dao<T extends Persistent>` example). A bean argument that is a plain class, against any
+       wildcard (`?` included), is `Mismatched` (768).
+    b) It lifts the required type to the bean type's class at every depth (755-757), inside type arguments too. With
+       type information for `List`, `Repository[Seq[T]]` against `Repository[List[User]]` gives `Matched(T -> User)`; S
+       requires identical raw types there. This is a wrong "yes" for CDI.
+    c) A variable is bound once (749): `Pair[T, T]` against `Pair[User, Admin]` is `Mismatched`, while S checks each
+       position on its own.
+    CDI implements the position rules itself, with `registry.typeParameter` and `conforms`. Where it uses `unify` for the
+    bindings, it must confirm `beanType.substitute(bindings) == requiredType`. For c) the recommendation is consistent
+    binding (stricter than S's text, and the only type-correct answer in Scala), recorded as a deviation.
+F4  CDI rejects observer methods with type parameters as C113 (Bootstrap.scala:1041-1048). S §9.4.1 allows type variables
+    and wildcards in the event parameter, and in Scala a method type parameter is the only way to write a variable of the
+    observer itself (otherwise it is the generic bean class's). The clause has to go in phase C3. Observers with F-bounded
+    or higher-kinded type parameters stay non-invocable until Reflection's 6a-T (P4 7).
+F5  Observer resolution happens at run time (S §9.3). Today an undecidable observed type is rejected at definition
+    (Bootstrap.scala:1072-1073, C204) and delivery tests `.isYes` (Resolver.scala:117). Once stage 2 accepts bounded observed
+    types, an `Unknown` for a particular event type would silently mean "not notified", which is a guess. 8.1 needs a rule;
+    recommended: `fire` raises an exception naming the observer and Reflection's reason.
+F6  Primitives inside bounds. The resolver turns `java.lang.Integer` into `Int`; `Int`'s built-in base types are `Int`,
+    `AnyVal`, `Matchable`, `Any`, so `conforms(Int, java.lang.Number)` and `conforms(Int, java.lang.Object)` are `No`,
+    against S §2.2.1 (primitive and wrapper are identical). A bound that is a Java type must be checked with the wrapper
+    class, whose skeleton exists only if some signature names `java.lang.Integer`, which Scala code does not (RR-31).
+    CDI can answer `Object`/`AnyRef` itself.
+F7  `typeInfo` does not return the built-ins (Registry.scala:292-306; skeletons exclude them, Extractor.scala:220), so
+    CDI reads `typeInfo(s).orElse(TypeAlgebra.builtIn.get(s.value))`. And `None` means "supertypes unknown", not "none":
+    a bean whose supertypes are unknown can be left out silently where it should have made a lookup ambiguous.
+    Recommended: a producer result class without type information is a deployment problem naming the producer, unless
+    `@Typed` restricts its bean types to that class.
+F8  Producer bean types (S §3.2.1): a primitive or array result type has exactly two types, itself and `Object`. Taking
+    all base types from `typeInfo` must keep that. Standard collections bring function types with them
+    (`collection.Seq extends PartialFunction[Int, A]`, collection/Seq.scala:27-31), so a producer of a list becomes a
+    candidate for `Int => String`; S says "all interfaces". Decide whether CDI treats these like the marker traits of 4.2.
+F9  Places in the runtime that stage 2 has to change [V by reading]: `Types.isUnbounded` uses `bySymbol`
+    (Types.scala:110-113), so a parameter owned by a method (a generic producer method) is always undecidable; use
+    `registry.typeParameter`. `normalize` keeps `Type.Annotated` (Types.scala:34-38), which the shared conversion
+    produces since phase 4 and which `==` sees while `conforms` ignores it. A required type variable is C204 today and is
+    a definition error in S §5.2.3. `Type.key` has no case for unions and intersections (Types.scala:26-31).
+F10 Decorators (also C3): the delegate's assignability is a rule of its own (S §20.3.1): with a wildcard only "variable's
+    upper bound to the wildcard's", between two variables the direction is the reverse of §5.2.4's, and a variable in the
+    delegate type accepts an actual bean argument. Same Reflection calls, a second function in CDI.
+F11 Cost: the first `typeInfo` of an undescribed class or the first conformance question that needs one decodes every
+    module's type document at once (Registry.scala:276-290); with signature skeletons they are larger (P4 8, 11.3), and
+    Reflection did not measure it as bootstrap time. Phase C3 measures the budgets of 17.6 with it.
+
+== New requirements ==
+RR-31 (P3, Reflection 6a-T or later): type information for the Java wrapper classes of the primitives (and what they
+extend: `Number`, `Comparable`) without a signature naming them, in `TypeAlgebra.builtIn` or recorded by default. Without
+it a bound such as `Repository[? <: Number]` over an `Integer`/`Int` argument stays `Unknown` (F6).
+Nothing else is missing: stage 2 can be built on `conforms`, `typeParameter`, `typeInfo` and `substitute`. F1 is RR-8's
+open part, already scheduled by Reflection.
+
+== What phase C3 needs before it can start ==
+1. Nothing from Reflection that blocks: 5345ed4 (and the pinned fc08cd7) has the API.
+2. Signature skeletons in the modules CDI builds: the plugin option of F1, or Reflection's 6a-T. Without it the 18.2
+   criterion on producer supertypes cannot be met.
+3. Decisions of this repository on F2 (criterion), F3 c, F5, F7 and F8.
+4. For the generated delegate proxies of decorators, RR-22 as already recorded (not part of this check).
+
+== Proposed text for section 14 ==
+
+Paragraph, after the check paragraphs of the proxy requirements:
+
+**Checked on 2026-12-04 against phase 4 (E-C30) [V by reading].** Reflection `5345ed4` (phase 4, milestones 1 to 4),
+which the pinned `fc08cd7` contains: RR-6 and RR-7 are met, RR-8 in part. Stage 2 of 5.3 can be built on `conformsTo`,
+`typeParameter`, `typeInfo` and `substitute`; CDI applies the position rules of S §5.2.4, §9.3.1 and §20.3.1 itself,
+because `unify` is a matcher, not CDI's assignability (E-C30 F3). One new requirement, RR-31.
+
+| # | Result against phase 4 |
+|---|---|
+| RR-6 | **Met:** `Type.conformsTo` / `TypeAlgebra.conforms` with the registry as `TypeLookup`, three-valued `Conformance` with a reason; `subtypesOf` and `subtypeCandidates` by conformance. `Unknown` where a class has no type information (RR-8) |
+| RR-7 | **Met:** `ClassRegistry.unify(beanType, requiredType): TypeMatch` (`Matched`, `Mismatched`, `Undecided`), bounds checked. Not usable as CDI's test: wildcards, lifting at every depth, one binding per variable (E-C30 F3); observers: only a bare type variable (8.1) |
+| RR-8 | **Met in part:** `typeInfo` and the skeletons of described classes' base classes by default; skeletons of classes that occur only in signatures need `--signature-skeletons true`. Reflection decided to make it the default (its Q-7, revision 11), built in its 6a-T; until then the CDI plugin can pass the option (not tried) |
+| RR-31 | New, below |
+
+Replacement rows of the requirements table:
+
+| RR-6 | **Conformance algebra of phase 4** (Refl. 6.8): `conformsTo` with wildcard bounds and type parameters, three-valued; `subtypesOf[T]` by conformance | CDI's assignability rules for bounded wildcards and for type variables (5.3) | 4 | P1 for phase C3; **met** at `5345ed4` | E-C30 |
+| RR-7 | **Matching of a type with type parameters against a type**: `unify(beanType, requiredType): TypeMatch` | Bindings of generic beans (`Repository[T]`) and observers whose observed type is a type variable (8.1); the assignability decision itself is CDI's | 4 | P2; **met** at `5345ed4` | E-C30 F3, F4 |
+| RR-8 | **Skeleton types for classes that occur only in signatures** (Refl. Q-7) and `typeInfo` (Refl. 9.4): base types of a producer's result type when that type has no descriptor | The bean types of a producer are its result type *and all its supertypes* (S §3.2.1, 4.2): a producer returning `ArrayBuffer[String]` must satisfy an injection point `scala.collection.Seq[String]` or `Iterable[String]` (not `Seq[String]`, which is `immutable.Seq`) | 4; the default in 6a-T | P1; **met in part** at `5345ed4`: behind `--signature-skeletons` | E-C1, E-C30 F1, F2 |
+| RR-31 | **Type information for the wrapper classes of primitives** (`java.lang.Integer` and the others, with `Number` and `Comparable`) without a signature that names them | `Int` and `java.lang.Integer` are one bean type (S §2.2.1); a Java bound of a required wildcard (`? <: Number`) must be checked against the wrapper, which Scala signatures never name | 6a-T or later | P3 | E-C30 F6 |
+
+Also outside section 14, for whoever edits the document:
+- 18.2, phase C3, second bullet: "A producer of `ArrayBuffer[String]` satisfies injection points of
+  `scala.collection.Seq[String]` and `Iterable[String]`, and not of `Seq[String]` (`immutable.Seq`) (RR-8)."
+- Appendix A: | E-C30 | src, spec | Phase C3's first step: RR-6 to RR-8 against Reflection's phase 4 at `5345ed4`, read
+  only; the table of 5.1 mapped to Reflection's calls; findings F1 to F11; RR-31 | `docs/evidence/E-C30-phase4-check.txt` |

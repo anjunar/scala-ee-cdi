@@ -5,8 +5,22 @@ import scala.collection.mutable.ArrayBuffer
 import scala.compiletime.uninitialized
 
 import com.anjunar.scalaee.annotation.{PostConstruct, PreDestroy, Priority}
-import com.anjunar.scalaee.cdi.context.Dependent
-import com.anjunar.scalaee.cdi.event.{Event, Observes, ObservesAsync, Reception}
+import com.anjunar.scalaee.cdi.context.{
+  ActivateRequestContext,
+  ApplicationScoped,
+  BeforeDestroyed,
+  Dependent,
+  Destroyed,
+  Initialized,
+  NormalScope,
+  RequestContextController,
+  RequestScoped,
+  SessionContextController,
+  SessionScoped,
+  SessionState
+}
+import com.anjunar.scalaee.cdi.decorator.{Decorator, Delegate}
+import com.anjunar.scalaee.cdi.event.{Event, Observes, ObservesAsync, Reception, Shutdown, Startup}
 import com.anjunar.scalaee.cdi.inject.*
 import com.anjunar.scalaee.cdi.interceptor.{AroundConstruct, AroundInvoke, Interceptor, InterceptorBinding, InvocationContext, Nonbinding}
 import com.anjunar.scalaee.cdi.spi.*
@@ -496,3 +510,491 @@ class WatchingInterceptor(@Intercepted val target: Bean[?], val self: Bean[Watch
     ctx.proceed()
 
 @Watched @Dependent class WatchedService
+
+// ---- Phase C2 M1: built-in contexts, RequestContextController, @ActivateRequestContext, propagation (7.3 to 7.5) -----
+
+@Singleton class AppLifecycleRecorder(bm: BeanManager):
+  private val appScope = com.anjunar.scalaee.reflection.Reflection.typeOf[ApplicationScoped].classSymbol.get
+  private def active   = bm.getContexts(appScope).head.isActive
+
+  def onInit(@Observes @Initialized(classOf[ApplicationScoped]) e: AnyRef): Unit =
+    Log.add("Initialized(Application):" + active)
+  def onStartup(@Observes e: Startup): Unit =
+    Log.add("Startup:" + active)
+  def onShutdown(@Observes e: Shutdown): Unit =
+    Log.add("Shutdown:" + active)
+  def onBefore(@Observes @BeforeDestroyed(classOf[ApplicationScoped]) e: AnyRef): Unit =
+    Log.add("BeforeDestroyed(Application):" + active)
+  def onDestroyed(@Observes @Destroyed(classOf[ApplicationScoped]) e: AnyRef): Unit =
+    Log.add("Destroyed(Application):" + active)
+
+@Singleton class ReqLifecycleRecorder(bm: BeanManager):
+  private val reqScope = com.anjunar.scalaee.reflection.Reflection.typeOf[RequestScoped].classSymbol.get
+  private def active   = bm.getContexts(reqScope).head.isActive
+
+  def onInit(@Observes @Initialized(classOf[RequestScoped]) e: AnyRef): Unit =
+    Log.add("Initialized(Request):" + active)
+  def onBefore(@Observes @BeforeDestroyed(classOf[RequestScoped]) e: AnyRef): Unit =
+    Log.add("BeforeDestroyed(Request):" + active)
+  def onDestroyed(@Observes @Destroyed(classOf[RequestScoped]) e: AnyRef): Unit =
+    Log.add("Destroyed(Request):" + active)
+
+@Dependent class ControllerClient(val controller: RequestContextController)
+
+final class RequestStamp(val n: Int)
+
+@Singleton class RequestActivatingProducer(bm: BeanManager):
+  private val reqScope = com.anjunar.scalaee.reflection.Reflection.typeOf[RequestScoped].classSymbol.get
+  private var seq      = 0
+
+  @Produces @ActivateRequestContext def stamp(): RequestStamp =
+    seq += 1
+    Log.add("produce active=" + bm.getContext(reqScope).isActive)
+    RequestStamp(seq)
+
+  @ActivateRequestContext def onPing(@Observes ping: Ping): Unit =
+    Log.add("observe active=" + bm.getContext(reqScope).isActive + " n=" + ping.n)
+
+@Interceptor @ActivateRequestContext @Priority(Interceptor.Priority.PlatformBefore + 50)
+class EarlyPlatformInterceptor:
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    Log.add("early-50")
+    ctx.proceed()
+
+@Interceptor @ActivateRequestContext @Priority(Interceptor.Priority.Application)
+class LateAppInterceptor(bm: BeanManager):
+  private val reqScope = com.anjunar.scalaee.reflection.Reflection.typeOf[RequestScoped].classSymbol.get
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    Log.add("app-2000 active=" + bm.getContext(reqScope).isActive)
+    ctx.proceed()
+
+@Dependent class PostConstructChecksRequest(bm: BeanManager):
+  private val reqScope = com.anjunar.scalaee.reflection.Reflection.typeOf[RequestScoped].classSymbol.get
+  var activeInPostConstruct: Boolean = false
+  @PostConstruct def init(): Unit =
+    activeInPostConstruct = bm.getContext(reqScope).isActive
+
+@Singleton class AsyncRequestObserver(bm: BeanManager):
+  private val reqScope = com.anjunar.scalaee.reflection.Reflection.typeOf[RequestScoped].classSymbol.get
+  def onAsync(@ObservesAsync ping: Ping): Unit =
+    Log.add("async request active=" + bm.getContext(reqScope).isActive + ":" + ping.n)
+
+// ---- Phase C2 M2: client proxies and normal scopes (7.2, S §5.4, §6.5.3) ---------------------------------------------
+
+/** Construction inert, every public member a `def`: Reflection registers the class's own delegating proxy (S5). */
+@ApplicationScoped class Counter:
+  private val count = java.util.concurrent.atomic.AtomicInteger()
+  def next(): Int                = count.incrementAndGet()
+  override def toString: String  = "Counter(" + count.get + ")"
+  @PreDestroy def bye(): Unit    = Log.add("Counter destroyed at " + count.get)
+
+/** A final class behind a trait: no class proxy, the client proxy implements `Greeter`. */
+trait Greeter:
+  def greet(name: String): String
+
+@RequestScoped final class FinalGreeter extends Greeter:
+  val serial: Int                 = FinalGreeter.serials.incrementAndGet()
+  def greet(name: String): String = "hello " + name + " from #" + serial
+
+object FinalGreeter:
+  val serials = java.util.concurrent.atomic.AtomicInteger()
+
+/** A case class behind a trait: its public `val` rules out a class proxy, the client proxy implements `Clock`. */
+trait Clock:
+  def now: Long
+
+@Singleton class Zone:
+  def offset: Long = 1000L
+
+@ApplicationScoped case class ZonedClock(zone: Zone) extends Clock:
+  def now: Long = 42L + zone.offset
+
+@Singleton class ProxyClient(val greeter: Greeter, val clock: Clock, val counter: Counter)
+
+/** No trait and a public `val`: no client proxy. Legal while no injection point resolves to it (S §3.10). */
+@ApplicationScoped class Unproxied:
+  val created: String = "now"
+  def onStartup(@Observes s: Startup): Unit = Log.add("Unproxied observed Startup")
+
+/** A cycle through normal-scoped beans: each receives the other's client proxy (6.9). */
+@ApplicationScoped class Tick(tock: Tock):
+  def tick(n: Int): String = if n == 0 then "tick" else tock.tock(n - 1)
+
+@ApplicationScoped class Tock(tick: Tick):
+  def tock(n: Int): String = if n == 0 then "tock" else tick.tick(n - 1)
+
+/** A `@RequestScoped` producer of a trait: the client proxy is a proxy of its result type (RR-3). */
+trait Session:
+  def user: String
+
+@Singleton object SessionFactory:
+  val sessions = java.util.concurrent.atomic.AtomicInteger()
+  @Produces @RequestScoped def session(): Session =
+    val id = sessions.incrementAndGet()
+    new Session:
+      def user: String = "user-" + id
+
+/** A custom normal scope (S §2.4.2) whose context an extension adds (S §11.5.3): one store per tenant. */
+@NormalScope final class TenantScoped extends StaticAnnotation
+
+@TenantScoped class TenantData:
+  private val hits = java.util.concurrent.atomic.AtomicInteger()
+  def hit(): Int   = hits.incrementAndGet()
+
+final class TenantContext extends AlterableContext:
+  private val stores    = scala.collection.mutable.HashMap.empty[String, scala.collection.mutable.HashMap[Contextual[?], Any]]
+  @volatile var current = Option.empty[String]
+  def scope: com.anjunar.scalaee.reflection.SymbolId = Reflection.typeOf[TenantScoped].classSymbol.get
+  private def store = stores.getOrElseUpdate(current.get, scala.collection.mutable.HashMap.empty)
+  def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T =
+    synchronized(store.getOrElseUpdate(contextual, contextual.create(creationalContext)).asInstanceOf[T])
+  def get[T](contextual: Contextual[T]): Option[T] = synchronized(store.get(contextual).map(_.asInstanceOf[T]))
+  def destroy(contextual: Contextual[?]): Unit     = synchronized { val _ = store.remove(contextual) }
+  def isActive: Boolean                            = current.isDefined
+
+final class TenantExtension extends Extension:
+  val context = TenantContext()
+  def abd(@Observes e: AfterBeanDiscovery): Unit = e.addContext(context)
+
+// ---- Phase C2 M3: interception of business methods that application code calls (9.1, 9.2, 9.5) ------------------------
+
+@InterceptorBinding final class Traced extends StaticAnnotation
+
+/** The outer interceptor of business methods: the member and its arguments. */
+@Interceptor @Traced @Priority(Interceptor.Priority.Application)
+class TraceOuter:
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    Log.add("outer " + ctx.member.map(_.name).getOrElse("-") + ctx.parameters.mkString("(", ",", ")"))
+    ctx.proceed()
+
+/** The inner interceptor: numbered, so that a check sees which intercepted instance an interceptor instance belongs to. */
+@Interceptor @Traced @Priority(Interceptor.Priority.Application + 10)
+class TraceInner:
+  private val serial = TraceInner.serials.incrementAndGet()
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    Log.add("inner#" + serial + " " + ctx.member.map(_.name).getOrElse("-"))
+    ctx.proceed()
+
+object TraceInner:
+  val serials = java.util.concurrent.atomic.AtomicInteger()
+
+/** An extendable class with a public primary constructor: Reflection's intercepted subclass (S4) is the instance. The
+  * constructor's own call is not intercepted, calls through `this` afterwards are (Q-C15, decided); a `final` method is
+  * not, a parameterless `def` is.
+  */
+@Traced @Dependent class Calculator:
+  Log.add("constructed: " + add(1, 1))
+  def add(a: Int, b: Int): Int    = a + b
+  def twice(a: Int): Int          = add(a, a)
+  def label: String               = "calc"
+  final def seven(): Int          = 7
+  @PostConstruct def init(): Unit = Log.add("init " + add(2, 2))
+
+/** A final class behind a trait: intercepted through a delegating proxy over `Pricing` with the instance as its fixed
+  * target (9.1); calls inside the instance are not intercepted.
+  */
+trait Pricing:
+  def price(n: Int): Int
+  def quote(n: Int): String
+
+@Traced @Dependent final class FinalPricing extends Pricing:
+  def price(n: Int): Int    = n * 10
+  def quote(n: Int): String = "quote " + price(n)
+
+@Dependent class PricingClient(val pricing: Pricing)
+
+@InterceptorBinding final class Retried extends StaticAnnotation
+
+/** Proceeds not at all, twice, or with other arguments (Interceptors 2.2 §2.5, Reflection A-15). */
+@Interceptor @Retried @Priority(Interceptor.Priority.Application)
+class RetryInterceptor:
+  @AroundInvoke def around(ctx: InvocationContext): Any = ctx.member.map(_.name) match
+    case Some("cached")  => "from interceptor"
+    case Some("attempt") =>
+      val _ = ctx.proceed()
+      ctx.proceed()
+    case Some("echo") => ctx.proceedWith(Seq("changed"))
+    case _            => ctx.proceed()
+
+@Retried @ApplicationScoped class Flaky:
+  private val calls           = java.util.concurrent.atomic.AtomicInteger()
+  def attempt(): Int          = calls.incrementAndGet()
+  def cached(): String        = "from target"
+  def echo(s: String): String = s
+
+/** An interceptor binding with a member that takes part in binding resolution (Interceptors 2.2 §3.2, S §9.5). */
+@InterceptorBinding final class Tier(val level: String) extends StaticAnnotation
+
+@Interceptor @Tier("gold") @Priority(Interceptor.Priority.Application + 20)
+class GoldInterceptor:
+  @AroundInvoke def around(ctx: InvocationContext): Any = "gold:" + ctx.proceed()
+
+/** A stereotype that declares an interceptor binding (S §2.8.1.3): its beans are intercepted as if they carried it, and
+  * request their intercepted subclass through it (RR-2, three meta-annotations deep).
+  */
+@Stereotype @Traced final class Monitored extends StaticAnnotation
+
+@Monitored @Dependent class MonitoredService:
+  def mul(a: Int, b: Int): Int          = a * b
+  @Tier("gold") def gold(): String     = "g"
+  @Tier("silver") def silver(): String = "s"
+
+/** `@ActivateRequestContext` on a method application code calls through the bean's client proxy (S §6.5.2.1). */
+@ApplicationScoped class RequestWorker(greeter: Greeter):
+  @ActivateRequestContext def work(name: String): String = greeter.greet(name)
+
+// ---- Phase C3 M1: resolution stage 2 (5.3 "Stage 2 as designed", S §5.2.4, §9.3.1; E-C30) ---------------------------
+
+/** Type arguments against wildcards, variables and each other, position by position (S §5.2.4). */
+class Puppy extends Dog
+trait Crate[T]
+@Dependent class DogCrate    extends Crate[Dog]
+@Dependent class AnimalCrate extends Crate[Animal]
+@Dependent class StringCrate extends Crate[String]
+@Dependent class IntCrate    extends Crate[Int]
+
+/** A generic bean (S §3.1): its bean type `Crate[T]` has a variable with an upper bound. */
+@Dependent class AnimalCrates[T <: Animal] extends Crate[T]
+
+/** A required type with a variable, the injection point of a generic bean (S §5.2.4, both variables). */
+@Dependent class CrateUser[X <: Dog](val crate: Crate[X])
+
+/** A variable bounded by a type that mentions another variable: the bound is checked with the bindings substituted. A
+  * class with such a type parameter, F-bounded ones included, has no invocable constructor (Reflection R101 at
+  * `5345ed4`, E-C31), so the bean is synthetic, with the bean type `Ladder[A, B]` of a trait that is never constructed.
+  */
+trait Ranked[T]
+class Score extends Ranked[Score]
+class Unranked
+trait Ladder[A, B]
+trait LadderShape[A, B <: Ranked[A]] extends Ladder[A, B]
+final class Ladders extends Extension:
+  def abd(@Observes e: AfterBeanDiscovery): Unit =
+    val shape  = Reflection.registry.find("com.anjunar.scalaee.cdi.tests.conformance.LadderShape").get
+    val ladder = shape.baseTypes.find(_.classSymbol == Reflection.typeOf[Ladder[?, ?]].classSymbol).get
+    e.addBean[Any]().types(ladder).createWith(_ => "ladder")
+
+/** A variable is bound once (5.3, E-C30 F3 c). */
+trait Couple[A, B]
+@Dependent class Twins[T] extends Couple[T, T]
+
+/** An intersection as required type (5.3). */
+trait Walker
+trait Swimmer
+@Dependent class Duck  extends Walker, Swimmer
+@Dependent class Hiker extends Walker
+@Dependent class Pond(val both: Walker & Swimmer)
+
+/** A producer's bean types: its result type and the supertypes Reflection's type information knows (S §3.2.1, RR-8). */
+@Singleton object Rosters:
+  @Produces def names: ArrayBuffer[String] = ArrayBuffer("ann", "bob")
+
+/** A generic producer method: its variable is owned by the method (S §3.2, 5.3). */
+final class Shelf[T](val label: String)
+@Singleton object Shelves:
+  @Produces def shelf[T <: Animal]: Shelf[T] = Shelf("shelf")
+
+/** A union is satisfied by an equal bean type only (5.1). */
+@Singleton object Unions:
+  @Produces def code: Int | String = "A1"
+
+/** Observer methods with type parameters and a bounded observed type (S §9.3.1, §9.4.1). */
+@Singleton class Keeper:
+  def seen[T <: Animal](@Observes animal: T): Unit         = Log.add("seen " + animal.getClass.getSimpleName)
+  def crated[T <: Animal](@Observes crate: Crate[T]): Unit = Log.add("crate of animals " + crate.getClass.getSimpleName)
+  def ofDogs(@Observes crate: Crate[? <: Dog]): Unit       = Log.add("crate of dogs " + crate.getClass.getSimpleName)
+
+/** An event whose type argument Reflection's conformance cannot compare, a refinement: `fire` throws (5.3, ADR-C07). */
+@Dependent class RefinedCrate extends Crate[Animal { def name: String }]
+
+// ---- Phase C3 M2: decorators (9.4, S ch. 20) ---------------------------------------------------------------------------
+
+trait Greeting:
+  def greet(who: String): String
+  def name: String
+
+/** Neither bound nor normal-scoped, so no intercepted subclass: decorated through a delegating proxy over the trait the
+  * delegates register (9.4); its own call of `name` is not decorated.
+  */
+@Dependent class PlainGreeting extends Greeting:
+  def greet(who: String): String = "hello " + who + " from " + name
+  def name: String               = "plain"
+
+/** The first decorator by priority (S §20.2): decorates `greet`, forwards `name` with `export` (ADR-C09). */
+@Decorator @Priority(Interceptor.Priority.Application)
+final class Shouting(@Delegate greeting: Greeting) extends Greeting:
+  export greeting.name
+  def greet(who: String): String =
+    Log.add("shouting " + who)
+    greeting.greet(who).toUpperCase
+
+/** The second decorator: decorates both members, knows the bean it decorates (S §5.5.8) and is destroyed with it. */
+@Decorator @Priority(Interceptor.Priority.Application + 10)
+final class Polite(@Delegate greeting: Greeting, @Decorated decorated: Bean[?]) extends Greeting:
+  private val serial = Polite.serials.incrementAndGet()
+  Log.add("polite#" + serial + " decorates " + decorated.beanClass.name)
+  def greet(who: String): String =
+    Log.add("polite#" + serial + " " + who)
+    greeting.greet("dear " + who)
+  def name: String                = "polite " + greeting.name
+  @PreDestroy def bye(): Unit     = Log.add("polite#" + serial + " destroyed")
+
+object Polite:
+  val serials = java.util.concurrent.atomic.AtomicInteger()
+
+/** A normal-scoped bean requests its class forms (RR-30), so it is decorated through its intercepted subclass, behind its
+  * client proxy.
+  */
+@ApplicationScoped class SharedGreeting extends Greeting:
+  def greet(who: String): String = "hi " + who
+  def name: String               = "shared"
+
+trait Counting:
+  def count(n: Int): Int
+  def twice(n: Int): Int
+
+/** Intercepted by its subclass and decorated: the interceptors first, then the decorator (S §20.2); the decorator's call
+  * on its delegate reaches the class's own implementation, not the interceptors again (S §20.4); self-invocation is
+  * intercepted and decorated (Q-C15).
+  */
+@Traced @Dependent class TracedCounter extends Counting:
+  def count(n: Int): Int = n + 1
+  def twice(n: Int): Int = count(count(n))
+
+@Decorator @Priority(Interceptor.Priority.Application)
+final class Doubling(@Delegate inner: Counting) extends Counting:
+  export inner.twice
+  def count(n: Int): Int =
+    Log.add("doubling " + n)
+    inner.count(n) * 2
+
+trait Store[T]:
+  def put(value: T): String
+
+@Dependent class StringStore extends Store[String]:
+  def put(value: String): String = "string " + value
+
+@Dependent class IntStore extends Store[Int]:
+  def put(value: Int): String = "int " + value
+
+/** Applies to beans of `Store[String]` only (S §20.3.1: actual arguments identical). */
+@Decorator @Priority(Interceptor.Priority.Application)
+final class StringOnly(@Delegate store: Store[String]) extends Store[String]:
+  def put(value: String): String = "[" + store.put(value) + "]"
+
+/** A generic decorator: its delegate variable accepts every actual argument within its bound (S §20.3.1). */
+@Decorator @Priority(Interceptor.Priority.Application + 10)
+final class EveryStore[T](@Delegate store: Store[T]) extends Store[T]:
+  def put(value: T): String = "<" + store.put(value) + ">"
+
+@Qualifier final class Shouted extends StaticAnnotation
+
+@Shouted @Dependent class LoudGreeting extends Greeting:
+  def greet(who: String): String = "HEY " + who
+  def name: String               = "loud"
+
+/** Decorates the beans with `@Shouted` only: the delegate's qualifiers select them (S §20.3). */
+@Decorator @Priority(Interceptor.Priority.Application)
+final class Exclaiming(@Delegate @Shouted greeting: Greeting) extends Greeting:
+  export greeting.name
+  def greet(who: String): String = greeting.greet(who) + "!"
+
+@Dependent class GreetingUser(@Shouted val loud: Greeting, val plain: Greeting)
+
+// ---- Phase C3 M3: InterceptionFactory (9.6, S §23.8) ----------------------------------------------------------------
+
+/** A type as a library declares it: no bindings, no bean. A public `final` member would make it unproxyable for
+  * Reflection (R136, E-C33 F1).
+  */
+trait Tariff:
+  def rate(n: Int): Int
+  def label(n: Int): String
+  def zone: String
+
+/** An instance the application creates itself; its own call of `rate` inside `label` is not intercepted. */
+final class FlatTariff(base: Int) extends Tariff:
+  def rate(n: Int): Int     = base * n
+  def label(n: Int): String = "tariff " + rate(n)
+  def zone: String          = "flat"
+
+@Qualifier final class Billed extends StaticAnnotation
+
+@InterceptorBinding final class Metered extends StaticAnnotation
+
+/** Numbered, with a dependent object of its own, so that a check sees when an interceptor instance is destroyed. */
+@Interceptor @Metered @Priority(Interceptor.Priority.Application + 40)
+class Meter(probe: MeterProbe):
+  private val serial = Meter.serials.incrementAndGet()
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    Log.add("meter#" + serial + " " + ctx.member.map(_.name).getOrElse("-") + " on " + ctx.target.map(_.getClass.getSimpleName).getOrElse("-"))
+    ctx.proceed()
+
+object Meter:
+  val serials = java.util.concurrent.atomic.AtomicInteger()
+
+@Dependent class MeterProbe:
+  private val serial = MeterProbe.serials.incrementAndGet()
+  @PreDestroy def gone(): Unit = Log.add("probe#" + serial + " destroyed")
+
+object MeterProbe:
+  val serials = java.util.concurrent.atomic.AtomicInteger()
+
+/** The producers of S §23.8's example: an instance the application creates, wrapped with the bindings `configure` adds. */
+@Singleton object Tariffs:
+
+  /** Normal-scoped, so its result requests the proxy shape [Tariff] (RR-3). A type-level binding and one on `label`
+    * through `configure`; the factory's rules recorded on the way: one configurator, a factory per injection point, one
+    * instance per factory.
+    */
+  @Produces @ApplicationScoped def tariff(factory: InterceptionFactory[Tariff], other: InterceptionFactory[Tariff]): Tariff =
+    val configurator = factory.configure()
+    configurator.add(Traced())
+    configurator.methods.filter(_.member.name == "label").foreach(_.add(Tier("gold")))
+    Log.add("one configurator " + (factory.configure() eq configurator) + ", a factory per injection point " + (factory ne other))
+    val wrapped = factory.ignoreFinalMethods().createInterceptedInstance(FlatTariff(3))
+    Log.add("second call: " + scala.util.Try(factory.createInterceptedInstance(FlatTariff(4))).failed.map(_.getClass.getSimpleName).getOrElse("accepted"))
+    wrapped
+
+  /** `@Dependent`: the interceptor instances are dependent objects of each product, destroyed with it (S §6.4.2). */
+  @Produces @Billed def metered(factory: InterceptionFactory[Tariff]): Tariff =
+    factory.configure().add(Metered())
+    factory.ignoreFinalMethods().createInterceptedInstance(FlatTariff(5))
+
+// ---- Phase C4 M1: the session scope through the web SPI (7.6)
+
+/** What the stand-in web module's requests use; the session-scoped bean is reached through its trait, because its
+  * construction is not inert (a counter), so Reflection gives it no class proxy (Q-C14).
+  */
+trait Cart:
+  def add(item: String): Unit
+  def items: Seq[String]
+  def number: Int
+
+object CartSeq:
+  private var n = 0
+  def next(): Int  = synchronized { n += 1; n }
+  def reset(): Unit = synchronized { n = 0 }
+
+@SessionScoped class SessionCart extends Cart:
+  private val no   = CartSeq.next()
+  private val list = ArrayBuffer.empty[String]
+  def add(item: String): Unit = list.synchronized { list += item; () }
+  def items: Seq[String]      = list.synchronized(list.toVector)
+  def number: Int             = no
+  @PreDestroy def bye(): Unit = Log.add("cart#" + no + " destroyed with " + items.mkString("[", ",", "]"))
+
+@Singleton class SessionLifecycleRecorder(bm: BeanManager):
+  private val sessionScope = com.anjunar.scalaee.reflection.Reflection.typeOf[SessionScoped].classSymbol.get
+  private def active       = bm.getContexts(sessionScope).head.isActive
+
+  def onInit(@Observes @Initialized(classOf[SessionScoped]) s: SessionState): Unit =
+    Log.add("Initialized(Session " + s.id + "):" + active)
+  def onBefore(@Observes @BeforeDestroyed(classOf[SessionScoped]) s: SessionState): Unit =
+    Log.add("BeforeDestroyed(Session " + s.id + "):" + active)
+  def onDestroyed(@Observes @Destroyed(classOf[SessionScoped]) s: AnyRef): Unit =
+    Log.add("Destroyed(Session " + s.asInstanceOf[SessionState].id + "):" + active)
+
+/** A stand-in for the web module of Scala EE: it begins, runs and invalidates sessions through the SPI and serves its
+  * requests with the cart's client proxy.
+  */
+@Dependent class WebStandIn(val sessions: SessionContextController, val cart: Cart, val requests: RequestContextController)

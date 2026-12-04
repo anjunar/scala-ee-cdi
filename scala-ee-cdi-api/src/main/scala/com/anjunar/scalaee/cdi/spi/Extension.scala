@@ -80,7 +80,10 @@ trait AnnotatedParameterConfigurator extends AnnotatedParameter:
 trait BeforeBeanDiscovery:
   def addQualifier[A <: StaticAnnotation](using TypeToken[A]): Unit
 
-  /** A pseudo-scope, or a normal scope (`normal = true`), which needs client proxies (phase C2). */
+  /** A pseudo-scope, or a normal scope (`normal = true`). A normal scope declared here and not with `@NormalScope` on
+    * its annotation class requests no client proxies at build time: its beans need shapes registered otherwise, by a
+    * trait's own request or with `cdiProxyShapes` (7.2).
+    */
   def addScope[A <: StaticAnnotation](normal: Boolean)(using TypeToken[A]): Unit
 
   /** A stereotype with the annotations it declares (scope, `@Named`, `@Alternative`, `@Priority`, bindings). */
@@ -268,8 +271,8 @@ trait AfterBeanDiscovery:
   /** A synthetic observer method (S §11.5.3). */
   def addObserverMethod[T](): ObserverMethodConfigurator[T]
 
-  /** A context for a scope the extension declares (S §11.5.3, 7.3). A normal scope's context needs client proxies
-    * (phase C2).
+  /** A context for a scope without one (S §11.5.3, 7.3); a normal scope's beans reach it through their client proxies
+    * (7.2).
     */
   def addContext(context: Context): Unit
 

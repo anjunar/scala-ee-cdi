@@ -1,0 +1,154 @@
+E-C29, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1, Graal JIT on HotSpot), sbt 2.1.2, Scala 3.9.0
+and 3.10.1, Git Bash. Scala EE Reflection 0.1.0-SNAPSHOT from master 5345ed4 (generated proxies, ABI 4, phase 4) in a
+private Ivy home, as in E-C26 to E-C28; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C2 milestone M4 (architecture document 18.5): the per-call overhead of client proxies and interception
+against Reflection's measurements (18.2), the bootstrap budgets of 17.6 re-measured after M1 to M3, the full
+verification with Scala 3.9.0 and 3.10.1, the phase report docs/phase-c2/report.md.
+
+== 1. Per-call overhead ==
+Setup: the module ap0/bench (build.sbt project ap0Bench, depends on api and runtime, Reflection's plugin): one bean
+class per form, each with `def add(a: Int, b: Int): Int = a + b`, deployed alone in an SE container
+(disableDiscovery, addBeanClasses), and one loop per static receiver type so that each call site sees one receiver
+class. Two interceptors FirstPass and SecondPass (binding @Two, priorities Application and Application + 10), each
+`@AroundInvoke def around(ctx: InvocationContext): Any = ctx.proceed()`. Per form: 10 warm-up rounds, then 15 measured
+rounds of 2,000,000 calls; the median in ns per call. Each form runs in a process of its own (scripts/measure-bench.sh),
+because a first run of all forms in one JVM let the profile of the earlier forms slow the later ones by up to a factor
+of three (client proxy to S4: 90.4 ns in one process, 34.4 ns alone).
+
+Forms:
+  plain instance                          PlainAdder, @Dependent, a direct reference (the loop's own cost)
+  client proxy, class (S5)                AppAdder, @ApplicationScoped, its class proxy
+  client proxy, trait                     AppTraitAdder, @ApplicationScoped final class, its trait proxy
+  client proxy, class, @RequestScoped     RequestAdder, inside one request activation
+  S4 instance, 2 interceptors             InterceptedAdder, @Two @Dependent, Reflection's intercepted subclass
+  client proxy (S5) to S4, 2 interceptors AppInterceptedAdder, @Two @ApplicationScoped
+  delegating proxy, 2 interceptors        DelegatedAdder, @Two @Dependent final class, fixed-target trait proxy
+  client proxy to delegating, 2 interc.   AppDelegatedAdder, @Two @ApplicationScoped final class (two hops)
+
+Commands: sbt "ap0Bench/writeClasspath"; scripts/measure-bench.sh jvm; native-image.cmd -cp <cp>
+--exact-reachability-metadata -o target/native/bench bench.Bench (44.3 s; 5,669 types, 6,487 fields, 28,336 methods
+reachable; no metadata file); scripts/measure-bench.sh native. Machine load 6 to 23 % (Win32_Processor).
+
+An optimisation between the first and the second JVM measurement: the chain's contexts know their position in the
+chain, so `proceed` creates the next context without a closure, and a business call returns its result without the
+tuple the lifecycle chains need (Interception.scala, Chain.Bound.invoke). The suites unchanged (112 and 53, lines
+identical to expected.txt).
+
+ns per call, median of 15 rounds:
+                                          JVM before   JVM after    native after
+  plain instance                              0.02        0.02          0.37
+  client proxy, class (S5)                    6.42        6.19         13.69
+  client proxy, trait                         6.97        7.10         14.79
+  client proxy, class, @RequestScoped         9.02        8.71         21.69
+  S4 instance, 2 interceptors                23.73       20.03         29.72
+  client proxy (S5) to S4, 2 interceptors    34.36       31.31         45.66
+  delegating proxy, 2 interceptors           24.52       20.79         34.49
+  client proxy to delegating, 2 interceptors 40.72       33.23         50.42
+(The JVM loop of the plain instance is folded by the JIT; natively it is a real call.)
+
+Against Reflection's measurements of its generated proxies (E-C25, GP 11.6; Graal JIT / native image, ns per call):
+  Reflection: trait proxy contextual, 0 interceptors   4.44 /  7.98   CDI client proxy, trait      7.10 / 14.79
+  Reflection: S5 fixed target, 0 interceptors          4.26 /  9.79   CDI client proxy, class S5   6.19 / 13.69
+  Reflection: S4, 1 and 3 interceptors          2.75, 3.70 / 8.97, 11.78   CDI S4, 2 interceptors 20.03 / 29.72
+- The context lookup of a client proxy (the application context's store: its active flag, a ConcurrentHashMap lookup
+  by the bean's identity, the entry's volatile instance) adds about 2 to 3 ns on the JVM and 4 to 7 ns natively over
+  Reflection's own target source. A @RequestScoped proxy adds the thread's request store, another 2.5 ns on the JVM
+  and 8 ns natively.
+- A CDI interceptor costs about 8.5 ns on the JVM and 10 ns natively ((20.03 - 2.75) / 2 and (29.72 - 8.97) / 2: the
+  S4 form with one Reflection interceptor, which runs the CDI chain, subtracted), against 0.3 ns and 4 ns for one of
+  Reflection's own interceptors (S4, 0 to 1 interceptor): the CDI chain calls each interceptor's @AroundInvoke method through Reflection's dispatcher
+  (Method.invoke with its argument checks, as the rule "application code only through Reflection's dispatchers"
+  demands) and creates one InvocationContext per interceptor.
+- Two hops (A-C8): a client proxy in front of an S4 instance costs about the sum of both, 31.3 ns against 6.2 + 20.0
+  on the JVM, 45.7 against 13.7 + 29.7 natively; in front of a delegating proxy 33.2 against 7.1 + 20.8 and 50.4
+  against 14.8 + 34.5. For S4 beans the second hop is the instance's own subclass (ADR-C17), so a pseudo-scoped S4
+  bean pays one hop.
+- No budget exists for these numbers; 18.2 asks for the measurement. A per-call cost of 6 to 15 ns for a client proxy
+  and 20 to 35 ns for two interceptors is in the range Reflection's JDK proxies had (7 to 11 ns without interceptors,
+  Refl. 11.8) and well below a remote or database call, the usual reason for a scope or an interceptor.
+
+== 2. Bootstrap budgets of 17.6 after M1 to M3 ==
+Setup as E-C23: ap0/synth (1,110 beans, no extension, no interceptor class, no normal scope), sbt
+"ap0Synth/writeClasspath"; scripts/measure-synth.sh jvm (five cold processes, medians); native-image.cmd -cp <cp>
+-J-Xmx8g --exact-reachability-metadata -o target/native/synth synth.Measure (45.5 s; 9,915 types, 9,538 fields,
+45,118 methods reachable; E-C23: 9,660, 9,120, 43,822); scripts/measure-synth.sh native. Load 3 to 23 %.
+
+JVM, the state after M3 and the chain optimisation of section 1:
+  jvm registry-ms median=121.5 runs=[121.2 121.3 121.5 121.9 124.1 ]
+  jvm bootstrap-cold-ms median=556.0 runs=[549.5 554.3 556.0 560.0 567.3 ]
+  jvm bootstrap-cold-incl-registry-ms median=677.5 runs=[673.6 675.6 677.5 681.9 688.5 ]
+  jvm first-get-ms median=4.1 runs=[4.1 4.1 4.1 4.5 5.0 ]
+  jvm first-event-to-100-observers-ms median=26.8 runs=[25.0 25.8 26.8 26.9 27.2 ]
+  jvm heap-after-bootstrap-mb median=10.6 runs=[10.6 10.6 10.6 10.6 10.6 ]
+  jvm bootstrap-warm-median-ms median=15.6 runs=[14.3 14.7 15.6 15.8 18.0 ]
+
+Native image, the same state:
+  native registry-ms median=2.6 runs=[2.6 2.6 2.6 2.6 3.1 ]
+  native bootstrap-cold-ms median=17.8 runs=[17.3 17.4 17.8 17.9 19.6 ]
+  native bootstrap-cold-incl-registry-ms median=20.4 runs=[19.9 20.0 20.4 20.5 22.7 ]
+  native bootstrap-warm-median-ms median=5.0 runs=[4.9 5.0 5.0 5.2 5.2 ]
+  native heap-after-bootstrap-mb median=5.5 runs=[5.5 5.5 5.5 5.5 5.5 ]
+Phase timings (synth.exe -Dcom.anjunar.scalaee.cdi.timings=true, the first bootstrap of five runs): discovery and
+ProcessAnnotatedType 5.4 to 5.6 ms (E-C23: 5.3 to 5.4), bean definitions and their events 9.7 to 10.1 (9.1 to 9.2),
+resolver index 1.3 to 1.5 (1.1), validation 1.1 to 1.2 (1.1 to 1.2).
+
+Two candidates read from the diff since phase C1 and changed:
+  a) Bootstrap.intercept: since M1 the built-in @ActivateRequestContext interceptor is always enabled, so the test
+     "an interceptor is enabled" no longer spares a deployment without interceptor classes the look at inherited
+     members (d.methods, d.properties), which decodes every ancestor, traits included. Now that look is taken only for
+     a class with a described superclass (Reflection's index gives the kinds; trait members bind nothing, 4.8).
+  b) The normal-scope flag of every bean is decided once per scope, not per bean.
+Suites unchanged (112 and 53, lines identical). Native image rebuilt, measured:
+  native bootstrap-cold-incl-registry-ms median=20.4 runs=[20.0 20.0 20.4 20.5 20.9 ]
+  phases: discovery 5.4 to 5.7, definitions 9.4 to 10.0, resolver index 1.2 to 1.3, validation 1.1 to 1.3 ms.
+Neither changed the native bootstrap measurably; both stay (they are cheaper by construction).
+
+Attribution. The phase timings got a sub-line "of which interception wiring" (Bootstrap.intercept summed over all beans,
+printed with com.anjunar.scalaee.cdi.timings): 0.3 ms natively for 1,110 beans without any interceptor class, of which a
+temporary split gave 0.12 ms to the declared-binding scan and 0.18 ms to the test for inherited bindings, which walked
+every base class through the registry. Changed: the first declared parent decides with at most one lookup (AnyRef or a
+trait: the superclass is AnyRef; a described class: look at inherited members; an undescribed one: the walk as before).
+Interception wiring then 0.1 ms; suites unchanged (112 and 53, lines identical).
+To separate Reflection's share from CDI's, the committed state of phase C1 (19aef36, exported with git archive into the
+scratchpad, no branch, no worktree) was built twice, against Reflection f40e476 (the owner's ~/.ivy2/local, read
+only; 9,668 types reachable, E-C23: 9,660) and against 5345ed4 (the private Ivy home), and the three images were run
+alternately, nine times each (load 5 to 12 %), bootstrap-cold-incl-registry-ms sorted:
+  C1 code, Reflection f40e476 [19.2 19.7 19.7 20.0 20.0 20.1 20.2 20.4 20.7 ] median=20.0
+  C1 code, Reflection 5345ed4 [19.6 19.7 19.9 19.9 20.0 20.1 20.2 20.2 20.5 ] median=20.0
+  C2 code, Reflection 5345ed4 [20.1 20.2 20.2 20.3 20.4 20.8 21.0 21.1 21.6 ] median=20.4
+  phases of the C1 image with f40e476: discovery 5.1 to 5.3, definitions 9.1 to 9.5, resolver index 1.1 to 1.2,
+  validation 1.2 ms; of the C2 image: 5.5 to 5.7, 9.7 to 9.8 (interception wiring 0.1), 1.3 to 1.4, 1.2 to 1.3 ms.
+Findings:
+- Reflection 5345ed4 (phase 4, generated proxies) costs the native bootstrap nothing measurable.
+- Phase C2 adds about 0.4 ms of cold work, spread over every phase (discovery: the index query for classes with an
+  interceptor binding, M1; definitions: the built-in interceptor and the interception wiring; resolver index: the
+  normal-scope flag; validation: the proxy checks), none above 0.3 ms; the warm native bootstrap is unchanged (5.0 to
+  5.2 ms, E-C23: 5.0).
+- The state of M6 measures 20.0 ms on this day (19.6 ms in E-C23, on a quieter machine): the budget had no headroom
+  left. Phase C2's state misses the native budget of 20 ms by 0.4 ms (2 %); the JVM budgets are met.
+- Decision (working assumption, Q-C16): the budget stays 20 ms; the 0.4 ms are accepted until phase C5, whose
+  bootstrap at image build time (13.1, RR-14) removes the run-time bootstrap from the native start altogether.
+
+== 3. Full verification ==
+scripts/verify-ap0.sh --native, the final state of phase C2 (fresh SBT_LOCAL_CACHE, private Ivy home with 5345ed4),
+Scala 3.9.0, real 5m14s:
+  == checks 1 to 11 and 13: the conformance program on the JVM: 82 lines as expected
+  == check 14: forbidden-API scan: summary classes=358 forbidden=0
+  == check 15: the deployment report, twice: byte-identical, 27 lines
+  T summary conformance=112 failed=0 negative=53 failed=0
+  3 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+  28 lines identical on the JVM, Node.js and natively (the API's link check)
+  native image of the conformance program: 82 lines identical to the JVM's
+  native image of the test suites: 166 lines as expected
+  verify-ap0: every check passed (with the native image)
+(358 classes against 359 in E-C28, after the changes to the chain and the bootstrap of this milestone.)
+The same with SCALA_EE_SCALA_VERSION=3.10.1 (fresh SBT_LOCAL_CACHE), real 3m00s: every check as above, the plugin's
+scripted tests and the sample left out by design ("the plugin and the published artifacts are built with Scala 3.9.0,
+not 3.10.1"); classes=358 forbidden=0; T summary conformance=112 failed=0 negative=53 failed=0; 166 native lines.
+
+== 4. cdiValidate of ap0/synth (budget 4 of 17.6) ==
+Fresh action cache: "summary level=application beans=1110 errors=0 warnings=0 bootstrap-ms=609",
+"cdiValidate[ap0-synth]: forked JVM in 785 ms, exit 0" (E-C23: 606 and 775 ms). Again with the same cache and
+-Dsbt.task.timings=true: "ap0Synth / cdiValidate : 24 ms" (E-C23: 16 ms); the whole command 3 s. Budgets 5 s and
+0.5 s: met.

@@ -4,6 +4,19 @@ import java.util.concurrent.ConcurrentHashMap
 
 import scala.collection.mutable.ArrayBuffer
 
+import com.anjunar.scalaee.cdi.context.{
+  ApplicationScoped,
+  BeforeDestroyed,
+  ContextNotActiveException,
+  Contexts,
+  Destroyed,
+  Initialized,
+  RequestContextController,
+  RequestScoped,
+  SessionContextController,
+  SessionScoped,
+  SessionState
+}
 import com.anjunar.scalaee.cdi.spi.{AlterableContext, Bean, Contextual, CreationalContext, InjectionPoint}
 import com.anjunar.scalaee.reflection.SymbolId
 
@@ -18,11 +31,14 @@ private[runtime] final class CreationalContextImpl[T](val contextual: Option[Con
     */
   @volatile var injectionPoint: Option[InjectionPoint] = None
 
-  /** For the context of an interceptor instance: the bean whose instance it intercepts, which an `@Intercepted Bean[?]`
-    * injection receives (S §5.5.8, ADR-C17). `None` for every other context, and for the interceptors of a non-contextual
-    * instance.
+  /** For the context of an interceptor or decorator instance: the bean whose instance it intercepts or decorates, which
+    * an `@Intercepted Bean[?]` or `@Decorated Bean[?]` injection receives (S §5.5.8, ADR-C17). `None` for every other
+    * context, and for the interceptors and decorators of a non-contextual instance.
     */
   @volatile var intercepted: Option[Bean[?]] = None
+
+  /** For the context of a decorator instance: the delegate proxy its `@Delegate` injection point receives (9.4). */
+  @volatile var delegate: Option[AnyRef] = None
 
   private final class Dependent(val bean: BeanImpl[?], val instance: Any, val context: CreationalContextImpl[?]):
     def destroy(): Unit = bean.destroyAny(instance, context)
@@ -71,21 +87,17 @@ private[runtime] final class DependentContext extends AlterableContext:
   def isActive: Boolean                                                               = true
   def destroy(contextual: Contextual[?]): Unit                                        = ()
 
-/** The context of `@Singleton` (7.1): one instance per bean and container, created on first use under a lock per bean
-  * (7.5), destroyed at shutdown in reverse order of creation.
+/** Thread-safe contextual instance store shared by `@Singleton`, `@ApplicationScoped` and each `@RequestScoped`
+  * activation (7.3, 7.5): one creation per bean under a per-bean lock, destroyed in reverse order of creation.
   */
-private[runtime] final class SingletonContext extends AlterableContext:
+private[runtime] final class ContextStore:
 
   private final class Entry(val contextual: Contextual[Any]):
-    @volatile var instance: Option[Any]            = None
-    var context: Option[CreationalContext[Any]]    = None
+    @volatile var instance: Option[Any]         = None
+    var context: Option[CreationalContext[Any]] = None
 
   private val entries = new ConcurrentHashMap[Contextual[?], Entry]()
   private val created = ArrayBuffer.empty[Entry]
-
-  def scope: SymbolId = Sym.Singleton
-
-  def isActive: Boolean = true
 
   def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T =
     val entry = entries.computeIfAbsent(contextual, c => Entry(c.asInstanceOf[Contextual[Any]]))
@@ -105,6 +117,16 @@ private[runtime] final class SingletonContext extends AlterableContext:
 
   def get[T](contextual: Contextual[T]): Option[T] =
     Option(entries.get(contextual)).flatMap(_.instance).map(_.asInstanceOf[T])
+
+  /** The instance of `contextual`, created with a creational context of its own when there is none yet: what a client
+    * proxy's call looks up (7.2), without an allocation once the instance exists.
+    */
+  def instance[T](contextual: Contextual[T]): T =
+    val entry    = entries.get(contextual)
+    val existing = if entry == null then None else entry.instance
+    existing match
+      case Some(i) => i.asInstanceOf[T]
+      case None    => get(contextual, CreationalContextImpl[T](Some(contextual)))
 
   def destroy(contextual: Contextual[?]): Unit =
     Option(entries.remove(contextual)).foreach { e =>
@@ -127,3 +149,306 @@ private[runtime] final class SingletonContext extends AlterableContext:
       for i <- e.instance; c <- e.context do e.contextual.destroy(i, c)
       e.instance = None
     }
+
+/** The context of `@Singleton` (7.1): one instance per bean and container, created on first use, destroyed at shutdown. */
+private[runtime] final class SingletonContext extends AlterableContext:
+  private val store = ContextStore()
+
+  def scope: SymbolId                                                               = Sym.Singleton
+  def isActive: Boolean                                                             = true
+  def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T = store.get(contextual, creationalContext)
+  def get[T](contextual: Contextual[T]): Option[T]                                  = store.get(contextual)
+  def destroy(contextual: Contextual[?]): Unit                                      = store.destroy(contextual)
+  def destroyAll(): Unit                                                            = store.destroyAll()
+
+/** A built-in context whose store a client proxy reads directly (7.2): the instance of a bean in the active store,
+  * created on first use; `ContextNotActiveException` when the context is not active.
+  */
+private[runtime] trait StoreContext:
+  def instance(contextual: Contextual[Any]): Any
+
+/** The built-in context of `@ApplicationScoped` (S §6.6.2, §26.1.1, 7.3): one store per container, active while the
+  * container runs, firing `@Initialized`, `@BeforeDestroyed` and `@Destroyed`.
+  */
+private[runtime] final class ApplicationContext(rt: Runtime) extends AlterableContext, StoreContext:
+
+  private val store                = ContextStore()
+  @volatile private var activeFlag = false
+
+  def scope: SymbolId = Sym.ApplicationScoped
+
+  def isActive: Boolean = activeFlag
+
+  private def requireActive(): Unit =
+    if !activeFlag then throw new ContextNotActiveException("The application context (@ApplicationScoped) is not active")
+
+  def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T =
+    requireActive()
+    store.get(contextual, creationalContext)
+
+  def get[T](contextual: Contextual[T]): Option[T] =
+    requireActive()
+    store.get(contextual)
+
+  def instance(contextual: Contextual[Any]): Any =
+    requireActive()
+    store.instance(contextual)
+
+  def destroy(contextual: Contextual[?]): Unit =
+    requireActive()
+    store.destroy(contextual)
+
+  def activate(): Unit =
+    activeFlag = true
+    rt.fireContextLifecycle(Sym.Initialized, new Initialized(classOf[ApplicationScoped]), Sym.ApplicationScoped)
+
+  def deactivate(): Unit =
+    if activeFlag then
+      try rt.fireContextLifecycle(Sym.BeforeDestroyed, new BeforeDestroyed(classOf[ApplicationScoped]), Sym.ApplicationScoped)
+      finally
+        try store.destroyAll()
+        finally
+          activeFlag = false
+          rt.fireContextLifecycle(Sym.Destroyed, new Destroyed(classOf[ApplicationScoped]), Sym.ApplicationScoped)
+
+/** What a thread-bound context has active on a thread: one request, or the state of one session (7.3, 7.5, 7.6). */
+private[runtime] trait Activation:
+  def store: ContextStore
+  def isAlive: Boolean
+
+/** One activation of `@RequestScoped` (7.3, 7.5): shared across threads when propagated, inactive as soon as the
+  * request that created it ends (`alive = false`).
+  */
+private[runtime] final class RequestStore extends Activation:
+  val store                  = ContextStore()
+  @volatile private var live = true
+  def isAlive: Boolean       = live
+  def markDestroyed(): Unit  = live = false
+
+/** The internal per-thread context seam (7.5, ADR-C14; Q-C4, decided: `ThreadLocal` on the JVM), keyed by the
+  * thread-bound contexts of the runtime (request and session).
+  */
+private[runtime] object ContextSeam:
+
+  private val local: ThreadLocal[Map[AnyRef, Activation]] =
+    new ThreadLocal[Map[AnyRef, Activation]]:
+      override def initialValue(): Map[AnyRef, Activation] = Map.empty
+
+  def get(ctx: AnyRef): Option[Activation] = local.get().get(ctx).filter(_.isAlive)
+
+  def bind(ctx: AnyRef, activation: Activation): Unit = local.set(local.get().updated(ctx, activation))
+
+  def unbind(ctx: AnyRef): Unit =
+    val next = local.get() - ctx
+    if next.isEmpty then local.remove() else local.set(next)
+
+  /** Runs `body` with `activation` bound for `ctx` on the calling thread, then restores what was bound before. */
+  def within[T](ctx: AnyRef, activation: Activation)(body: => T): T =
+    val previous = local.get().get(ctx)
+    bind(ctx, activation)
+    try body
+    finally
+      previous match
+        case Some(p) => bind(ctx, p)
+        case None    => unbind(ctx)
+
+  def snapshot(): Contexts.Snapshot = new Captured(local.get().filter(_._2.isAlive))
+
+  private final class Captured(entries: Map[AnyRef, Activation]) extends Contexts.Snapshot:
+    def run[T](body: => T): T =
+      val previous = local.get()
+      val live     = entries.filter(_._2.isAlive)
+      if live.isEmpty then local.remove() else local.set(live)
+      try body
+      finally
+        if previous.isEmpty then local.remove() else local.set(previous)
+
+/** The built-in context of `@RequestScoped` (S §6.6.1, 7.3, 7.4): active per thread through [[ContextSeam]], with
+  * lifecycle events on each activation and destruction.
+  */
+private[runtime] final class RequestContext(rt: Runtime) extends AlterableContext, StoreContext:
+
+  def scope: SymbolId = Sym.RequestScoped
+
+  private def activeStore: Option[Activation] = ContextSeam.get(this)
+
+  private def requireStore(): Activation =
+    activeStore.getOrElse(
+      throw new ContextNotActiveException("No request context (@RequestScoped) is active on thread " + Thread.currentThread().getName)
+    )
+
+  def isActive: Boolean = activeStore.isDefined
+
+  def isCurrent(store: RequestStore): Boolean = activeStore.exists(_ eq store)
+
+  def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T =
+    requireStore().store.get(contextual, creationalContext)
+
+  def get[T](contextual: Contextual[T]): Option[T] =
+    requireStore().store.get(contextual)
+
+  def instance(contextual: Contextual[Any]): Any =
+    requireStore().store.instance(contextual)
+
+  def destroy(contextual: Contextual[?]): Unit =
+    requireStore().store.destroy(contextual)
+
+  def activateFresh(): RequestStore =
+    val s = RequestStore()
+    ContextSeam.bind(this, s)
+    rt.fireContextLifecycle(Sym.Initialized, new Initialized(classOf[RequestScoped]), Sym.RequestScoped)
+    s
+
+  def deactivateCurrent(): Unit =
+    activeStore.collect { case r: RequestStore => r }.foreach { s =>
+      try rt.fireContextLifecycle(Sym.BeforeDestroyed, new BeforeDestroyed(classOf[RequestScoped]), Sym.RequestScoped)
+      finally
+        try s.store.destroyAll()
+        finally
+          s.markDestroyed()
+          ContextSeam.unbind(this)
+          rt.fireContextLifecycle(Sym.Destroyed, new Destroyed(classOf[RequestScoped]), Sym.RequestScoped)
+    }
+
+/** Stateful `@Dependent` controller of the calling thread's request context (S §6.5.2.1, 7.4). */
+private[runtime] final class RequestContextControllerImpl(rt: Runtime) extends RequestContextController:
+
+  private var owned: Option[RequestStore] = None
+
+  def activate(): Boolean =
+    if rt.requestContext.isActive then false
+    else
+      owned = Some(rt.requestContext.activateFresh())
+      true
+
+  def deactivate(): Unit =
+    if !rt.requestContext.isActive then
+      throw new ContextNotActiveException("No request context (@RequestScoped) is active on thread " + Thread.currentThread().getName)
+    owned match
+      case Some(store) if rt.requestContext.isCurrent(store) =>
+        owned = None
+        rt.requestContext.deactivateCurrent()
+      case _ => ()
+
+/** The context state of one session (7.6): its store, the number of its running requests and whether it is invalidated.
+  * Destroyed once: by `invalidate` when no request runs, else by the end of the last running request, or at shutdown.
+  */
+private[runtime] final class SessionStateImpl(val id: String, val owner: SessionContext) extends SessionState, Activation:
+  val store                   = ContextStore()
+  @volatile private var live  = true
+  private var running         = 0     // guarded by this
+  private var invalidated     = false // guarded by this
+  private var claimed         = false // guarded by this: the destruction is taken by one caller
+
+  def isAlive: Boolean = live
+
+  /** Enters a request; `false` once the session is invalidated. */
+  def enter(): Boolean = synchronized {
+    if invalidated then false
+    else
+      running += 1
+      true
+  }
+
+  /** Leaves a request; `true` if the caller must now destroy the session (the last request of an invalidated one). */
+  def leave(): Boolean = synchronized {
+    running -= 1
+    claim(running == 0 && invalidated)
+  }
+
+  /** Invalidates the session; `true` if the caller must destroy it now (no request runs). */
+  def invalidate(): Boolean = synchronized {
+    if invalidated then false
+    else
+      invalidated = true
+      claim(running == 0)
+  }
+
+  /** Invalidates the session whatever runs (shutdown); `true` if the caller must destroy it. */
+  def invalidateNow(): Boolean = synchronized {
+    invalidated = true
+    claim(true)
+  }
+
+  private def claim(now: Boolean): Boolean =
+    if now && !claimed then
+      claimed = true
+      true
+    else false
+
+  def markDestroyed(): Unit = live = false
+
+  override def toString: String = "SessionState(" + id + ")"
+
+/** The built-in context of `@SessionScoped` (7.6): active per thread through [[ContextSeam]] while the platform runs a
+  * request of a session through [[SessionContextControllerImpl]], with lifecycle events whose payload is the session's
+  * state; the sessions still alive are destroyed at shutdown.
+  */
+private[runtime] final class SessionContext(rt: Runtime) extends AlterableContext, StoreContext:
+
+  private val sessions = ConcurrentHashMap.newKeySet[SessionStateImpl]()
+
+  def scope: SymbolId = Sym.SessionScoped
+
+  private def requireState(): Activation =
+    ContextSeam.get(this).getOrElse(
+      throw new ContextNotActiveException("No session context (@SessionScoped) is active on thread " + Thread.currentThread().getName)
+    )
+
+  def isActive: Boolean = ContextSeam.get(this).isDefined
+
+  def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T =
+    requireState().store.get(contextual, creationalContext)
+
+  def get[T](contextual: Contextual[T]): Option[T] =
+    requireState().store.get(contextual)
+
+  def instance(contextual: Contextual[Any]): Any =
+    requireState().store.instance(contextual)
+
+  def destroy(contextual: Contextual[?]): Unit =
+    requireState().store.destroy(contextual)
+
+  def begin(id: String): SessionStateImpl =
+    val state = SessionStateImpl(id, this)
+    sessions.add(state)
+    ContextSeam.within(this, state) {
+      rt.fireContextLifecycle(Sym.Initialized, new Initialized(classOf[SessionScoped]), Sym.SessionScoped, state, Sym.SessionStateType)
+    }
+    state
+
+  def run[T](state: SessionStateImpl)(body: => T): T =
+    if !state.enter() then throw new IllegalStateException("The session " + state.id + " has been invalidated")
+    try ContextSeam.within(this, state)(body)
+    finally if state.leave() then destroyState(state)
+
+  def invalidate(state: SessionStateImpl): Unit =
+    if state.invalidate() then destroyState(state)
+
+  /** Destroys every session still alive, whatever runs (container shutdown). */
+  def destroyAll(): Unit =
+    sessions.toArray(Array.empty[SessionStateImpl]).foreach(s => if s.invalidateNow() then destroyState(s))
+
+  private def destroyState(state: SessionStateImpl): Unit =
+    try
+      ContextSeam.within(this, state) {
+        try rt.fireContextLifecycle(Sym.BeforeDestroyed, new BeforeDestroyed(classOf[SessionScoped]), Sym.SessionScoped, state, Sym.SessionStateType)
+        finally state.store.destroyAll()
+      }
+    finally
+      state.markDestroyed()
+      sessions.remove(state)
+      rt.fireContextLifecycle(Sym.Destroyed, new Destroyed(classOf[SessionScoped]), Sym.SessionScoped, state, Sym.SessionStateType)
+
+/** The built-in `@Dependent` bean of the session context's SPI (7.6): stateless, a facade of the runtime's
+  * [[SessionContext]].
+  */
+private[runtime] final class SessionContextControllerImpl(rt: Runtime) extends SessionContextController:
+
+  private def own(session: SessionState): SessionStateImpl = session match
+    case s: SessionStateImpl if s.owner eq rt.sessionContext => s
+    case other => throw new IllegalStateException("The session state " + other + " belongs to another container")
+
+  def begin(id: String): SessionState                  = rt.sessionContext.begin(id)
+  def run[T](session: SessionState)(body: => T): T     = rt.sessionContext.run(own(session))(body)
+  def invalidate(session: SessionState): Unit          = rt.sessionContext.invalidate(own(session))

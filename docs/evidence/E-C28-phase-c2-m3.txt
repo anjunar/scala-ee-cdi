@@ -1,0 +1,105 @@
+E-C28, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash.
+Scala EE Reflection 0.1.0-SNAPSHOT from master 5345ed4 (generated proxies, ABI 4) in a private Ivy home, as in E-C26
+and E-C27; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C2 milestone M3 (architecture document 18.5): interception of the business methods application code calls,
+through Reflection's intercepted subclass (S4) or a fixed-target delegating proxy over the class's traits (9.1, ADR-C17,
+Q-C15 decided); C125 and C303 narrowed; C205 for the delegating form.
+
+== Built ==
+- scala-ee-cdi-api: @InterceptorBinding carries @proxied(optional = true): a class with a binding, on the class or a
+  member, also through a stereotype or a binding of another module, requests its proxies at build time (12.3).
+- scala-ee-cdi-runtime, Interception.scala: Chain.bind resolves a chain's interceptor instances once (an array of
+  instances and handlers), Chain.Bound.run runs it; contextData is created on first use. BusinessMode (Unintercepted,
+  Subclass, Delegating(plan)); BusinessChains maps the member Reflection's proxy reports to the class's member and its
+  chain (methods by id and, for the delegating form, by the ids of the trait methods they implement; parameterless defs
+  by name); BusinessInterceptor is the one Reflection interceptor per member and instance that runs the CDI chain, whose
+  last proceed continues to the class's own method (S4) or the target's (delegating).
+- Bootstrap.intercept: per managed bean one @AroundInvoke chain per business method (public, concrete, not final methods
+  and parameterless defs of the class and its described ancestors; no lifecycle callback, initializer, toString, equals
+  or hashCode; class bindings plus the member's own, none from a trait member, 4.8). With a non-empty chain: S4 when
+  ProxyFactory.interceptable(d) and the bean constructor is the primary one, else the delegating form over the class's
+  trait shape, else C125 with both reasons. On S4 beans the container's own chain around producer, disposer and
+  observer methods is left empty: the dispatcher call reaches the generated override, which runs the same chain. C125
+  for a declared binding no form reaches; C303 for objects only.
+- ManagedInjectionTarget.produce: S4 instances through ProxyFactory.newIntercepted(descriptor, args, perMember), also as
+  the terminal of @AroundConstruct. ManagedBean.createIn wraps a delegating bean's instance after @PostConstruct
+  (newProxy(shape, TargetSource.fixed(instance), perMember, ObjectMethods.TargetToString)); destroyIn and
+  Runtime.receiver unwrap it (an identity map per bean).
+- Runtime.reference: a pseudo-scoped bean in the delegating form looked up as a type its proxy does not implement is
+  UnproxyableResolutionException; Bootstrap reports the injection point as C205.
+- Validation report: "intercepted by its subclass" or "intercepted through a trait proxy [..]" after a bean's types.
+
+== Tests ==
+Eight conformance checks, four negative cases (two C125 new, one C125 and the C303 case rewritten, one C205 new), the
+scripted test cdi/normal-scopes extended. Every check passed on its first run; the 103 conformance checks of M1 and M2
+were unchanged, among them the observer and producer calls of S4 beans (InvokedObserver, RequestActivatingProducer),
+intercepted once through the generated override.
+  S Interceptors 2.2 §2.3, §5.2.1, 9.1 ok an application call of an S4 instance runs its interceptors by priority: (7,Vector(outer add(3,4), inner#1 add))
+  S 9.5, Q-C15 ok self-invocation on an S4 instance is intercepted, the constructor's own call is not: (Vector(constructed: 2, outer add(2,2), inner#1 add, init 4),10,Vector(outer twice(5), inner#1 twice, outer add(5,5), inner#1 add))
+  S 9.1, 9.5 ok a parameterless def is intercepted, a final method is not: (calc,7,Vector(outer label(), inner#1 label))
+  S ADR-C17, Interceptors 2.2 §2.2 ok each intercepted instance has interceptor instances of its own: (3,3,Vector(outer add(1,2), inner#2 add, outer add(1,2), inner#1 add))
+  S 9.1 ok a final class is intercepted through a delegating proxy over its trait; calls inside it are not: (quote 20,false,Vector(outer quote(2), inner#1 quote))
+  S Interceptors 2.2 §2.5, 9.1 ok through a client proxy an interceptor proceeds not at all, twice, or with other arguments: (from interceptor,2,4,changed)
+  S §6.5.2.1, 9.1 ok @ActivateRequestContext on a method application code calls: a request per call, none outside: (hello w from #1,hello v from #2,ContextNotActiveException)
+  S 9.1, 12.4 ok the deployment report names how each intercepted bean is intercepted: (Vector(),Vector(Calculator intercepted by its subclass, FinalPricing intercepted through a trait proxy [Pricing], Flaky @ApplicationScoped class proxy [Flaky] intercepted by its subclass))
+  N C125 ok interceptor binding on a final method, which no proxy intercepts (9.5) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125BindingOnBusinessMethod.work
+  N C125 ok intercepted class Reflection has no proxy for: final, without a trait (9.1) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125NoProxy
+  N C125 ok binding on a member no trait declares, the class intercepted through its traits (9.1) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125OffTrait.extra
+  N C205 ok @Dependent final class intercepted through its trait, injected through its class (9.1) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205WrappedClient(w)
+  N C303 ok @AroundInvoke bound to an object, whose application calls are not intercepted, warning (4.1, 9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ObjectBound
+  T summary conformance=111 failed=0 negative=53 failed=0
+
+Scripted test cdi/normal-scopes, extended: the library declares @Timed (an @InterceptorBinding) and TimedInterceptor;
+the application's `@Timed @Singleton class Billing` gets its intercepted subclass generated in the application module.
+app/checkOut reads the program's output "now=42 calls=1,2 [timed total] total 3"; app/checkReport finds
+  bean managed bean app.Billing [Billing, Object, Any] intercepted by its subclass
+and beans=4 errors=0 (interceptors are not listed as beans).
+
+Reflection's own diagnostics at compile time, for the negative fixtures: warning R133 for a binding on a final method
+and for a binding on a member no trait of the proxy shape declares ("calls to it do not go through the proxy and are
+not intercepted"); info R130 for a final class without a trait and for objects; info R138 for classes without an S5
+class proxy, interceptor classes among them.
+
+== Verification ==
+scripts/verify-ap0.sh --native, the state above (111 conformance checks, 53 negative cases), real 6m14s:
+  == checks 1 to 11 and 13: the conformance program on the JVM: 82 lines as expected
+  == check 14: forbidden-API scan: summary classes=359 forbidden=0
+  == check 15: the deployment report, twice: byte-identical, 27 lines
+  T summary conformance=111 failed=0 negative=53 failed=0
+  3 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+  28 lines identical on the JVM, Node.js and natively (the API's link check)
+  native image of the conformance program: 82 lines identical to the JVM's
+  native image of the test suites: 165 lines as expected
+  verify-ap0: every check passed (with the native image)
+
+== After the verification ==
+- One conformance check more (112), for stereotype-declared bindings, a criterion of 18.2:
+  S §2.8.1.3, Interceptors 2.2 §3.2, 9.1 ok a stereotype's binding intercepts application calls; a binding member selects the interceptor: (6,gold:g,s,Vector(outer mul(2,3), inner#1 mul, outer gold(), inner#1 gold, outer silver(), inner#1 silver))
+  The stereotype @Monitored carries @Traced; MonitoredService is @Monitored @Dependent, its method gold() carries
+  @Tier("gold"), which GoldInterceptor binds, silver() @Tier("silver"), which no interceptor binds. Passed on its first
+  run.
+- Bootstrap.intercept made cheaper for the many beans without interceptors: the set of container-called methods, the
+  business-method filter and the per-member chains are computed only when an interceptor is enabled and a bean has a
+  binding; members declared on traits are not read for bindings (4.8); inherited members are read only when Reflection
+  marks them inherited. The suites unchanged (112 and 53). The budgets of 17.6 are re-measured in E-C29.
+The full verification of the final state of phase C2 is E-C29's.
+
+== Findings ==
+F1. The M1 and M2 checks were unchanged by M3. The producer, disposer and observer methods of an S4 bean are
+    intercepted exactly once: the container leaves its own chain empty and Reflection's generated override runs it.
+F2. A consequence of "the proxy is the instance" (Q-C15): calls an S4 bean makes to its own business methods from a
+    @PostConstruct callback are intercepted, as in ArC; calls its constructor makes are not, because the override's
+    interceptors are installed after construction. 9.1 says so.
+F3. Reflection asks for a member's interceptors once per member and instance (the per-member function); CDI binds the
+    chain to that instance's interceptor instances at that moment, so a call does no lookup (ADR-C17 per instance).
+F4. Interceptor classes carry no binding of their own in CDI's model, but @InterceptorBinding's @proxied directive
+    makes Reflection generate proxies for every class annotated with a binding, interceptor classes included: they get
+    an S4 subclass and a trait shape they never use (info R138 in Reflection's build output). RR-30 records the
+    wish for a way to exclude them; harmless meanwhile (a few kilobytes of generated source per interceptor).
+F5. Reflection's own warning R133 at compile time (a binding on a final method, or on a member no trait of the proxy
+    shape declares) reports the same fact as CDI's C125 at bootstrap and in cdiValidate. Both stay: Reflection's is
+    about its proxy, CDI's about the deployment (cdiValidate fails the build, R133 only warns).
+F6. Only public methods are business methods here; Weld also intercepts protected and package-private methods. Scala's
+    protected and private[pkg] members are not callable from a client through a proxy in the way Java's are, and
+    Reflection's proxies override public members only. 9.5 records the narrowing: such a binding is C125 [D].

@@ -2,6 +2,7 @@ package com.anjunar.scalaee.cdi.runtime
 
 import java.util.concurrent.atomic.AtomicReference
 
+import com.anjunar.scalaee.cdi.context.Contexts
 import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
 import com.anjunar.scalaee.cdi.spi.*
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
@@ -13,6 +14,7 @@ import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
 final class RuntimeCDIProvider extends CDIProvider:
   def getCDI: Option[CDI]                                  = RuntimeCDIProvider.current
   def newSeContainerInitializer(): SeContainerInitializer = SeContainerInitializerImpl()
+  def captureContexts(): Contexts.Snapshot                 = ContextSeam.snapshot()
 
 private[runtime] object RuntimeCDIProvider:
 
@@ -90,7 +92,33 @@ object Validation:
   private def runWithReport(level: Level, options: Options): ValidationResult =
     val rt       = Runtime(Reflection.registry, BootstrapMode.Validate)
     val problems = Bootstrap(rt, options, level).run()
-    ValidationResult(problems.all, rt.beans.map(b => b.kind + " " + b.id + " " + b.attributes.typeSeq.map(_.show).mkString("[", ", ", "]")).sorted)
+    // A normal-scoped bean's line names its scope and client proxy (7.2), or why it has none; an intercepted managed
+    // bean's line how its business methods are intercepted (9.1), a decorated one by which decorators and how (9.4).
+    def proxy(b: BeanImpl[?]): String =
+      val client =
+        if !b.normalScoped then ""
+        else " @" + b.scope.simpleName + " " + rt.proxies.planOf(b).fold("no client proxy: " + _, _.describe)
+      val intercepted = b match
+        case m: ManagedBean[?] =>
+          val how = m.interception.mode match
+            case BusinessMode.Subclass      => " by its subclass"
+            case BusinessMode.Delegating(p) => " through a " + p.describe
+            case BusinessMode.Unintercepted => ""
+          val byInterceptors = if m.interception.business.isEmpty then "" else " intercepted" + how
+          val byDecorators = m.interception.decorators.fold("") { ds =>
+            val through = m.interception.mode match
+              case BusinessMode.Subclass      => " through its subclass"
+              case BusinessMode.Delegating(p) => " through a " + p.describe
+              case BusinessMode.Unintercepted => ""
+            " decorated by " + ds.infos.map(_.bean.descriptor.name).mkString(", ") + (if m.interception.business.isEmpty then through else "")
+          }
+          byInterceptors + byDecorators
+        case _ => ""
+      client + intercepted
+    ValidationResult(
+      problems.all,
+      rt.beans.map(b => b.kind + " " + b.id + " " + b.attributes.typeSeq.map(_.show).mkString("[", ", ", "]") + proxy(b)).sorted
+    )
 
   /** Throws [[DeploymentException]] when a deployment problem is among the errors, else [[DefinitionException]] when
     * there are definition errors (11.6); every error is listed.

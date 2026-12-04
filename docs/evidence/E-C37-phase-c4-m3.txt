@@ -1,0 +1,127 @@
+E-C37, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2 (its build server, BSP 2.1.0-M1),
+Scala 3.9.0. Scala EE Reflection 0.1.0-SNAPSHOT from master 5345ed4 and this build's artifacts in a private Ivy home,
+as in E-C26 to E-C36; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C4 milestone M3 (architecture document 18.7): what an IDE sees of `cdiValidate` through sbt 2's build
+server (BSP) when it compiles, tests and runs an application module with a deployment problem; the behaviour decided
+from it and built (12.4). An IDE is replaced by a minimal BSP client, so that every message in either direction is
+recorded.
+
+== 1. Setup ==
+spikes/bsp-probe/BspProbe.java: a JDK-only BSP client (JSON-RPC over the server's standard streams). It starts the
+server that .bsp/sbt.json names, sends build/initialize and build/initialized, workspace/buildTargets, then
+buildTarget/compile of `#hello/Compile`, buildTarget/test of `#hello/Test`, buildTarget/run and
+buildTarget/jvmRunEnvironment of `#hello/Compile`; optionally it then replaces a source file and asks for compile and
+run again; build/shutdown and build/exit last. Each message goes to the log as one line (`>>>` sent, `<<<` received,
+`###` the client's own notes).
+spikes/bsp-probe/app: samples/hello consumed through the published plugin, with a deployment problem added at the end
+of Hello.scala (line 29, `@Dependent class Stamp(clock: Clock)`, and no bean of type `Clock`: C201);
+spikes/bsp-probe/Hello-fixed.scala.txt is the same file without it.
+Commands, from PowerShell (F1):
+  sbt --server -batch bspConfig                    (in app; writes .bsp/sbt.json)
+  java BspProbe.java app <log> "#hello/Compile" [app/src/main/scala/hello/Hello.scala Hello-fixed.scala.txt]
+with SBT_LOCAL_CACHE and SBT_OPTS -Dsbt.ivy.home pointing at the private directories. The logs, without the
+build/taskProgress notifications and with the scratch directory written <S>, are E-C37-bsp-before-raw.txt (the plugin
+as built in M2), E-C37-bsp-after-raw.txt (as built in M3, with the replacement) and E-C37-bsp-optin-raw.txt (as built
+in M3 with `cdiValidateOn += "bspCompile"`, with the replacement).
+
+== 2. Before: the plugin as built in phase C4 M2 ==
+  buildTarget/compile      {"statusCode":1} in 6957 ms (cold server); one build/publishDiagnostics for Hello.scala,
+                           empty with reset = true (sbt's first report); nothing of CDI
+  buildTarget/test         {"statusCode":2} in 1216 ms; build/logMessage type 1 (error)
+                           "C201 error hello.Stamp(clock): unsatisfied dependency: ..." and the summary line;
+                           no build/publishDiagnostics
+  buildTarget/run          {"statusCode":2} in 856 ms; cdiValidate did not run: the program was started and failed with
+                           "IllegalStateException: No com.anjunar.scalaee.cdi.spi.CDIProvider found: scala-ee-cdi-runtime
+                           must be part of the program", in build/logMessage type 1
+An IDE therefore showed a CDI problem only in the build log of a test run, never at a source position, and could not run
+the application at all through BSP.
+
+== 3. Findings ==
+F1 sbt's thin client, which `sbt bsp` is, fails from Git Bash on this machine ("java.net.SocketException: Invalid
+   argument: bind" on the server's local socket, then "sbt server did not start within 300 seconds"); from PowerShell
+   it works, as CLAUDE.md records for the thin client in general. .bsp/sbt.json names the launcher script `sbt`, which a
+   Windows client cannot start; the probe starts `sbt.bat` instead, as an IDE on Windows has to.
+F2 buildTarget/compile does not validate: `cdiValidateOn` has no entry for it, by the owner's decision that an
+   edit-compile cycle pays nothing (Q-C3, E-C7). For an IDE that compiles on every save (Metals) this is the same cycle.
+F3 buildTarget/test runs `Test / test`, which depends on cdiValidate (cdiValidateOn), so the deployment problem fails the
+   test request; sbt answers with a TestResult of status 2 and passes the log lines on as build/logMessage. A problem
+   reaches an IDE as a diagnostic only through `build/publishDiagnostics`, which only the compile reporter sends.
+F4 buildTarget/run and buildTarget/jvmRunEnvironment are sbt's `bspBuildTargetRun` and
+   `run / bspBuildTargetJvmEnvironmentItem` in Compile. Both take `Compile / fullClasspath`
+   (sbt/internal/server/BuildServerProtocol.scala, runMainClassTask and jvmEnvironmentItem), while `run` takes the
+   Runtime class path (Defaults, RunUtil.configTasks(Select(Runtime))). scala-ee-cdi-runtime is a Runtime dependency
+   (12.1), so a program started through BSP, or by an IDE from the JVM environment BSP reports, has no container. The
+   BSP run also bypasses `Compile / run`, so cdiValidateOn's `run` does not apply to it. Any Runtime-scoped dependency
+   (a JDBC driver, a logging backend) is missing there in the same way; it is sbt's behaviour, not CDI's.
+F5 sbt 2 chooses its compile reporter by `bspEnabled` (true by default), not by a connected client: with
+   `sbt --server -batch`, as in the scripted tests, the reporter is `BuildServerReporterImpl`, and its events go to no
+   channel. Outside a build server it is `BuildServerForwarder`, which publishes nothing.
+F6 How the reporter publishes (BuildServerReporter.scala): `log(problem)` publishes one diagnostic with reset = false;
+   `sendFailureReport(sources, Some(failure))` publishes each source with reset = true, from the problems logged to
+   this reporter in the same execution, else from the failure's problems, and records the documents; the compile's
+   `sendSuccessReport(analysis)`, sent on every evaluation of `compile` (also on an action-cache hit), republishes every
+   recorded document with the compiler's problems only, which clears what anyone else published there.
+
+== 4. Decisions [D] ==
+D1 cdiValidate publishes its problems as BSP diagnostics through the module's `Compile / compile / bspReporter` with
+   `sendFailureReport`: the problem's subject (`hello.Stamp(clock)`) is matched, longest prefix first, against the
+   classes the module's Zinc analysis defines (`relations.definesClass`), which gives the source file; the diagnostic is
+   placed on the line that declares the class, found textually (`class|trait|object|enum Name`), else on line 1; the
+   code is the diagnostic code (C201), the message the subject and the message. Reflection gives no source positions
+   yet (RR-12); members get positions with it. The compiler's problems of the same file from the analysis are sent
+   with them, and a file the compiler reported in the same execution gets the validator's problems added through
+   `log`. Problems of classes of other modules stay in the log: the next compile of this module clears only documents
+   of its own sources (F6).
+D2 The diagnostics live until the next compile of the module, whose success report clears them (F6), and the next
+   validation publishes them again; they are never stale. Every task that needs the class path compiles, so a request
+   for the JVM environment also clears them (seen in section 5).
+D3 An IDE's compile does not validate by default (F2, Q-C3); `cdiValidateOn += "bspCompile"` makes it validate the
+   application module: `Compile / bspBuildTargetCompileItem` then also evaluates cdiValidate and answers status 2 when
+   it fails. Nothing depends on that task, so it can depend on the class path cdiValidate needs without a cycle (E-C11).
+D4 The BSP run and the run's JVM environment use the Runtime class path, as `run` does (F4): the plugin evaluates sbt's
+   own two definitions (BuildServerProtocol.configSettings, filtered by key) in Runtime, where `fullClasspath` is
+   Runtime's and everything else delegates to Compile (the target identifier, the main class, the fork options), and
+   points Compile's at them. The BSP run validates first, as `run` does. When the validation fails, the run is
+   answered as sbt answers a failed task, with a JSON-RPC error whose message lists the problems (sbt's own
+   bspCompileTask does the same for a MessageOnlyException).
+D5 cdiValidate is split: a cached task runs the validator and returns its exit code and lines, and never fails;
+   cdiValidate itself is uncached, logs the lines, publishes them and fails afterwards. A cache hit therefore logs the
+   problems again (before, it logged nothing) and republishes them to a client.
+
+== 5. After: the plugin as built in phase C4 M3 ==
+Default settings (E-C37-bsp-after-raw.txt):
+  buildTarget/compile      {"statusCode":1} in 6489 ms (cold server); nothing of CDI (D3)
+  buildTarget/test         {"statusCode":2} in 1153 ms; build/logMessage type 1 with C201 as before, and
+                           build/publishDiagnostics for Hello.scala, reset = true:
+                             {"range":{"start":{"line":28,"character":0},"end":{"line":28,"character":37}},
+                              "severity":1,"code":"C201","source":"sbt",
+                              "message":"hello.Stamp(clock): unsatisfied dependency: no bean has the type Clock and the
+                              qualifiers @Default"}
+                           (BSP lines count from 0: line 29, `@Dependent class Stamp(clock: Clock):`)
+  buildTarget/run          JSON-RPC error -32603 in 297 ms: "(cdiValidate) cdiValidate failed for hello:\n  C201 error
+                           hello.Stamp(clock): ..."; before it the compile's success report cleared the diagnostic and
+                           the validation published it again; the program was not started (D4)
+  buildTarget/jvmRunEnvironment  the classpath holds scala-ee-cdi-runtime_3.jar and its dependencies (D4); the compile
+                           it needed cleared the diagnostic (D2)
+  Hello.scala replaced by the version without Stamp:
+  buildTarget/compile      {"statusCode":1} in 1641 ms
+  buildTarget/run          {"statusCode":1} in 1473 ms: "running (fork) hello.Main", build/logMessage
+                           "Hello, Scala EE CDI!" (validated, then run with the container on the class path)
+With `cdiValidateOn += "bspCompile"` (E-C37-bsp-optin-raw.txt; the validation of both versions came from the action
+cache of the run above):
+  buildTarget/compile      {"statusCode":2} in 609 ms, with the C201 diagnostic as above (D3)
+  buildTarget/test         {"statusCode":2}, the diagnostic cleared by the compile and published again
+  buildTarget/run          JSON-RPC error as above
+  after the replacement: buildTarget/compile {"statusCode":1} in 4636 ms, buildTarget/run {"statusCode":1}, "Hello,
+  Scala EE CDI!"
+
+== 6. Tests ==
+The scripted test cdi/three-modules of sbt-scala-ee-cdi gained three checks, through the published plugin:
+  app/checkLocated          CdiBuildServer.locate over the application's report places C202 in Notifier.scala, line 6
+                            (`@Singleton class Notifier(sender: Sender):`), code C202, severity Error
+  app/checkBspCompileOk     `Compile / bspBuildTargetCompileItem` is 1 although the deployment has C202 (D3)
+  set app / cdiValidateOn += "bspCompile"
+  app/checkBspCompileError  the same task is 2
+Command: sbt "sbtScalaEeCdi/scripted cdi/three-modules": "+ cdi/three-modules". A client of the build server is not
+part of the scripted tests: sections 2 and 5 are the record of what one sees.

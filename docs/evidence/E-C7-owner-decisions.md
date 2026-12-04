@@ -94,3 +94,20 @@ keeps the JDK-proxy API of phase 5.
 
 Applied in draft 0.11: ADR-C05 revised; Q-C6 answered; Q-C14, Q-C15, RR-26, RR-27, R-C12, R-C13, A-C10, A-C11 added;
 sections 1, 2, 3.6, 3.7, 4.1, 7.2, 9, 12.1, 13, 14, 15, 16 and 18 changed (Appendix C).
+
+## Decisions of 2026-12-03 on Q-C1, Q-C4, Q-C9, Q-C14 and Q-C15 (fourth session)
+
+After the read-only check of Reflection's finished generated proxies (`claude/generated-proxies-4e08e0` at `1f1cd00`,
+E-C25), the five open questions of section 16.4 that concern phase C2 were put to the owner in German, each with the
+options and the recommendation of draft 0.13. He chose the recommended option for Q-C14, Q-C4, Q-C9 and Q-C1, and decided
+**against** the recommendation on Q-C15:
+
+| Id | Question as asked | Option chosen | Decision |
+|---|---|---|---|
+| Q-C14 | "Q-C14 – Normal-scoped Klassen mit Konstruktor-Injektion: Reflection hat geklärt, dass ein Client-Proxy einer Klasse (S5) nur entsteht, wenn ihre Konstruktion nachweislich inert ist. Ein No-Arg-Konstruktor hilft in Scala nicht, weil der Body trotzdem läuft. Wie soll CDI damit umgehen?" | "(Empfohlen) ADR-C16 bleibt: Injektion über den Klassentyp, wenn Reflection eine S5-Shape registriert, sonst über Traits; sonst C2xx mit Reflections Begründung und Auswegen (Trait, @Singleton, lazy val/def); keine No-Arg-Regel" | ADR-C16 stands. A normal-scoped class is injectable through its class type when Reflection registers an S5 class shape, otherwise through its traits; an injection point of the class type without S5 is deployment problem C2xx with Reflection's reason and the ways out (a trait, `@Singleton`, derived state as `lazy val` or `def`). No no-argument-constructor rule |
+| Q-C15 | "Q-C15 – Self-Invocation: Mit S4 (Proxy = Instanz) erreicht this.m() den Override. Soll CDI das wie Weld unterdrücken (ein Guard als erster Interceptor ruft proceedToTarget, Zustand pro Thread und Instanz)?" | "Nein, Self-Invocation intercepten (ArC-Verhalten, nicht standardkonform)" | **Against recommendation:** self-invocation (`this.m()`) on an S4-intercepted bean reaches the generated override and **is** intercepted, as in Quarkus ArC, with no suppression guard. Calls from the bean's own constructor are not intercepted (Reflection's handle `val` is `null` while the superclass constructor runs), and beans intercepted through a delegating proxy (final classes, producer results, `InterceptionFactory`) do not intercept self-invocation because the target is a separate object. `proceedToTarget` remains used in phase C3 when a decorator's `@Delegate` invokes an S4 bean instance, so the chain does not run twice |
+| Q-C4 | "Q-C4 – Wie soll der aktive Kontext pro Thread gehalten werden?" | "(Empfohlen) ThreadLocal hinter der internen Schnittstelle (passt zu activate()/deactivate()); auf Scala.js eine einfache Variable; ein strukturiertes RequestContext.run auf ScopedValue kann später dazukommen" | `ThreadLocal` behind the internal seam on the JVM and Scala Native, a single variable on Scala.js; a structured `RequestContext.run` on `ScopedValue` remains an optional experimental addition later (16.5) |
+| Q-C9 | "Q-C9 – Interceptor-Bindings auf Trait-Membern?" | "(Empfohlen) Wie CDI in 1.0: Bindings auf der Bean-Klasse und ihren Membern, Warnung bei Annotationen auf Traits; später anhand von Nutzerfeedback neu bewerten" | Follow CDI in 1.0: interceptor bindings are read from the bean class and its members; interceptor bindings on traits and trait members are ignored with warning C301; revisit with user feedback |
+| Q-C1 | "Q-C1 – Welche CDI-Full-Features gehören in 1.0?" | "(Empfohlen) Decorators ja (Phase C3), @SessionScoped ja über eine Web-SPI ohne Passivation (C4), @ConversationScoped nicht in 1.0" | Decorators in 1.0 (phase C3, ADR-C09); `@SessionScoped` in 1.0 through a web SPI without passivation (phase C4); `@ConversationScoped` and `Conversation` not in 1.0 (11.4) |
+
+Only Q-C11 (CDI 5.0 additions, phase C5) remains open.

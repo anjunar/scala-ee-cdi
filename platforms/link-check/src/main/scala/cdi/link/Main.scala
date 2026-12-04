@@ -1,7 +1,21 @@
 package cdi.link
 
+import scala.concurrent.ExecutionContext
+
 import com.anjunar.scalaee.annotation.Priority
-import com.anjunar.scalaee.cdi.context.Dependent
+import com.anjunar.scalaee.cdi.context.{
+  ActivateRequestContext,
+  BeforeDestroyed,
+  Contexts,
+  Dependent,
+  Destroyed,
+  Initialized,
+  RequestContextController,
+  RequestScoped,
+  SessionContextController,
+  SessionScoped,
+  SessionState
+}
 import com.anjunar.scalaee.cdi.event.{Observes, Reception, TransactionPhase}
 import com.anjunar.scalaee.cdi.inject.{Inject, Named, Singleton}
 import com.anjunar.scalaee.cdi.interceptor.Interceptor
@@ -36,6 +50,13 @@ object Main:
       "com.anjunar.scalaee.annotation.Priority",
       "com.anjunar.scalaee.annotation.PostConstruct",
       "com.anjunar.scalaee.cdi.context.Dependent",
+      "com.anjunar.scalaee.cdi.context.Initialized",
+      "com.anjunar.scalaee.cdi.context.BeforeDestroyed",
+      "com.anjunar.scalaee.cdi.context.Destroyed",
+      "com.anjunar.scalaee.cdi.context.ActivateRequestContext",
+      "com.anjunar.scalaee.cdi.context.SessionScoped",
+      "com.anjunar.scalaee.cdi.decorator.Decorator",
+      "com.anjunar.scalaee.cdi.decorator.Delegate",
       "com.anjunar.scalaee.cdi.event.Observes",
       "com.anjunar.scalaee.cdi.inject.Inject",
       "com.anjunar.scalaee.cdi.inject.Named",
@@ -71,6 +92,13 @@ object Main:
     println("TransactionPhase: " + TransactionPhase.values.mkString(","))
     println("BootstrapMode: " + BootstrapMode.values.mkString(","))
     println("InterceptionType: " + InterceptionType.values.mkString(","))
+    val initAnn = Initialized(classOf[RequestScoped])
+    println("Initialized described: " + Reflection.ofInstance(initAnn).isDefined)
+    val _ : ExecutionContext = Contexts.propagating(ExecutionContext.parasitic)
+    println("RequestContextController type: " + Reflection.typeOf[RequestContextController].show)
+    println("SessionContextController type: " + Reflection.typeOf[SessionContextController].show)
+    println("SessionState type: " + Reflection.typeOf[SessionState].show + ", Initialized(SessionScoped) described: " +
+      Reflection.ofInstance(Initialized(classOf[SessionScoped])).isDefined)
 
     // 5. No runtime in this program: the provider lookup, a platform seam (ServiceLoader on the JVM, Reflection's
     // discovery elsewhere), fails with the same message on every platform.

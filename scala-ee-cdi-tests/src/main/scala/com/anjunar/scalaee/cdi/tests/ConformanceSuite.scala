@@ -1,13 +1,26 @@
 package com.anjunar.scalaee.cdi.tests
 
+import java.util.concurrent.{CountDownLatch, Executors}
+
 import scala.collection.mutable.ArrayBuffer
-import scala.concurrent.Await
+import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.concurrent.duration.*
 import scala.util.Try
 
+import com.anjunar.scalaee.cdi.context.{
+  ActivateRequestContext,
+  ApplicationScoped,
+  Contexts,
+  RequestContextController,
+  RequestScoped,
+  SessionContextController,
+  SessionScoped,
+  SessionState
+}
 import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Inject, Named, Qualifiers, Singleton, UnsatisfiedResolutionException}
+import com.anjunar.scalaee.cdi.runtime.{Level, Validation}
 import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
-import com.anjunar.scalaee.cdi.spi.{CDI, Extension, InterceptionType}
+import com.anjunar.scalaee.cdi.spi.{AlterableContext, CDI, Contextual, CreationalContext, Extension, InterceptionType}
 import com.anjunar.scalaee.cdi.tests.conformance.*
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
 
@@ -380,6 +393,718 @@ object ConformanceSuite:
       c.select[WatchedService].get
       check("§5.5.8", "@Intercepted Bean[?] and Bean[T] in an interceptor: the intercepted bean and its own", Log.take(),
         Vector("watching WatchedService, interceptor WatchingInterceptor"))
+    }
+
+    // ---- Phase C2 M1: built-in contexts, RequestContextController, @ActivateRequestContext, propagation (7.3 to 7.5)
+
+    locally {
+      deploy("AppLifecycleRecorder")()(_ => ())
+      check(
+        "§6.6.2, §9.6",
+        "@ApplicationScoped context lifecycle events around Startup and Shutdown",
+        Log.take(),
+        Vector(
+          "Initialized(Application):true",
+          "Startup:true",
+          "Shutdown:true",
+          "BeforeDestroyed(Application):true",
+          "Destroyed(Application):false"
+        )
+      )
+    }
+
+    deploy("ReqLifecycleRecorder", "ControllerClient")() { c =>
+      val reqScope = Reflection.typeOf[RequestScoped].classSymbol.get
+      val appScope = Reflection.typeOf[ApplicationScoped].classSymbol.get
+      val outer    = c.select[ControllerClient].get.controller
+      val inner    = c.select[RequestContextController].get
+      val inactive = (attempt(c.beanManager.getContext(reqScope)), attempt(outer.deactivate()))
+
+      var seq = 0
+      val entry = new Contextual[String]:
+        def create(cc: CreationalContext[String]): String = { seq += 1; "req-" + seq }
+        def destroy(instance: String, cc: CreationalContext[String]): Unit = Log.add("destroyed " + instance)
+
+      val a1      = outer.activate()
+      val a2      = inner.activate()
+      val ctx     = c.beanManager.getContext(reqScope).asInstanceOf[AlterableContext]
+      val first1  = ctx.get(entry, c.beanManager.createCreationalContext(Some(entry)))
+      val first2  = ctx.get(entry).getOrElse("-")
+      inner.deactivate()
+      val stillActive = ctx.isActive
+      outer.deactivate()
+      val afterDeactivate = attempt(c.beanManager.getContext(reqScope))
+      val a3              = outer.activate()
+      val second          = c.beanManager.getContext(reqScope).get(entry, c.beanManager.createCreationalContext(Some(entry)))
+      outer.deactivate()
+
+      check(
+        "§6.5.2.1, §11.1.12",
+        "RequestContextController: nested activation, fresh store per request, ContextNotActiveException when inactive",
+        (
+          c.beanManager.getContexts(appScope).size,
+          c.beanManager.getContexts(reqScope).size,
+          inactive,
+          (a1, a2, stillActive, a3),
+          (first1, first2, second),
+          afterDeactivate
+        ),
+        (1, 1, ("ContextNotActiveException", "ContextNotActiveException"), (true, false, true, true), ("req-1", "req-1", "req-2"), "ContextNotActiveException")
+      )
+      check(
+        "§6.6.1",
+        "@RequestScoped lifecycle events and reverse-order destruction per activation",
+        Log.take(),
+        Vector(
+          "Initialized(Request):true",
+          "BeforeDestroyed(Request):true",
+          "destroyed req-1",
+          "Destroyed(Request):false",
+          "Initialized(Request):true",
+          "BeforeDestroyed(Request):true",
+          "destroyed req-2",
+          "Destroyed(Request):false"
+        )
+      )
+    }
+
+    deploy("RequestActivatingProducer", "EarlyPlatformInterceptor", "LateAppInterceptor", "ReqLifecycleRecorder")() { c =>
+      val reqScope = Reflection.typeOf[RequestScoped].classSymbol.get
+      val resolved = c.beanManager.resolveInterceptors(InterceptionType.AroundInvoke, ActivateRequestContext()).map(_.beanClass.name)
+      val s1       = c.select[RequestStamp].get.n
+      c.beanManager.getEvent.select[Ping].fire(Ping(7))
+      val events1  = Log.take()
+      val ctrl     = c.select[RequestContextController].get
+      val _        = ctrl.activate()
+      val s2       = c.select[RequestStamp].get.n
+      val staysOn  = c.beanManager.getContext(reqScope).isActive
+      ctrl.deactivate()
+      val _ = Log.take()
+      check(
+        "§6.5.2.1, §11.3.13",
+        "@ActivateRequestContext at PlatformBefore + 100 on producer and observer methods, preserving an outer request",
+        (resolved, s1, s2, staysOn, events1),
+        (
+          Seq("EarlyPlatformInterceptor", "ActivateRequestContext", "LateAppInterceptor"),
+          1,
+          2,
+          true,
+          Vector(
+            "early-50",
+            "Initialized(Request):true",
+            "app-2000 active=true",
+            "produce active=true",
+            "BeforeDestroyed(Request):true",
+            "Destroyed(Request):false",
+            "early-50",
+            "Initialized(Request):true",
+            "app-2000 active=true",
+            "observe active=true n=7",
+            "BeforeDestroyed(Request):true",
+            "Destroyed(Request):false"
+          )
+        )
+      )
+    }
+
+    deploy("PostConstructChecksRequest", "AsyncRequestObserver")() { c =>
+      val reqScope = Reflection.typeOf[RequestScoped].classSymbol.get
+      val bean1    = c.select[PostConstructChecksRequest].get
+      val after1   = attempt(c.beanManager.getContext(reqScope))
+      val ctrl     = c.select[RequestContextController].get
+      val _        = ctrl.activate()
+      val bean2    = c.select[PostConstructChecksRequest].get
+      val after2   = c.beanManager.getContext(reqScope).isActive
+      ctrl.deactivate()
+      Await.result(c.beanManager.getEvent.select[Ping].fireAsync(Ping(9)), 10.seconds)
+      check(
+        "§6.6.1",
+        "request context active during @PostConstruct and @ObservesAsync, destroyed only when created for them",
+        (bean1.activeInPostConstruct, after1, bean2.activeInPostConstruct, after2, Log.take()),
+        (true, "ContextNotActiveException", true, true, Vector("async request active=true:9"))
+      )
+    }
+
+    deploy("ControllerClient")() { c =>
+      val reqScope = Reflection.typeOf[RequestScoped].classSymbol.get
+      val pool     = Executors.newSingleThreadExecutor()
+      try
+        val plainEc = ExecutionContext.fromExecutorService(pool)
+        val propEc  = Contexts.propagating(plainEc)
+        val ctrl    = c.select[RequestContextController].get
+
+        val entry = new Contextual[String]:
+          def create(cc: CreationalContext[String]): String              = "shared-req"
+          def destroy(instance: String, cc: CreationalContext[String]): Unit = ()
+
+        val _       = ctrl.activate()
+        val onMain  = c.beanManager.getContext(reqScope).get(entry, c.beanManager.createCreationalContext(Some(entry)))
+        val unprop  = Await.result(Future(attempt(c.beanManager.getContext(reqScope)))(using plainEc), 10.seconds)
+        val prop    = Await.result(Future(c.beanManager.getContext(reqScope).get(entry).getOrElse("-"))(using propEc), 10.seconds)
+        val snap    = Contexts.snapshot()
+        val viaSnap = Await.result(Future(snap.run(c.beanManager.getContext(reqScope).get(entry).getOrElse("-")))(using plainEc), 10.seconds)
+        val cleaned = Await.result(Future(attempt(c.beanManager.getContext(reqScope)))(using plainEc), 10.seconds)
+        ctrl.deactivate()
+        val stale   = Await.result(Future(snap.run(attempt(c.beanManager.getContext(reqScope))))(using plainEc), 10.seconds)
+
+        check(
+          "7.5, ADR-C14",
+          "Contexts.snapshot and Contexts.propagating share the active request across threads and fail once ended",
+          (onMain, unprop, prop, viaSnap, cleaned, stale),
+          ("shared-req", "ContextNotActiveException", "shared-req", "shared-req", "ContextNotActiveException", "ContextNotActiveException")
+        )
+      finally pool.shutdown()
+    }
+
+    // ---- Phase C2 M2: client proxies and normal scopes (7.2, S §5.4, §6.5.3)
+
+    FinalGreeter.serials.set(0)
+    deploy("ProxyClient", "FinalGreeter", "ZonedClock", "Zone", "Counter")() { c =>
+      val client  = c.select[ProxyClient].get
+      val ctrl    = c.select[RequestContextController].get
+      val outside = attempt(client.greeter.greet("x"))
+      val _       = ctrl.activate()
+      val g1      = client.greeter.greet("a")
+      val g1b     = client.greeter.greet("b")
+      ctrl.deactivate()
+      val _  = ctrl.activate()
+      val g2 = client.greeter.greet("c")
+      ctrl.deactivate()
+      check(
+        "§5.4, §6.5.3",
+        "a @RequestScoped final class behind a trait: one instance per request through its client proxy, ContextNotActiveException outside",
+        (outside, g1, g1b, g2),
+        ("ContextNotActiveException", "hello a from #1", "hello b from #1", "hello c from #2")
+      )
+      val counter = client.counter
+      val counted = (counter.next(), counter.next())
+      check(
+        "§5.4.1, 7.2",
+        "an @ApplicationScoped class with inert construction: its class proxy, one per bean, toString delegated, identity its own",
+        (counted, counter.toString, counter eq c.select[Counter].get, counter.getClass == classOf[Counter], counter == counter,
+          counter.hashCode == System.identityHashCode(counter)),
+        ((1, 2), "Counter(2)", true, false, true, true)
+      )
+      check("§5.4", "an @ApplicationScoped case class behind a trait, injected through the trait", client.clock.now, 1042L)
+    }
+
+    deploy("Unproxied")() { c =>
+      check(
+        "§3.10, §5.6.1",
+        "a normal-scoped bean without client proxy that nothing injects is legal; a lookup is UnproxyableResolutionException",
+        (Log.take(), attempt(c.select[Unproxied].get)),
+        (Vector("Unproxied observed Startup"), "UnproxyableResolutionException")
+      )
+    }
+
+    deploy("Tick", "Tock")() { c =>
+      check("6.9, §5.4", "a cycle through normal-scoped beans resolves: each holds the other's client proxy", c.select[Tick].get.tick(3), "tock")
+    }
+
+    SessionFactory.sessions.set(0)
+    deploy("SessionFactory")() { c =>
+      val session = c.select[Session].get
+      val ctrl    = c.select[RequestContextController].get
+      val _       = ctrl.activate()
+      val u1      = session.user
+      val u1b     = session.user
+      ctrl.deactivate()
+      val _  = ctrl.activate()
+      val u2 = session.user
+      ctrl.deactivate()
+      check("§3.2, 7.2", "a @RequestScoped producer of a trait: a client proxy of its result type, one product per request",
+        (u1, u1b, u2), ("user-1", "user-1", "user-2"))
+    }
+
+    deploy("Counter")() { c =>
+      val instance = c.select[Counter]
+      val counter  = instance.get
+      val before   = (counter.next(), counter.next())
+      instance.destroy(counter)
+      val after = counter.next()
+      check("§5.6.1", "Instance.destroy of a client proxy destroys the contextual instance; the next call creates another",
+        (before, Log.take(), after), ((1, 2), Vector("Counter destroyed at 2"), 1))
+    }
+
+    locally {
+      val tenants = TenantExtension()
+      deploy("TenantData")(tenants) { c =>
+        val data     = c.select[TenantData].get
+        val inactive = attempt(data.hit())
+        tenants.context.current = Some("a")
+        val a = (data.hit(), data.hit())
+        tenants.context.current = Some("b")
+        val b = data.hit()
+        tenants.context.current = Some("a")
+        val a3 = data.hit()
+        tenants.context.current = None
+        check(
+          "§2.4.2, §11.5.3",
+          "a custom normal scope whose context an extension adds: the client proxy follows the context's current store",
+          (inactive, a, b, a3),
+          ("ContextNotActiveException", (1, 2), 1, 3)
+        )
+      }
+    }
+
+    FinalGreeter.serials.set(0)
+    deploy("FinalGreeter")() { c =>
+      val greeter = c.select[Greeter].get
+      val pool    = Executors.newSingleThreadExecutor()
+      try
+        val plainEc = ExecutionContext.fromExecutorService(pool)
+        val ctrl    = c.select[RequestContextController].get
+        val _       = ctrl.activate()
+        val onMain  = greeter.greet("m")
+        val viaProp = Await.result(Future(greeter.greet("p"))(using Contexts.propagating(plainEc)), 10.seconds)
+        val plain   = Await.result(Future(attempt(greeter.greet("q")))(using plainEc), 10.seconds)
+        ctrl.deactivate()
+        check(
+          "7.5, §6.5.3",
+          "a @RequestScoped client proxy in a Future: the caller's instance with Contexts.propagating, ContextNotActiveException without",
+          (onMain, viaProp, plain),
+          ("hello m from #1", "hello p from #1", "ContextNotActiveException")
+        )
+      finally pool.shutdown()
+    }
+
+    locally {
+      val selected = Seq("ProxyClient", "FinalGreeter", "ZonedClock", "Zone", "Counter", "Unproxied", "SessionFactory", "Tick", "Tock")
+      val report   = Validation.runSelected(Level.Deployment, selected.map(descriptor), Seq.empty)
+      // "<kind> <id> [<types>] @<scope> <proxy>": the bean's simple name and its proxy, Reflection's reason cut off.
+      val proxies = report.beans.filter(_.contains("] @")).map { line =>
+        val id    = line.split(' ').dropWhile(w => !w.startsWith("com.")).head
+        val proxy = line.substring(line.indexOf("] @") + 2).replace(Package, "").takeWhile(_ != ':')
+        id.split('.').last + " " + proxy
+      }
+      check(
+        "7.2, 12.4",
+        "the deployment report names each normal-scoped bean's client proxy: class proxy where Reflection proves it, else traits",
+        (report.diagnostics.map(_.code), proxies),
+        (
+          Seq.empty,
+          Seq(
+            "Counter @ApplicationScoped class proxy [Counter]",
+            "FinalGreeter @RequestScoped trait proxy [Greeter]",
+            "Tick @ApplicationScoped class proxy [Tick]",
+            "Tock @ApplicationScoped class proxy [Tock]",
+            "Unproxied @ApplicationScoped no client proxy",
+            "ZonedClock @ApplicationScoped trait proxy [Clock]",
+            "session @RequestScoped trait proxy [Session]"
+          )
+        )
+      )
+    }
+
+    // ---- Phase C2 M3: interception of business methods that application code calls (9.1, 9.2, 9.5) --------------------
+
+    TraceInner.serials.set(0)
+    deploy("Calculator", "TraceOuter", "TraceInner")() { c =>
+      val calc         = c.select[Calculator].get
+      val construction = Log.take()
+      check("Interceptors 2.2 §2.3, §5.2.1, 9.1", "an application call of an S4 instance runs its interceptors by priority",
+        (calc.add(3, 4), Log.take()), (7, Vector("outer add(3,4)", "inner#1 add")))
+      check("9.5, Q-C15", "self-invocation on an S4 instance is intercepted, the constructor's own call is not",
+        (construction, calc.twice(5), Log.take()),
+        (Vector("constructed: 2", "outer add(2,2)", "inner#1 add", "init 4"), 10,
+          Vector("outer twice(5)", "inner#1 twice", "outer add(5,5)", "inner#1 add")))
+      check("9.1, 9.5", "a parameterless def is intercepted, a final method is not",
+        (calc.label, calc.seven(), Log.take()), ("calc", 7, Vector("outer label()", "inner#1 label")))
+      val other = c.select[Calculator].get
+      val _     = Log.take()
+      check("ADR-C17, Interceptors 2.2 §2.2", "each intercepted instance has interceptor instances of its own",
+        (other.add(1, 2), calc.add(1, 2), Log.take()),
+        (3, 3, Vector("outer add(1,2)", "inner#2 add", "outer add(1,2)", "inner#1 add")))
+    }
+
+    TraceInner.serials.set(0)
+    deploy("PricingClient", "FinalPricing", "TraceOuter", "TraceInner")() { c =>
+      val client = c.select[PricingClient].get
+      check("9.1", "a final class is intercepted through a delegating proxy over its trait; calls inside it are not",
+        (client.pricing.quote(2), client.pricing.isInstanceOf[FinalPricing], Log.take()),
+        ("quote 20", false, Vector("outer quote(2)", "inner#1 quote")))
+    }
+
+    deploy("Flaky", "RetryInterceptor")() { c =>
+      val flaky = c.select[Flaky].get
+      check("Interceptors 2.2 §2.5, 9.1", "through a client proxy an interceptor proceeds not at all, twice, or with other arguments",
+        (flaky.cached(), flaky.attempt(), flaky.attempt(), flaky.echo("original")), ("from interceptor", 2, 4, "changed"))
+    }
+
+    TraceInner.serials.set(0)
+    deploy("MonitoredService", "TraceOuter", "TraceInner", "GoldInterceptor")() { c =>
+      val s = c.select[MonitoredService].get
+      check("§2.8.1.3, Interceptors 2.2 §3.2, 9.1", "a stereotype's binding intercepts application calls; a binding member selects the interceptor",
+        (s.mul(2, 3), s.gold(), s.silver(), Log.take()),
+        (6, "gold:g", "s", Vector("outer mul(2,3)", "inner#1 mul", "outer gold()", "inner#1 gold", "outer silver()", "inner#1 silver")))
+    }
+
+    FinalGreeter.serials.set(0)
+    deploy("RequestWorker", "FinalGreeter")() { c =>
+      val worker = c.select[RequestWorker].get
+      check("§6.5.2.1, 9.1", "@ActivateRequestContext on a method application code calls: a request per call, none outside",
+        (worker.work("w"), worker.work("v"), attempt(c.select[Greeter].get.greet("x"))),
+        ("hello w from #1", "hello v from #2", "ContextNotActiveException"))
+    }
+
+    locally {
+      val selected = Seq("Calculator", "PricingClient", "FinalPricing", "Flaky", "TraceOuter", "TraceInner", "RetryInterceptor")
+      val report   = Validation.runSelected(Level.Deployment, selected.map(descriptor), Seq.empty)
+      val lines = report.beans.filter(_.contains(" intercepted ")).map { line =>
+        val id = line.split(' ').dropWhile(w => !w.startsWith("com.")).head
+        id.split('.').last + line.substring(line.indexOf("] ") + 1).replace(Package, "")
+      }
+      check("9.1, 12.4", "the deployment report names how each intercepted bean is intercepted",
+        (report.diagnostics.map(_.code), lines),
+        (
+          Seq.empty,
+          Seq(
+            "Calculator intercepted by its subclass",
+            "FinalPricing intercepted through a trait proxy [Pricing]",
+            "Flaky @ApplicationScoped class proxy [Flaky] intercepted by its subclass"
+          )
+        ))
+    }
+
+    // ---- Phase C3 M1: resolution stage 2 (5.3, E-C30)
+
+    def names(i: Iterator[Any]): Seq[String] = i.map(_.getClass.getSimpleName).toSeq.sorted
+
+    deploy("DogCrate", "AnimalCrate", "StringCrate", "IntCrate")() { c =>
+      check("§5.2.4", "a bounded wildcard: the actual argument within its upper bound", names(c.select[Crate[? <: Animal]].iterator),
+        Seq("AnimalCrate", "DogCrate"))
+      check("§5.2.4", "a bounded wildcard: the actual argument within its lower bound", names(c.select[Crate[? >: Dog]].iterator),
+        Seq("AnimalCrate", "DogCrate"))
+      check("§5.2.4", "an unbounded wildcard accepts every argument", c.select[Crate[?]].iterator.size, 4)
+      check("§2.2.1, 5.3", "a primitive argument within a Java bound, through its wrapper",
+        attempt(c.select[Crate[? <: java.lang.Number]].get.getClass.getSimpleName), "IntCrate")
+    }
+
+    deploy("AnimalCrates")() { c =>
+      check("§5.2.4", "a generic bean: the actual argument within the variable's bound",
+        (c.select[Crate[Dog]].isResolvable, c.select[Crate[String]].isUnsatisfied), (true, true))
+      check("§5.2.4", "a generic bean against wildcards: the variable's bound assignable to or from the wildcard's, and from its lower bound",
+        (c.select[Crate[? <: Dog]].isResolvable, c.select[Crate[? >: Puppy]].isResolvable, c.select[Crate[? <: String]].isUnsatisfied,
+          c.select[Crate[? >: String]].isUnsatisfied),
+        (true, true, true, true))
+    }
+
+    deploy("AnimalCrates", "DogCrate", "CrateUser")() { c =>
+      check("§5.2.4", "two variables: the required one's bound within the bean's; an actual bean argument never satisfies a variable",
+        attempt(c.select[CrateUser[Puppy]].get.crate.getClass.getSimpleName), "AnimalCrates")
+    }
+
+    deploy()(Ladders()) { c =>
+      check("§5.2.4, 5.3", "a bound that mentions another variable, checked with the bindings substituted",
+        (c.select[Ladder[Score, Score]].isResolvable, c.select[Ladder[Unranked, Unranked]].isUnsatisfied), (true, true))
+    }
+
+    deploy("Twins")() { c =>
+      check("5.3 (E-C30 F3)", "a variable is bound once: Couple[T, T] satisfies Couple[Dog, Dog], not Couple[Dog, Animal]",
+        (c.select[Couple[Dog, Dog]].isResolvable, c.select[Couple[Dog, Animal]].isUnsatisfied), (true, true))
+    }
+
+    deploy("Duck", "Hiker", "Pond")() { c =>
+      check("5.1, 5.3", "an intersection as required type: a bean with a bean type for every member",
+        attempt(c.select[Pond].get.both.getClass.getSimpleName), "Duck")
+    }
+
+    deploy("Rosters")() { c =>
+      check("§3.2.1, RR-8 (18.2)", "a producer of ArrayBuffer[String] satisfies collection.Seq[String] and Iterable[String], not Seq[String]",
+        (c.select[scala.collection.Seq[String]].isResolvable, c.select[Iterable[String]].isResolvable, c.select[Seq[String]].isUnsatisfied),
+        (true, true, true))
+      check("§3.2.1, 5.3 (E-C30 F8)", "a function type a collection extends is a bean type too",
+        attempt(c.select[PartialFunction[Int, String]].get.apply(1)), "bob")
+    }
+
+    deploy("Shelves")() { c =>
+      check("§3.2, 5.3", "a generic producer method: the method's variable within its bound",
+        (attempt(c.select[Shelf[Dog]].get.label), c.select[Shelf[String]].isUnsatisfied), ("shelf", true))
+    }
+
+    deploy("Unions")() { c =>
+      check("5.1", "a union is satisfied by an equal bean type only", (attempt(c.select[Int | String].get), c.select[String].isUnsatisfied),
+        ("A1", true))
+    }
+
+    deploy("Keeper")() { c =>
+      val events = c.beanManager.getEvent
+      events.select[Dog].fire(Dog())
+      events.select[DogCrate].fire(DogCrate())
+      events.select[AnimalCrate].fire(AnimalCrate())
+      events.select[StringCrate].fire(StringCrate())
+      check("§9.3.1, §9.4.1", "observer methods with type parameters, and a bounded observed type",
+        Log.take(), Vector("seen Dog", "crate of animals DogCrate", "crate of dogs DogCrate", "crate of animals AnimalCrate"))
+      check("§9.3.1, 5.3 (ADR-C07)", "an event whose delivery is not decidable: fire throws instead of skipping the observer",
+        Try(events.select[RefinedCrate].fire(RefinedCrate())).failed.toOption.map(e => (e.getClass.getSimpleName, e.getMessage.contains("is not decidable"))),
+        Some(("IllegalArgumentException", true)))
+    }
+
+    // ---- Phase C3 M2: decorators (9.4, S ch. 20)
+
+    Polite.serials.set(0)
+    deploy("PlainGreeting", "Shouting", "Polite")() { c =>
+      val g        = c.select[Greeting].get
+      val creation = Log.take()
+      check("§20.2, §20.4, 9.4", "decorators by priority, each delegate calling the next decorator that implements the member, then the bean",
+        (creation, g.greet("ann"), Log.take()),
+        (Vector("polite#1 decorates PlainGreeting"), "HELLO DEAR ANN FROM PLAIN", Vector("shouting ann", "polite#1 ann")))
+      check("§20.4, ADR-C09", "a member the first decorator forwards with export reaches the next decorator that implements it",
+        g.name, "polite plain")
+      val other = c.select[Greeting].get
+      val _     = Log.take()
+      val calls = { other.greet("bob"); Log.take() }
+      c.select[Greeting].destroy(other)
+      check("§20.4, ADR-C17", "each decorated instance has decorator instances of its own, destroyed with it",
+        calls ++ Log.take(), Vector("shouting bob", "polite#2 bob", "polite#2 destroyed"))
+      check("§11.3.12", "BeanManager.resolveDecorators lists the decorators that apply, in order",
+        c.beanManager.resolveDecorators(Set(Reflection.typeOf[Greeting])).map(_.beanClass.name), Seq("Shouting", "Polite"))
+    }
+
+    Polite.serials.set(0)
+    deploy("SharedGreeting", "Shouting", "Polite")() { c =>
+      val g = c.select[Greeting].get
+      check("§20.3, 7.2, 9.4", "a normal-scoped bean is decorated behind its client proxy, once per contextual instance",
+        (g.greet("cy"), g.greet("di"), Log.take()),
+        ("HI DEAR CY", "HI DEAR DI", Vector("polite#1 decorates SharedGreeting", "shouting cy", "polite#1 cy", "shouting di", "polite#1 di")))
+    }
+
+    TraceInner.serials.set(0)
+    deploy("TracedCounter", "Doubling", "TraceOuter", "TraceInner")() { c =>
+      val counter = c.select[TracedCounter].get
+      val _       = Log.take()
+      check("§20.2, §20.4, 9.4", "on an S4 instance the interceptors run first, then the decorator, whose delegate reaches the class's own method",
+        (counter.count(3), Log.take()), (8, Vector("outer count(3)", "inner#1 count", "doubling 3")))
+      check("§20.4, Q-C15", "self-invocation inside the class's own method is intercepted and decorated again",
+        (counter.twice(3), Log.take()),
+        (18, Vector("outer twice(3)", "inner#1 twice", "outer count(3)", "inner#1 count", "doubling 3", "outer count(8)", "inner#1 count", "doubling 8")))
+    }
+
+    deploy("StringStore", "IntStore", "StringOnly", "EveryStore")() { c =>
+      check("§20.3.1", "a decorator applies where its delegate type accepts a bean type: an actual argument only itself, a variable every argument",
+        (c.select[Store[String]].get.put("a"), c.select[Store[Int]].get.put(1)), ("[<string a>]", "<int 1>"))
+    }
+
+    deploy("GreetingUser", "LoudGreeting", "PlainGreeting", "Exclaiming")() { c =>
+      val u = c.select[GreetingUser].get
+      check("§20.3", "the delegate's qualifiers select the beans a decorator applies to",
+        (u.loud.greet("x"), u.plain.greet("y")), ("HEY x!", "hello y from plain"))
+    }
+
+    locally {
+      val selected = Seq("PlainGreeting", "SharedGreeting", "Shouting", "Polite", "TracedCounter", "Doubling", "TraceOuter", "TraceInner")
+      val report   = Validation.runSelected(Level.Deployment, selected.map(descriptor), Seq.empty)
+      val lines = report.beans.filter(_.contains(" decorated by ")).map { line =>
+        val id = line.split(' ').dropWhile(w => !w.startsWith("com.")).head
+        id.split('.').last + line.substring(line.indexOf("] ") + 1).replace(Package, "")
+      }
+      check("9.4, 12.4", "the deployment report names each decorated bean's decorators and how they apply",
+        (report.diagnostics.map(_.code), lines),
+        (Vector(), Vector("PlainGreeting decorated by Shouting, Polite through a trait proxy [Greeting]",
+          "SharedGreeting @ApplicationScoped class proxy [SharedGreeting] decorated by Shouting, Polite through its subclass", "TracedCounter intercepted by its subclass decorated by Doubling")))
+    }
+
+    // ---- Phase C3 M3: InterceptionFactory (9.6, S §23.8)
+
+    TraceInner.serials.set(0)
+    deploy("Tariffs", "TraceOuter", "TraceInner", "GoldInterceptor")() { c =>
+      val t    = c.select[Tariff].get
+      val rate = t.rate(2)
+      check("§23.8, 9.6", "a producer wraps an instance it created: configure() adds a binding, each call runs the interceptors, then the instance's member",
+        (rate, Log.take()),
+        (6, Vector("one configurator true, a factory per injection point true", "second call: IllegalStateException", "outer rate(2)", "inner#1 rate")))
+      check("§23.8, 9.6", "a binding configure() adds to one member applies to that member only; the instance's own calls are not intercepted",
+        (t.label(3), t.zone, Log.take()), ("gold:tariff 9", "flat", Vector("outer label(3)", "inner#1 label", "outer zone()", "inner#1 zone")))
+    }
+
+    Meter.serials.set(0)
+    MeterProbe.serials.set(0)
+    deploy("Tariffs", "Meter", "MeterProbe")() { c =>
+      val tariffs = c.select[Tariff].select(Billed())
+      val a       = tariffs.get
+      val b       = tariffs.get
+      val calls   = (a.rate(1), b.rate(2), Log.take())
+      tariffs.destroy(a)
+      check("§23.8, §6.4.2, ADR-C17", "a @Dependent product has interceptor instances of its own, destroyed with it",
+        (calls, Log.take()), ((5, 10, Vector("meter#1 rate on FlatTariff", "meter#2 rate on FlatTariff")), Vector("probe#1 destroyed")))
+    }
+
+    TraceInner.serials.set(0)
+    deploy("TraceOuter", "TraceInner")() { c =>
+      val bm      = c.beanManager
+      val factory = bm.createInterceptionFactory(bm.createCreationalContext[Greeting](None), Reflection.of[Greeting])
+      factory.configure().add(Traced())
+      val g = factory.createInterceptedInstance(PlainGreeting())
+      check("§23.3.19, 9.6", "BeanManager.createInterceptionFactory wraps an instance alike, here through the shape a decorator's @Delegate registered",
+        (g.greet("eve"), Log.take()), ("hello eve from plain", Vector("outer greet(eve)", "inner#1 greet")))
+    }
+
+    // ---- Phase C4 M1: the session scope through the web SPI (7.6, S §2.4.1, P §13.4.3.2)
+
+    CartSeq.reset()
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val sessionScope = Reflection.typeOf[SessionScoped].classSymbol.get
+      val web          = c.select[WebStandIn].get
+      val before       = attempt(web.cart.items)
+      val a            = web.sessions.begin("A")
+      val b            = web.sessions.begin("B")
+      web.sessions.run(a)(web.cart.add("apple"))
+      web.sessions.run(b)(web.cart.add("pear"))
+      val inA     = web.sessions.run(a) { web.cart.add("fig"); (web.cart.number, web.cart.items) }
+      val inB     = web.sessions.run(b)((web.cart.number, web.cart.items))
+      val outside = (attempt(web.cart.items), c.beanManager.getContexts(sessionScope).map(_.isActive).toList)
+      web.sessions.invalidate(a)
+      web.sessions.invalidate(b)
+      check(
+        "§2.4.1, P §13.4.3.2, 7.6",
+        "a session's requests share its instances apart from other sessions; lifecycle events with the state as payload",
+        (before, inA, inB, outside, (a.isAlive, b.isAlive), Log.take()),
+        (
+          "ContextNotActiveException",
+          (1, Vector("apple", "fig")),
+          (2, Vector("pear")),
+          ("ContextNotActiveException", List(false)),
+          (false, false),
+          Vector(
+            "Initialized(Session A):true",
+            "Initialized(Session B):true",
+            "BeforeDestroyed(Session A):true",
+            "cart#1 destroyed with [apple,fig]",
+            "Destroyed(Session A):false",
+            "BeforeDestroyed(Session B):true",
+            "cart#2 destroyed with [pear]",
+            "Destroyed(Session B):false"
+          )
+        )
+      )
+    }
+
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val web     = c.select[WebStandIn].get
+      val foreign = new SessionState:
+        def id: String       = "foreign"
+        def isAlive: Boolean = true
+      val s = web.sessions.begin("C")
+      val during = web.sessions.run(s) {
+        web.cart.add("x")
+        web.sessions.invalidate(s)
+        web.cart.add("y")
+        Log.add("request of C ends")
+        (s.isAlive, attempt(web.sessions.run(s)(())))
+      }
+      val after = (s.isAlive, attempt(web.sessions.run(s)(())), attempt(web.sessions.invalidate(s)), attempt(web.sessions.run(foreign)(())))
+      check(
+        "P §13.4.3.2, 7.6",
+        "an invalidation during a request destroys the session at the request's end; it cannot be resumed",
+        (during, after, Log.take()),
+        (
+          (true, "IllegalStateException"),
+          (false, "IllegalStateException", "()", "IllegalStateException"),
+          Vector(
+            "Initialized(Session C):true",
+            "request of C ends",
+            "BeforeDestroyed(Session C):true",
+            "cart#3 destroyed with [x,y]",
+            "Destroyed(Session C):false"
+          )
+        )
+      )
+    }
+
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val web     = c.select[WebStandIn].get
+      val s       = web.sessions.begin("D")
+      val started = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      @volatile var seen: Seq[String] = Nil
+      val second = new Thread(
+        () =>
+          web.sessions.run(s) {
+            started.countDown()
+            release.await()
+            web.cart.add("t")
+            seen = web.cart.items
+            Log.add("request 2 of D ends")
+          },
+        "session-d-request-2"
+      )
+      second.start()
+      started.await()
+      web.sessions.run(s) {
+        web.cart.add("m")
+        web.sessions.invalidate(s)
+        Log.add("request 1 of D ends")
+      }
+      val aliveBetween = s.isAlive
+      release.countDown()
+      second.join()
+      check(
+        "P §13.4.3.2, 7.6",
+        "concurrent requests of one session share its instances; the destruction waits for the last of them",
+        (aliveBetween, seen, s.isAlive, Log.take()),
+        (
+          true,
+          Vector("m", "t"),
+          false,
+          Vector(
+            "Initialized(Session D):true",
+            "request 1 of D ends",
+            "request 2 of D ends",
+            "BeforeDestroyed(Session D):true",
+            "cart#4 destroyed with [m,t]",
+            "Destroyed(Session D):false"
+          )
+        )
+      )
+    }
+
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val reqScope     = Reflection.typeOf[RequestScoped].classSymbol.get
+      val sessionScope = Reflection.typeOf[SessionScoped].classSymbol.get
+      val pool         = Executors.newSingleThreadExecutor()
+      try
+        val plainEc = ExecutionContext.fromExecutorService(pool)
+        val propEc  = Contexts.propagating(plainEc)
+        val web     = c.select[WebStandIn].get
+        val s       = web.sessions.begin("E")
+        val observed = web.sessions.run(s) {
+          web.cart.add("e")
+          val prop    = Await.result(Future(web.cart.items)(using propEc), 10.seconds)
+          val unprop  = Await.result(Future(attempt(web.cart.items))(using plainEc), 10.seconds)
+          val _       = web.requests.activate()
+          val both    = (c.beanManager.getContext(reqScope).isActive, c.beanManager.getContext(sessionScope).isActive)
+          val withReq = Await.result(Future(web.cart.items)(using propEc), 10.seconds)
+          web.requests.deactivate()
+          (prop, unprop, both, withReq)
+        }
+        web.sessions.invalidate(s)
+        val _ = Log.take()
+        check(
+          "7.5, 7.6",
+          "Contexts.propagating carries the active session into a Future, with a request context or without",
+          observed,
+          (Vector("e"), "ContextNotActiveException", (true, true), Vector("e"))
+        )
+      finally pool.shutdown()
+    }
+
+    locally {
+      deploy("SessionCart", "SessionLifecycleRecorder")() { c =>
+        val sessions = c.select[SessionContextController].get
+        val s        = sessions.begin("F")
+        sessions.run(s)(c.select[Cart].get.add("f"))
+      }
+      check(
+        "§6.6.2, 7.6",
+        "SessionContextController is a built-in bean; the sessions still alive are destroyed at shutdown",
+        Log.take(),
+        Vector(
+          "Initialized(Session F):true",
+          "BeforeDestroyed(Session F):true",
+          "cart#6 destroyed with [f]",
+          "Destroyed(Session F):false"
+        )
+      )
     }
 
     results.toVector

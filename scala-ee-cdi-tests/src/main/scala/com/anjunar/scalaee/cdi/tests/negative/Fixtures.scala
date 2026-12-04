@@ -1,7 +1,8 @@
 package com.anjunar.scalaee.cdi.tests.negative
 
 import com.anjunar.scalaee.annotation.PostConstruct
-import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent}
+import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent, RequestScoped}
+import com.anjunar.scalaee.cdi.decorator.{Decorator, Delegate}
 import com.anjunar.scalaee.cdi.event.{Observes, Reception}
 import com.anjunar.scalaee.cdi.inject.*
 import com.anjunar.scalaee.annotation.Priority
@@ -110,8 +111,17 @@ object C111Types:
 // C124: @Typed naming a class that is not a bean type (S §2.2.2)
 @Typed(classOf[Service]) @Dependent class C124TypedForeign
 
-// C190: a feature of a later phase: a normal scope
-@ApplicationScoped class C190NormalScoped
+// C205: an injection point whose type the client proxy of a normal-scoped bean does not implement (S §3.10, 7.2): a
+// final class proxied through its trait, injected through its class; a class with neither a trait nor a class proxy.
+trait C205Store:
+  def lookup(key: String): String
+@ApplicationScoped final class C205FinalStore extends C205Store:
+  def lookup(key: String): String = key
+@Dependent class C205ClassClient(val store: C205FinalStore)
+
+@RequestScoped class C205Unproxyable:
+  val data: String = "public val"
+@Dependent class C205UnproxyableClient(val u: C205Unproxyable)
 
 // C192: lifecycle observers: one that injects something else than BeanManager, one that throws (S §11.5)
 final class C192InjectingExtension extends Extension:
@@ -125,16 +135,7 @@ final class C199Extension extends Extension:
 final class C299Extension extends Extension:
   def on(@Observes event: AfterDeploymentValidation): Unit = event.addDeploymentProblem(new IllegalStateException("added C299"))
 
-// C190, C192, C199 from extensions that change the deployment (phase C1 M3a)
-final class Conversation extends StaticAnnotation
-final class NormalContext extends Context:
-  def scope: com.anjunar.scalaee.reflection.SymbolId = com.anjunar.scalaee.reflection.Reflection.typeOf[Conversation].classSymbol.get
-  def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T = contextual.create(creationalContext)
-  def get[T](contextual: Contextual[T]): Option[T]                                    = None
-  def isActive: Boolean                                                               = true
-final class C190NormalContextExtension extends Extension:
-  def bbd(@Observes event: BeforeBeanDiscovery): Unit = event.addScope[Conversation](normal = true)
-  def abd(@Observes event: AfterBeanDiscovery): Unit  = event.addContext(NormalContext())
+// C192, C199 from extensions that change the deployment (phase C1 M3a)
 final class C192WithAnnotationsExtension extends Extension:
   def on(@Observes @WithAnnotations(classOf[Named]) event: BeforeBeanDiscovery): Unit = ()
 final class C199SyntheticObserverExtension extends Extension:
@@ -159,25 +160,45 @@ trait Wheel
 @Singleton class C203Chicken(val egg: C203Egg)
 @Dependent class C203Egg(val chicken: C203Chicken)
 
-// C204: an injection point with a bounded wildcard, not decidable before Reflection phase 4 (5.3, ADR-C07)
+// C204: an injection point whose assignability Reflection's conformance cannot decide: a bean type argument that is a
+// refinement, against a bounded wildcard (5.3, ADR-C07)
 trait Animal
-final class Dog extends Animal
 trait Box[T]
-@Dependent class DogBox extends Box[Dog]
+@Dependent class RefinedBox extends Box[Animal { def name: String }]
 @Dependent class C204BoundedWildcard(val box: Box[? <: Animal])
 
-// C301: a CDI annotation on a trait (4.8), warning
+// C130: an injection point whose type is a type variable (S §5.2.3)
+@Dependent class C130Variable[T](val value: T)
+
+// C301: a CDI annotation on a trait, or an interceptor binding on a trait method (4.8, Q-C9), warning
 @Dependent trait C301AnnotatedTrait
 @Dependent class C301Implementation extends C301AnnotatedTrait
+
+trait C301TraitMethodBinding:
+  @Bound def run(): Unit = ()
+@Dependent class C301TraitMethodImpl extends C301TraitMethodBinding
 
 // Interceptors (9.1 to 9.5, phase C1 M2)
 @InterceptorBinding final class Bound extends scala.annotation.StaticAnnotation
 @Interceptor @Bound @Priority(Interceptor.Priority.Application) class BoundInterceptor:
   @AroundInvoke def around(ctx: InvocationContext): Any = ctx.proceed()
 
-// C125: a binding on a method the container does not call: it needs a proxy (9.5, phase C2)
+// C125: a binding no interception reaches (9.1, 9.5): on a final method; on a class Reflection has no proxy for (final,
+// no trait); on a member no trait declares, when the class is intercepted through a delegating proxy over its traits.
 @Dependent class C125BindingOnBusinessMethod:
-  @Bound def work(): Unit = ()
+  @Bound final def work(): Unit = ()
+@Bound @Dependent final class C125NoProxy:
+  def work(): Unit = ()
+trait C125Port:
+  def open(): Unit
+@Dependent final class C125OffTrait extends C125Port:
+  @Bound def open(): Unit  = ()
+  @Bound def extra(): Unit = ()
+
+// C205: a @Dependent final class intercepted through a delegating proxy over its trait, injected through its class (9.1)
+@Bound @Dependent final class C205Wrapped extends C125Port:
+  def open(): Unit = ()
+@Dependent class C205WrappedClient(val w: C205Wrapped)
 
 // C126: an interceptor method without an InvocationContext parameter (Interceptors 2.2 §2.5)
 @Interceptor @Bound @Priority(Interceptor.Priority.Application) class C126BadSignature:
@@ -187,8 +208,9 @@ trait Box[T]
 @Interceptor @Priority(Interceptor.Priority.Application) class C127NoBinding:
   @AroundInvoke def around(ctx: InvocationContext): Any = ctx.proceed()
 
-// C303: @AroundInvoke bound to a class: before phase C2 only the container's own calls are intercepted, warning
-@Bound @Dependent class C303ClassBound:
+// C303: @AroundInvoke bound to an object: the JVM constructs it, so only the container's own calls are intercepted
+// (4.1, 9.3), warning
+@Bound @Singleton object C303ObjectBound:
   def work(): Unit = ()
 
 // C192 and C199 from extensions that change how instances are made (phase C1 M3b)
@@ -213,3 +235,48 @@ final class Timeout(val seconds: Int)
 @Dependent class C128InterceptedInBean(@Intercepted val bean: Bean[?])
 @Singleton class C128InObserver:
   def on(@Observes event: com.anjunar.scalaee.cdi.event.Startup, bean: Bean[C128InObserver]): Unit = ()
+
+// Decorators (9.4, S ch. 20): one trait, one plain bean of it, one decorator of it.
+trait Decorable:
+  def act(): String
+
+@Dependent class DecorableImpl extends Decorable:
+  def act(): String = "act"
+
+@Decorator @Priority(Interceptor.Priority.Application)
+final class DecorableDecorator(@Delegate inner: Decorable) extends Decorable:
+  def act(): String = "decorated " + inner.act()
+
+// C131: a decorator without a @Delegate injection point (S §20.1.1)
+@Decorator @Priority(Interceptor.Priority.Application)
+final class C131NoDelegate(inner: Decorable) extends Decorable:
+  def act(): String = inner.act()
+
+// C131: an abstract decorator (ADR-C09: forward with export instead)
+@Decorator @Priority(Interceptor.Priority.Application)
+abstract class C131AbstractDecorator(@Delegate inner: Decorable) extends Decorable
+
+// C206: a decorated method that is final in a class decorated through its intercepted subclass (S §20.3)
+@ApplicationScoped class C206FinalDecorated extends Decorable:
+  final def act(): String = "final"
+
+// C304: a decorator that matches an object, which the JVM constructs: not decorated (4.1, 9.4)
+@Singleton object C304DecoratedObject extends Decorable:
+  def act(): String = "object"
+
+// C132: InterceptionFactory outside a producer method parameter (S §23.8)
+@Dependent class C132Constructor(val factory: InterceptionFactory[Decorable])
+
+// C132: InterceptionFactory without a class or trait as its type argument (S §23.8)
+@Singleton object C132Wildcard:
+  @Produces def make(factory: InterceptionFactory[?]): Decorable = DecorableImpl()
+
+// C207: InterceptionFactory[T] where no module registered a proxy of T (9.6, RR-33)
+trait Unshaped:
+  def size: Int
+
+final class PlainUnshaped extends Unshaped:
+  def size: Int = 1
+
+@Singleton object C207NoShape:
+  @Produces def make(factory: InterceptionFactory[Unshaped]): Unshaped = factory.createInterceptedInstance(PlainUnshaped())

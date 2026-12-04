@@ -4,6 +4,7 @@ import com.anjunar.scalaee.cdi.inject.{CreationException, IllegalProductExceptio
 import com.anjunar.scalaee.cdi.event.{Reception, TransactionPhase}
 import com.anjunar.scalaee.cdi.spi.{Bean, CreationalContext, EventMetadata, InjectionPoint, InjectionTarget, ObserverMethod, Producer}
 import com.anjunar.scalaee.reflection.*
+import com.anjunar.scalaee.reflection.intercept.{ObjectMethods, ProxyFactory, TargetSource}
 
 /** What beans need from the container while they create and destroy instances. Every call into application code goes
   * through Reflection's dispatchers (`Constructor.newInstance`, `Property.setAny`, `Method.invoke`, ADR-C02).
@@ -37,6 +38,26 @@ private[runtime] trait Host:
 
   def unregisterInterceptors(target: AnyRef): Unit
 
+  /** A new instance of a decorator whose delegate injection point receives `delegate`, a dependent object of the
+    * decorated instance's context `cc` (9.4).
+    */
+  def createDecorator(info: DecoratorInfo, cc: CreationalContextImpl[?], delegate: AnyRef): AnyRef
+
+  /** The decorators of a decorated instance, by identity; `None` when it has none. */
+  def decorationOf(target: AnyRef): Option[Decoration]
+
+  def registerDecoration(target: AnyRef, decoration: Decoration): Unit
+
+  def unregisterDecoration(target: AnyRef): Unit
+
+  /** Reflection's proxy factory: intercepted subclasses and delegating proxies of intercepted beans (9.1). */
+  def proxyFactory: ProxyFactory
+
+  /** Runs `body` with an active request context on the calling thread, activating a temporary one when none is active
+    * yet (S §6.5.2.1, §6.6.1).
+    */
+  def withRequestContext[R](body: => R): R
+
 private[runtime] final class Receiver(val obj: AnyRef, val release: () => Unit)
 
 /** What an injection point resolves to, decided once during validation (5.4). */
@@ -47,6 +68,8 @@ private[runtime] enum Target:
   case ToEvent(eventType: Type)
   case ToInjectionPoint
   case ToBeanManager
+  case ToRequestContextController
+  case ToSessionContextController
   case ToEventMetadata
 
   /** `Bean[T]` with `@Default`: the metadata of the bean that declares the injection point (S §5.5.8). */
@@ -54,6 +77,14 @@ private[runtime] enum Target:
 
   /** `@Intercepted Bean[?]` in an interceptor: the bean whose instance the interceptor instance belongs to (S §5.5.8). */
   case ToInterceptedBean
+
+  /** The `@Delegate` injection point of a decorator: the delegate proxy of the decorated instance (S §20.1.1, 9.4). */
+  case ToDelegate
+
+  /** `InterceptionFactory[T]` in a producer method (S §23.8, 9.6): `T` and the proxy that wraps its instances, or why
+    * Scala EE Reflection has none (C207 in an application).
+    */
+  case ToInterceptionFactory(product: Type, plan: Either[String, (ClassDescriptor[?], ProxyPlan)])
 
 /** An injection point of a bean, producer, disposer or observer (S §5.5.7, 6.6). */
 private[runtime] final class InjectionPointImpl(
@@ -84,7 +115,10 @@ private[runtime] final class InjectionPointImpl(
 
   def qualifiers: Set[Annotation] = if keys.isEmpty then Set(defaultQualifier()) else qualifierAnnotations.toSet
 
-  def isDelegate: Boolean = false
+  /** Set by the bootstrap for the `@Delegate` constructor parameter of a decorator (S §20.1.1). */
+  @volatile var delegate: Boolean = false
+
+  def isDelegate: Boolean = delegate
 
   override def toString: String = subject + ": " + tpe.show + requiredKeys.toSeq.map(_.show).sorted.mkString(" ", " ", "")
 
@@ -143,6 +177,17 @@ private[runtime] abstract class BeanImpl[T](val host: Host, initial: Attributes)
 
   final def isDependent: Boolean = scope == Sym.Dependent
 
+  /** Set by the bootstrap once the attributes are final: the scope is a normal scope, so references are client proxies
+    * (7.2). Never set for an extension, which is injected directly.
+    */
+  @volatile var normalScoped: Boolean = false
+
+  /** The client proxy of a normal-scoped bean (7.2): how it is made, or why it cannot be, decided on first use; and the
+    * one proxy every reference shares, made on first use.
+    */
+  @volatile private[runtime] var proxyPlan: Option[Either[String, ProxyPlan]] = None
+  @volatile private[runtime] var clientProxy: Option[AnyRef]                  = None
+
   final def create(cc: CreationalContext[T]): T =
     createIn(CreationalContextImpl.of(cc), host.emptyInjectionPoint(attributes.typeSeq.headOption.getOrElse(Sym.AnyType)))
 
@@ -193,6 +238,11 @@ private[runtime] final class ManagedBean[T](
   /** Set by the bootstrap once the interceptors are known (M2, 9.3). */
   @volatile var interception: BeanInterception = BeanInterception.None
 
+  /** Set by the bootstrap when the instances are wrapped in a delegating interception proxy over the class's traits
+    * (9.1): the client proxy must then be a trait proxy too, since the context holds the wrapper, not the class.
+    */
+  @volatile var delegatingInterception: Boolean = false
+
   /** The injection target used to create and destroy instances; `ProcessInjectionTarget` may replace it. */
   @volatile var injectionTarget: InjectionTarget[T] = ManagedInjectionTarget(this, host)
 
@@ -202,16 +252,53 @@ private[runtime] final class ManagedBean[T](
     val instance = target.produce(cc)
     target.inject(instance, cc)
     target.postConstruct(instance)
-    instance
+    wrap(instance)
 
   def destroyIn(instance: T, cc: CreationalContextImpl[T]): Unit =
+    val real = unwrap(instance.asInstanceOf[AnyRef], remove = true).asInstanceOf[T]
     try
       val target = injectionTarget
-      try target.preDestroy(instance)
-      finally target.dispose(instance)
+      try target.preDestroy(real)
+      finally target.dispose(real)
     finally
-      host.unregisterInterceptors(instance.asInstanceOf[AnyRef])
+      host.unregisterInterceptors(real.asInstanceOf[AnyRef])
+      if interception.decorators.isDefined then host.unregisterDecoration(real.asInstanceOf[AnyRef])
       cc.release()
+
+  // The delegating interception proxies of this bean's instances and the instances they wrap, by identity (9.1).
+  private val wrapped = new java.util.IdentityHashMap[AnyRef, AnyRef]()
+
+  /** The instance as the container hands it out: in delegating mode a proxy over the class's traits with the instance as
+    * its fixed target, whose calls run the business chains and the decorators (9.1, 9.4). An instance a replaced
+    * `produce` made has neither interceptor instances nor decorators and stays unwrapped.
+    */
+  private def wrap(instance: T): T = interception.mode match
+    case BusinessMode.Delegating(plan) =>
+      val real         = instance.asInstanceOf[AnyRef]
+      val interceptors = host.interceptorsOf(real)
+      val decoration   = if interception.decorators.isDefined then host.decorationOf(real) else None
+      if (interceptors.isEmpty && interception.needed.nonEmpty) || (decoration.isEmpty && interception.decorators.isDefined) then instance
+      else
+        val proxy = host.proxyFactory.newProxy(
+          plan.shape,
+          TargetSource.fixed(real),
+          interception.perMember(interceptors, decoration),
+          ObjectMethods.TargetToString
+        )
+        wrapped.synchronized { val _ = wrapped.put(proxy, real) }
+        proxy.asInstanceOf[T]
+    case _ => instance
+
+  /** The instance a delegating interception proxy wraps, or `instance` itself: what producer, disposer and observer
+    * methods, lifecycle callbacks and the interceptor registry work on.
+    */
+  def unwrap(instance: AnyRef, remove: Boolean = false): AnyRef =
+    if !delegatingInterception then instance
+    else
+      wrapped.synchronized {
+        val real = if remove then wrapped.remove(instance) else wrapped.get(instance)
+        if real == null then instance else real
+      }
 
 /** The container's injection target of a managed bean or interceptor (S §23.2), also what
   * `BeanManager.getInjectionTargetFactory` creates: `produce` builds the instance's interceptors (ADR-C17) and calls the
@@ -228,16 +315,39 @@ private[runtime] final class ManagedInjectionTarget[T](bean: ManagedBean[T], hos
     val ip           = current(cc)
     val chains       = bean.interception
     val interceptors = chains.needed.map(i => i -> host.createInterceptor(i, cc)).toMap
+    val decoration   = chains.decorators.map(ds => Decoration(ds, chains.mode == BusinessMode.Subclass, chains.intercepts))
+    // S4 (9.1): the instance is Reflection's generated subclass, constructed through the primary constructor, and runs
+    // the business chains bound to this instance's interceptors, and its decorators, itself.
+    val construct: Seq[Any] => T = chains.mode match
+      case BusinessMode.Subclass =>
+        val perMember = chains.perMember(interceptors, decoration)
+        args => host.proxyFactory.newIntercepted(bean.descriptor, args, perMember)
+      case _ => args => bean.constructor.newInstance(args*)
     val instance: T =
-      if chains.aroundConstruct.isEmpty then bean.call(bean.constructorIps, cc, ip)(args => bean.constructor.newInstance(args*))
+      if chains.aroundConstruct.isEmpty then bean.call(bean.constructorIps, cc, ip)(construct)
       else
         bean.call(bean.constructorIps, cc, ip) { args =>
           val (_, target) =
-            chains.aroundConstruct.run(interceptors, None, None, Some(bean.constructor), args)(a => bean.constructor.newInstance(a*))
+            chains.aroundConstruct.run(interceptors, None, None, Some(bean.constructor), args)(a => construct(a))
           target.getOrElse(throw new CreationException("No @AroundConstruct interceptor of " + bean.id + " proceeded")).asInstanceOf[T]
         }
     if interceptors.nonEmpty then host.registerInterceptors(instance.asInstanceOf[AnyRef], interceptors)
+    decoration.foreach(decorate(instance.asInstanceOf[AnyRef], _, cc))
     instance
+
+  /** The decorators of a new instance (9.4, S §20.4), dependent objects of its context, created from the last to the
+    * first, so that each one's delegate finds the decorators after it; each delegate is a target-less proxy over the
+    * delegate type whose calls continue after its decorator.
+    */
+  private def decorate(instance: AnyRef, decoration: Decoration, cc: CreationalContextImpl[?]): Unit =
+    decoration.target = instance
+    val infos = decoration.decorators.infos
+    var i     = infos.size - 1
+    while i >= 0 do
+      val delegate = host.proxyFactory.newTargetless(infos(i).delegateShape, decoration.handler(i))
+      decoration.instances(i) = host.createDecorator(infos(i), cc, delegate)
+      i -= 1
+    host.registerDecoration(instance, decoration)
 
   def inject(instance: T, context: CreationalContext[T]): Unit =
     val cc = CreationalContextImpl.of(context)
@@ -249,8 +359,11 @@ private[runtime] final class ManagedInjectionTarget[T](bean: ManagedBean[T], hos
         bean.call(params, cc, ip)(args => m.asInstanceOf[Method[AnyRef]].invoke(instance.asInstanceOf[AnyRef], args*))
     }
 
-  // Interceptors 2.2 §2.6: the interceptors' @PostConstruct methods, then the target's own callbacks.
-  def postConstruct(instance: T): Unit = callbacks(instance, bean.interception.postConstruct, bean.postConstruct)
+  // Interceptors 2.2 §2.6: the interceptors' @PostConstruct methods, then the target's own callbacks. S §6.6.1: a
+  // request context is active during @PostConstruct and destroyed afterwards if none was active before.
+  def postConstruct(instance: T): Unit =
+    if bean.postConstruct.nonEmpty || !bean.interception.postConstruct.isEmpty then
+      host.withRequestContext(callbacks(instance, bean.interception.postConstruct, bean.postConstruct))
 
   def preDestroy(instance: T): Unit = callbacks(instance, bean.interception.preDestroy, bean.preDestroy)
 
@@ -307,6 +420,11 @@ private[runtime] final class ProducerBean[T](
   def memberName: String = member match
     case m: Method[?]      => m.name
     case p: Property[?, ?] => p.name
+
+  /** The declared result type of the producer method or the type of the producer property. */
+  def resultType: Type = member match
+    case m: Method[?]      => m.returnType
+    case p: Property[?, ?] => p.tpe
 
   def kind: String = member match
     case _: Method[?] => "producer method"
@@ -410,6 +528,21 @@ private[runtime] final class ExtensionBean[T](host: Host, attrs: Attributes, val
   def beanClass: ClassDescriptor[?]                                       = descriptor
   def ips: Seq[InjectionPointImpl]                                        = Seq.empty
   def createIn(cc: CreationalContextImpl[T], current: InjectionPoint): T = instance
+  def destroyIn(instance: T, cc: CreationalContextImpl[T]): Unit          = cc.release()
+
+/** A built-in `@Dependent` bean or built-in interceptor bean (`RequestContextController`, `@ActivateRequestContext`,
+  * S §6.5.2.1).
+  */
+private[runtime] final class BuiltInBean[T](
+    host: Host,
+    attrs: Attributes,
+    val id: String,
+    val kind: String,
+    val beanClass: ClassDescriptor[?],
+    factory: () => T
+) extends BeanImpl[T](host, attrs):
+  def ips: Seq[InjectionPointImpl]                                        = Seq.empty
+  def createIn(cc: CreationalContextImpl[T], current: InjectionPoint): T = factory()
   def destroyIn(instance: T, cc: CreationalContextImpl[T]): Unit          = cc.release()
 
 /** A parameter of an observer method. */

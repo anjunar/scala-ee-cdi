@@ -83,6 +83,10 @@ final class Default extends StaticAnnotation
 @reflect @notInherited @Qualifier
 final class Intercepted extends StaticAnnotation
 
+/** Qualifies the `Bean[?]` a decorator injects: the metadata of the bean whose instance it decorates (S §5.5.8). */
+@reflect @notInherited @Qualifier
+final class Decorated extends StaticAnnotation
+
 /** A bean name and qualifier (S §3.9); the empty value means the default name (4.7). */
 @reflect @notInherited @Qualifier
 final class Named(val value: String = "") extends StaticAnnotation

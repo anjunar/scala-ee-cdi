@@ -85,6 +85,66 @@ S §3.1.1 ok an abstract class is not a bean: true
 S §5.5.8 ok Bean[T] of the bean itself, into a constructor and a field: (Some(orders),OrderProcessor,true)
 S §5.5.8 ok Bean[T] of a producer method, into its parameter: its result type, @Dependent: MetaFactory Dependent Described
 S §5.5.8 ok @Intercepted Bean[?] and Bean[T] in an interceptor: the intercepted bean and its own: Vector(watching WatchedService, interceptor WatchingInterceptor)
+S §6.6.2, §9.6 ok @ApplicationScoped context lifecycle events around Startup and Shutdown: Vector(Initialized(Application):true, Startup:true, Shutdown:true, BeforeDestroyed(Application):true, Destroyed(Application):false)
+S §6.5.2.1, §11.1.12 ok RequestContextController: nested activation, fresh store per request, ContextNotActiveException when inactive: (1,1,(ContextNotActiveException,ContextNotActiveException),(true,false,true,true),(req-1,req-1,req-2),ContextNotActiveException)
+S §6.6.1 ok @RequestScoped lifecycle events and reverse-order destruction per activation: Vector(Initialized(Request):true, BeforeDestroyed(Request):true, destroyed req-1, Destroyed(Request):false, Initialized(Request):true, BeforeDestroyed(Request):true, destroyed req-2, Destroyed(Request):false)
+S §6.5.2.1, §11.3.13 ok @ActivateRequestContext at PlatformBefore + 100 on producer and observer methods, preserving an outer request: (Vector(EarlyPlatformInterceptor, ActivateRequestContext, LateAppInterceptor),1,2,true,Vector(early-50, Initialized(Request):true, app-2000 active=true, produce active=true, BeforeDestroyed(Request):true, Destroyed(Request):false, early-50, Initialized(Request):true, app-2000 active=true, observe active=true n=7, BeforeDestroyed(Request):true, Destroyed(Request):false))
+S §6.6.1 ok request context active during @PostConstruct and @ObservesAsync, destroyed only when created for them: (true,ContextNotActiveException,true,true,Vector(async request active=true:9))
+S 7.5, ADR-C14 ok Contexts.snapshot and Contexts.propagating share the active request across threads and fail once ended: (shared-req,ContextNotActiveException,shared-req,shared-req,ContextNotActiveException,ContextNotActiveException)
+S §5.4, §6.5.3 ok a @RequestScoped final class behind a trait: one instance per request through its client proxy, ContextNotActiveException outside: (ContextNotActiveException,hello a from #1,hello b from #1,hello c from #2)
+S §5.4.1, 7.2 ok an @ApplicationScoped class with inert construction: its class proxy, one per bean, toString delegated, identity its own: ((1,2),Counter(2),true,false,true,true)
+S §5.4 ok an @ApplicationScoped case class behind a trait, injected through the trait: 1042
+S §3.10, §5.6.1 ok a normal-scoped bean without client proxy that nothing injects is legal; a lookup is UnproxyableResolutionException: (Vector(Unproxied observed Startup),UnproxyableResolutionException)
+S 6.9, §5.4 ok a cycle through normal-scoped beans resolves: each holds the other's client proxy: tock
+S §3.2, 7.2 ok a @RequestScoped producer of a trait: a client proxy of its result type, one product per request: (user-1,user-1,user-2)
+S §5.6.1 ok Instance.destroy of a client proxy destroys the contextual instance; the next call creates another: ((1,2),Vector(Counter destroyed at 2),1)
+S §2.4.2, §11.5.3 ok a custom normal scope whose context an extension adds: the client proxy follows the context's current store: (ContextNotActiveException,(1,2),1,3)
+S 7.5, §6.5.3 ok a @RequestScoped client proxy in a Future: the caller's instance with Contexts.propagating, ContextNotActiveException without: (hello m from #1,hello p from #1,ContextNotActiveException)
+S 7.2, 12.4 ok the deployment report names each normal-scoped bean's client proxy: class proxy where Reflection proves it, else traits: (Vector(),Vector(Counter @ApplicationScoped class proxy [Counter], FinalGreeter @RequestScoped trait proxy [Greeter], Tick @ApplicationScoped class proxy [Tick], Tock @ApplicationScoped class proxy [Tock], Unproxied @ApplicationScoped no client proxy, ZonedClock @ApplicationScoped trait proxy [Clock], session @RequestScoped trait proxy [Session]))
+S Interceptors 2.2 §2.3, §5.2.1, 9.1 ok an application call of an S4 instance runs its interceptors by priority: (7,Vector(outer add(3,4), inner#1 add))
+S 9.5, Q-C15 ok self-invocation on an S4 instance is intercepted, the constructor's own call is not: (Vector(constructed: 2, outer add(2,2), inner#1 add, init 4),10,Vector(outer twice(5), inner#1 twice, outer add(5,5), inner#1 add))
+S 9.1, 9.5 ok a parameterless def is intercepted, a final method is not: (calc,7,Vector(outer label(), inner#1 label))
+S ADR-C17, Interceptors 2.2 §2.2 ok each intercepted instance has interceptor instances of its own: (3,3,Vector(outer add(1,2), inner#2 add, outer add(1,2), inner#1 add))
+S 9.1 ok a final class is intercepted through a delegating proxy over its trait; calls inside it are not: (quote 20,false,Vector(outer quote(2), inner#1 quote))
+S Interceptors 2.2 §2.5, 9.1 ok through a client proxy an interceptor proceeds not at all, twice, or with other arguments: (from interceptor,2,4,changed)
+S §2.8.1.3, Interceptors 2.2 §3.2, 9.1 ok a stereotype's binding intercepts application calls; a binding member selects the interceptor: (6,gold:g,s,Vector(outer mul(2,3), inner#1 mul, outer gold(), inner#1 gold, outer silver(), inner#1 silver))
+S §6.5.2.1, 9.1 ok @ActivateRequestContext on a method application code calls: a request per call, none outside: (hello w from #1,hello v from #2,ContextNotActiveException)
+S 9.1, 12.4 ok the deployment report names how each intercepted bean is intercepted: (Vector(),Vector(Calculator intercepted by its subclass, FinalPricing intercepted through a trait proxy [Pricing], Flaky @ApplicationScoped class proxy [Flaky] intercepted by its subclass))
+S §5.2.4 ok a bounded wildcard: the actual argument within its upper bound: List(AnimalCrate, DogCrate)
+S §5.2.4 ok a bounded wildcard: the actual argument within its lower bound: List(AnimalCrate, DogCrate)
+S §5.2.4 ok an unbounded wildcard accepts every argument: 4
+S §2.2.1, 5.3 ok a primitive argument within a Java bound, through its wrapper: IntCrate
+S §5.2.4 ok a generic bean: the actual argument within the variable's bound: (true,true)
+S §5.2.4 ok a generic bean against wildcards: the variable's bound assignable to or from the wildcard's, and from its lower bound: (true,true,true,true)
+S §5.2.4 ok two variables: the required one's bound within the bean's; an actual bean argument never satisfies a variable: AnimalCrates
+S §5.2.4, 5.3 ok a bound that mentions another variable, checked with the bindings substituted: (true,true)
+S 5.3 (E-C30 F3) ok a variable is bound once: Couple[T, T] satisfies Couple[Dog, Dog], not Couple[Dog, Animal]: (true,true)
+S 5.1, 5.3 ok an intersection as required type: a bean with a bean type for every member: Duck
+S §3.2.1, RR-8 (18.2) ok a producer of ArrayBuffer[String] satisfies collection.Seq[String] and Iterable[String], not Seq[String]: (true,true,true)
+S §3.2.1, 5.3 (E-C30 F8) ok a function type a collection extends is a bean type too: bob
+S §3.2, 5.3 ok a generic producer method: the method's variable within its bound: (shelf,true)
+S 5.1 ok a union is satisfied by an equal bean type only: (A1,true)
+S §9.3.1, §9.4.1 ok observer methods with type parameters, and a bounded observed type: Vector(seen Dog, crate of animals DogCrate, crate of dogs DogCrate, crate of animals AnimalCrate)
+S §9.3.1, 5.3 (ADR-C07) ok an event whose delivery is not decidable: fire throws instead of skipping the observer: Some((IllegalArgumentException,true))
+S §20.2, §20.4, 9.4 ok decorators by priority, each delegate calling the next decorator that implements the member, then the bean: (Vector(polite#1 decorates PlainGreeting),HELLO DEAR ANN FROM PLAIN,Vector(shouting ann, polite#1 ann))
+S §20.4, ADR-C09 ok a member the first decorator forwards with export reaches the next decorator that implements it: polite plain
+S §20.4, ADR-C17 ok each decorated instance has decorator instances of its own, destroyed with it: Vector(shouting bob, polite#2 bob, polite#2 destroyed)
+S §11.3.12 ok BeanManager.resolveDecorators lists the decorators that apply, in order: Vector(Shouting, Polite)
+S §20.3, 7.2, 9.4 ok a normal-scoped bean is decorated behind its client proxy, once per contextual instance: (HI DEAR CY,HI DEAR DI,Vector(polite#1 decorates SharedGreeting, shouting cy, polite#1 cy, shouting di, polite#1 di))
+S §20.2, §20.4, 9.4 ok on an S4 instance the interceptors run first, then the decorator, whose delegate reaches the class's own method: (8,Vector(outer count(3), inner#1 count, doubling 3))
+S §20.4, Q-C15 ok self-invocation inside the class's own method is intercepted and decorated again: (18,Vector(outer twice(3), inner#1 twice, outer count(3), inner#1 count, doubling 3, outer count(8), inner#1 count, doubling 8))
+S §20.3.1 ok a decorator applies where its delegate type accepts a bean type: an actual argument only itself, a variable every argument: ([<string a>],<int 1>)
+S §20.3 ok the delegate's qualifiers select the beans a decorator applies to: (HEY x!,hello y from plain)
+S 9.4, 12.4 ok the deployment report names each decorated bean's decorators and how they apply: (Vector(),Vector(PlainGreeting decorated by Shouting, Polite through a trait proxy [Greeting], SharedGreeting @ApplicationScoped class proxy [SharedGreeting] decorated by Shouting, Polite through its subclass, TracedCounter intercepted by its subclass decorated by Doubling))
+S §23.8, 9.6 ok a producer wraps an instance it created: configure() adds a binding, each call runs the interceptors, then the instance's member: (6,Vector(one configurator true, a factory per injection point true, second call: IllegalStateException, outer rate(2), inner#1 rate))
+S §23.8, 9.6 ok a binding configure() adds to one member applies to that member only; the instance's own calls are not intercepted: (gold:tariff 9,flat,Vector(outer label(3), inner#1 label, outer zone(), inner#1 zone))
+S §23.8, §6.4.2, ADR-C17 ok a @Dependent product has interceptor instances of its own, destroyed with it: ((5,10,Vector(meter#1 rate on FlatTariff, meter#2 rate on FlatTariff)),Vector(probe#1 destroyed))
+S §23.3.19, 9.6 ok BeanManager.createInterceptionFactory wraps an instance alike, here through the shape a decorator's @Delegate registered: (hello eve from plain,Vector(outer greet(eve), inner#1 greet))
+S §2.4.1, P §13.4.3.2, 7.6 ok a session's requests share its instances apart from other sessions; lifecycle events with the state as payload: (ContextNotActiveException,(1,Vector(apple, fig)),(2,Vector(pear)),(ContextNotActiveException,List(false)),(false,false),Vector(Initialized(Session A):true, Initialized(Session B):true, BeforeDestroyed(Session A):true, cart#1 destroyed with [apple,fig], Destroyed(Session A):false, BeforeDestroyed(Session B):true, cart#2 destroyed with [pear], Destroyed(Session B):false))
+S P §13.4.3.2, 7.6 ok an invalidation during a request destroys the session at the request's end; it cannot be resumed: ((true,IllegalStateException),(false,IllegalStateException,(),IllegalStateException),Vector(Initialized(Session C):true, request of C ends, BeforeDestroyed(Session C):true, cart#3 destroyed with [x,y], Destroyed(Session C):false))
+S P §13.4.3.2, 7.6 ok concurrent requests of one session share its instances; the destruction waits for the last of them: (true,Vector(m, t),false,Vector(Initialized(Session D):true, request 1 of D ends, request 2 of D ends, BeforeDestroyed(Session D):true, cart#4 destroyed with [m,t], Destroyed(Session D):false))
+S 7.5, 7.6 ok Contexts.propagating carries the active session into a Future, with a request context or without: (Vector(e),ContextNotActiveException,(true,true),Vector(e))
+S §6.6.2, 7.6 ok SessionContextController is a built-in bean; the sessions still alive are destroyed at shutdown: Vector(Initialized(Session F):true, BeforeDestroyed(Session F):true, cart#6 destroyed with [f], Destroyed(Session F):false)
 N C101 ok two @Inject constructors (S §3.1.1) bootstrap=[C101] validate=[C101] subject=com.anjunar.scalaee.cdi.tests.negative.C101TwoInjectConstructors
 N C102 ok producer with a wildcard in its result type (S §3.2) bootstrap=[C102] validate=[C102] subject=com.anjunar.scalaee.cdi.tests.negative.C102Factory.anything
 N C103 ok @Inject on a val (S §3.6) bootstrap=[C103] validate=[C103] subject=com.anjunar.scalaee.cdi.tests.negative.C103InjectVal.service
@@ -109,14 +169,19 @@ N C121 ok @Named without a value on a constructor parameter (S §3.11) bootstrap
 N C122 ok two disposers for one producer (S §3.4.2) bootstrap=[C122] validate=[C122] subject=com.anjunar.scalaee.cdi.tests.negative.C122Factory.text
 N C123 ok generic initializer method (S §3.7) bootstrap=[C123] validate=[C123] subject=com.anjunar.scalaee.cdi.tests.negative.C123GenericInitializer.init
 N C124 ok @Typed naming a class that is no bean type (S §2.2.2) bootstrap=[C124] validate=[C124] subject=com.anjunar.scalaee.cdi.tests.negative.C124TypedForeign
-N C125 ok interceptor binding on a method the container does not call (9.5) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125BindingOnBusinessMethod.work
+N C125 ok interceptor binding on a final method, which no proxy intercepts (9.5) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125BindingOnBusinessMethod.work
+N C125 ok intercepted class Reflection has no proxy for: final, without a trait (9.1) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125NoProxy
+N C125 ok binding on a member no trait declares, the class intercepted through its traits (9.1) bootstrap=[C125] validate=[C125] subject=com.anjunar.scalaee.cdi.tests.negative.C125OffTrait.extra
 N C126 ok interceptor method without an InvocationContext (Interceptors 2.2 §2.5) bootstrap=[C126] validate=[C126] subject=com.anjunar.scalaee.cdi.tests.negative.C126BadSignature.around
 N C127 ok interceptor without a binding (S §9.2) bootstrap=[C127] validate=[C127] subject=com.anjunar.scalaee.cdi.tests.negative.C127NoBinding
 N C128 ok Bean[T] with another type argument than the class declaring the injection point (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128WrongTypeArgument(bean)
 N C128 ok @Intercepted Bean injected into a bean that is no interceptor (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InterceptedInBean(bean)
 N C128 ok bean metadata injected into an observer method (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InObserver.on(bean)
-N C190 ok normal scope before phase C2 bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalScoped
-N C190 ok context of a normal scope added by an extension before phase C2 (S §11.5.3) bootstrap=[C190] validate=[C190] subject=com.anjunar.scalaee.cdi.tests.negative.C190NormalContextExtension.addContext(@Conversation)
+N C130 ok injection point whose type is a type variable (S §5.2.3) bootstrap=[C130] validate=[C130] subject=com.anjunar.scalaee.cdi.tests.negative.C130Variable(value)
+N C131 ok decorator without a @Delegate injection point (S §20.1.1) bootstrap=[C131] validate=[C131] subject=com.anjunar.scalaee.cdi.tests.negative.C131NoDelegate
+N C131 ok abstract decorator (ADR-C09) bootstrap=[C131] validate=[C131] subject=com.anjunar.scalaee.cdi.tests.negative.C131AbstractDecorator
+N C132 ok InterceptionFactory injected into a bean constructor (S §23.8) bootstrap=[C132] validate=[C132] subject=com.anjunar.scalaee.cdi.tests.negative.C132Constructor(factory)
+N C132 ok InterceptionFactory with a wildcard as its type argument (S §23.8) bootstrap=[C132] validate=[C132] subject=com.anjunar.scalaee.cdi.tests.negative.C132Wildcard.make(factory)
 N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validate=[C191] subject=com.anjunar.scalaee.cdi.tests.NegativeSuite$$anon$1
 N C192 ok lifecycle observer that injects something else than BeanManager (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192InjectingExtension.on(text)
 N C192 ok lifecycle observer that throws (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ThrowingExtension.on
@@ -130,8 +195,20 @@ N C201 ok unsatisfied dependency (S §5.2.2) bootstrap=[C201] validate=[C201] su
 N C201 ok unsatisfied although the parameter has a default value (Q-C10, 6.1) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C201WithDefault(timeout)
 N C202 ok ambiguous dependency (S §5.2.2) bootstrap=[C202] validate=[C202] subject=com.anjunar.scalaee.cdi.tests.negative.C202Axle(wheel)
 N C203 ok cycle of pseudo-scoped beans (6.9) bootstrap=[C203] validate=[C203] subject=com.anjunar.scalaee.cdi.tests.negative.C203Chicken
-N C204 ok bounded wildcard, not decidable before Reflection phase 4 (5.3) bootstrap=[C204] validate=[C204] subject=com.anjunar.scalaee.cdi.tests.negative.C204BoundedWildcard(box)
+N C204 ok bounded wildcard against a refined type argument, which Reflection's conformance cannot decide (5.3) bootstrap=[C204] validate=[C204] subject=com.anjunar.scalaee.cdi.tests.negative.C204BoundedWildcard(box)
+N C205 ok normal-scoped final class injected through its class, its client proxy implements its trait (S §3.10) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205ClassClient(store)
+N C205 ok normal-scoped class with neither a trait nor a class proxy, injected (S §3.10) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205UnproxyableClient(u)
+N C205 ok @Dependent final class intercepted through its trait, injected through its class (9.1) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205WrappedClient(w)
+N C206 ok decorated method that is final in a class decorated through its intercepted subclass (S §20.3) bootstrap=[C206] validate=[C206] subject=com.anjunar.scalaee.cdi.tests.negative.C206FinalDecorated
+N C207 ok InterceptionFactory of a trait no module registered a proxy for (9.6, RR-33) bootstrap=[C207] validate=[C207] subject=com.anjunar.scalaee.cdi.tests.negative.C207NoShape.make(factory)
 N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
 N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
-N C303 ok @AroundInvoke bound to a class before phase C2, warning (9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ClassBound
-T summary conformance=87 failed=0 negative=49 failed=0
+N C301 ok interceptor binding on a trait method, warning (Q-C9, 4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301TraitMethodBinding.run
+N C303 ok @AroundInvoke bound to an object, whose application calls are not intercepted, warning (4.1, 9.3) bootstrap=started validate=[C303] subject=com.anjunar.scalaee.cdi.tests.negative.C303ObjectBound
+N C304 ok decorator matching an object, which is not decorated, warning (4.1, 9.4) bootstrap=started validate=[C304] subject=com.anjunar.scalaee.cdi.tests.negative.C304DecoratedObject
+K ok CdiTestKit.of deploys exactly the classes given: (100@1,1)
+K ok an alternative selected for one container wins over the application's beans and its @Priority alternatives, there only: (50@1,7@1,50@1)
+K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
+K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
+K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
+T summary conformance=147 failed=0 negative=61 failed=0 testkit=5 failed=0

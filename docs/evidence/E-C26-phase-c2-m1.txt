@@ -1,0 +1,74 @@
+E-C26, 2026-12-03/04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash.
+Scala EE Reflection 0.1.0-SNAPSHOT: first from master f40e476 (the owner's local Ivy repository), then from master
+5345ed4 (generated proxies, ABI 4, and phase 4), published from a throw-away clone into a private Ivy home
+(-Dsbt.ivy.home=<scratchpad>/ivy), as CI does on its runner; the owner's ~/.ivy2/local was left unchanged (its files
+keep their timestamps of 2026-12-03 03:09).
+
+What: phase C2 milestone M1 (architecture document 18.5): contexts, RequestContextController, context lifecycle events
+and propagation, built before Reflection's generated proxies were merged; then the whole build verified against the
+merged Reflection, and the commit Reflection's master moved to afterwards diff-checked.
+
+== Built ==
+- scala-ee-cdi-api, cdi.context: @Initialized, @BeforeDestroyed, @Destroyed (qualifiers with the scope class as value),
+  RequestContextController (activate, deactivate), @ActivateRequestContext (an interceptor binding), Contexts with
+  Snapshot, snapshot() and propagating(ExecutionContext); spi.CDI.captureContexts.
+- scala-ee-cdi-runtime: ContextStore (one creation per bean under a per-bean lock, reverse-order destruction),
+  ApplicationContext (one store per container, active while it runs), RequestStore and RequestContext over the per-thread
+  ContextSeam (ThreadLocal, Q-C4 decided), RequestContextControllerImpl (a @Dependent built-in bean); a request context
+  around @PostConstruct and around asynchronous observers, destroyed afterwards when the container activated it
+  (S §6.6.1); @Initialized, @BeforeDestroyed and @Destroyed around Startup and Shutdown and around each request
+  activation (S §6.6.1, §6.6.2, §9.6), fired only when an observer can receive them; the built-in @ActivateRequestContext
+  interceptor at PlatformBefore + 100 (S §6.5.2.1), stateless, on the business methods the container calls (9.3);
+  interceptor handlers as functions, so that a built-in interceptor needs no class; warning C301 also for an interceptor
+  binding on a trait or trait member (Q-C9 decided).
+- platforms/link-check: the new API types on the JVM, Node.js and Scala Native.
+
+== Tests (against f40e476) ==
+Six conformance checks and one negative case; every one passed on its first run, the 87 and 49 before were unchanged.
+  S §6.6.2, §9.6 ok @ApplicationScoped context lifecycle events around Startup and Shutdown: Vector(Initialized(Application):true, Startup:true, Shutdown:true, BeforeDestroyed(Application):true, Destroyed(Application):false)
+  S §6.5.2.1, §11.1.12 ok RequestContextController: nested activation, fresh store per request, ContextNotActiveException when inactive: (1,1,(ContextNotActiveException,ContextNotActiveException),(true,false,true,true),(req-1,req-1,req-2),ContextNotActiveException)
+  S §6.6.1 ok @RequestScoped lifecycle events and reverse-order destruction per activation: Vector(Initialized(Request):true, BeforeDestroyed(Request):true, destroyed req-1, Destroyed(Request):false, Initialized(Request):true, BeforeDestroyed(Request):true, destroyed req-2, Destroyed(Request):false)
+  S §6.5.2.1, §11.3.13 ok @ActivateRequestContext at PlatformBefore + 100 on producer and observer methods, preserving an outer request: (Vector(EarlyPlatformInterceptor, ActivateRequestContext, LateAppInterceptor),1,2,true,Vector(early-50, Initialized(Request):true, app-2000 active=true, produce active=true, BeforeDestroyed(Request):true, Destroyed(Request):false, early-50, Initialized(Request):true, app-2000 active=true, observe active=true n=7, BeforeDestroyed(Request):true, Destroyed(Request):false))
+  S §6.6.1 ok request context active during @PostConstruct and @ObservesAsync, destroyed only when created for them: (true,ContextNotActiveException,true,true,Vector(async request active=true:9))
+  S 7.5, ADR-C14 ok Contexts.snapshot and Contexts.propagating share the active request across threads and fail once ended: (shared-req,ContextNotActiveException,shared-req,shared-req,ContextNotActiveException,ContextNotActiveException)
+  N C301 ok interceptor binding on a trait method, warning (Q-C9, 4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301TraitMethodBinding.run
+  T summary conformance=93 failed=0 negative=50 failed=0
+
+== Full verification against f40e476 ==
+Command: SBT_LOCAL_CACHE=<private> scripts/verify-ap0.sh --native
+  82 lines as expected (AP0 program, JVM); check 11, check 12; forbidden-API scan: classes=344 forbidden=0;
+  deployment report byte-identical, 27 lines; T summary conformance=93 failed=0 negative=50 failed=0; 2 scripted tests
+  passed; samples/hello: Hello, Scala EE CDI!; link check: 28 lines identical on the JVM, Node.js and natively;
+  native image of the AP0 program: 82 lines identical to the JVM's; agent trace; native image of the test suites: 144
+  lines as expected. "verify-ap0: every check passed (with the native image)", real 5m16.7s.
+
+== Against the merged generated proxies (5345ed4) ==
+E-C25's check repeated as a diff after the merge: from the checked branch head 1f1cd00 to master 5345ed4 there are 14
+commits; Intercept.scala, the request annotations (proxied, proxiedResult, proxiedParameter) and the plugin's
+reflectionProxyShapes are unchanged; only phase-4 files of the SPI and runtime changed (Conformance, typeInfo); ABI 4.
+E-C25's findings stand as written.
+
+Reflection 5345ed4 published into the private Ivy home (scala-ee-reflection-api, -runtime with their Scala.js and Scala
+Native rows, -compiler, sbt-scala-ee-reflection; `set every publish / skip := false`, as CI's step). build.sbt passes
+-Dsbt.ivy.home on to the scripted builds (scriptedLaunchOpts), which before resolved ~/.ivy2/local whatever the outer
+build used.
+Command: SBT_OPTS="-Xmx4g -Xss4M -Dsbt.ivy.home=<scratchpad>/ivy" SBT_LOCAL_CACHE=<private> scripts/verify-ap0.sh --native
+  The same lines as against f40e476: 82 lines as expected; forbidden=0 in 344 classes; report byte-identical, 27 lines;
+  T summary conformance=93 failed=0 negative=50 failed=0; 2 scripted tests passed; samples/hello; 28 lines identical on
+  three platforms; native AP0 program 82 lines; native test suites 144 lines. "verify-ap0: every check passed (with the
+  native image)", real 5m22.7s. This build needed no change for ABI 4 but the generated modules' rebuild, which sbt did
+  (E-C25 F11).
+
+== Reflection master after 5345ed4 ==
+On 2026-12-04 Reflection's master is fc08cd7 ("Merge phase 6a-X: platforms, Scala Next, CI"). git diff --stat
+5345ed4 fc08cd7 over *.scala and *.sbt outside tests and spikes: 31 files, build and platform files (build.sbt,
+project/*, samples), Reflection's check programs, the plugin (+10 lines: -scalajs-mapSourceURI for Scala.js projects
+only) and the compiler (+4/-2: Scala 3.10's @preview definitions treated like @experimental ones). The API, the runtime
+and the proxy generator are unchanged. CI pins fc08cd7 (REFLECTION_REF); local development stayed on 5345ed4.
+
+== Findings ==
+1. M1 needed no proxy, as 18.5 planned: contexts, controller, events and propagation are verified before any client
+   proxy resolves through them.
+2. The merge of the generated proxies changed nothing CDI reads; E-C25 needs no correction.
+3. A private Ivy home must reach the scripted builds explicitly; otherwise they test the owner's published artifacts,
+   not this build's.

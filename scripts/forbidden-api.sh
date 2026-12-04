@@ -5,7 +5,7 @@
 # that is not a lookup call (ADR-007) and does not appear in javap -c's instruction comments.
 #
 # Usage (Git Bash, after `sbt package` of the modules): scripts/forbidden-api.sh [jar ...]
-# Default jars: scala-ee-annotation, scala-ee-cdi-api, scala-ee-cdi-runtime, scala-ee-cdi-validator.
+# Default jars: scala-ee-annotation, scala-ee-cdi-api, scala-ee-cdi-runtime, scala-ee-cdi-validator, scala-ee-cdi-testkit.
 # Exit 0 when nothing is found, 1 otherwise.
 set -euo pipefail
 
@@ -17,6 +17,7 @@ if [ "$#" -gt 0 ]; then jars=("$@"); else
     "$out/scala-ee-cdi-api/scala-ee-cdi-api_3-0.1.0-SNAPSHOT.jar"
     "$out/scala-ee-cdi-runtime/scala-ee-cdi-runtime_3-0.1.0-SNAPSHOT.jar"
     "$out/scala-ee-cdi-validator/scala-ee-cdi-validator_3-0.1.0-SNAPSHOT.jar"
+    "$out/scala-ee-cdi-testkit/scala-ee-cdi-testkit_3-0.1.0-SNAPSHOT.jar"
   )
 fi
 

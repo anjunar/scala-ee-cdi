@@ -8,3 +8,9 @@
 -> app/package
 -> app/run
 > app/checkAmbiguous
+# For an IDE (12.4): the problem is placed in the source of the class it names, on the line declaring it (RR-12); a
+# build server client's compile does not validate unless cdiValidateOn names bspCompile.
+> app/checkLocated
+> app/checkBspCompileOk
+> set app / cdiValidateOn += "bspCompile"
+> app/checkBspCompileError

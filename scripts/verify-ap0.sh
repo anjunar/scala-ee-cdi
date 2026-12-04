@@ -22,6 +22,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+export SBT_OPTS="${SBT_OPTS:--Xmx4g -Xss4M} -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8"
 SBT="${SBT:-sbt --server -batch}"
 out="target/verify-ap0"
 mkdir -p "$out"
@@ -35,7 +36,7 @@ sbtrun() {
   local log="$1"; shift
   if ! $SBT "$@" > "$log" 2>&1; then tail -40 "$log"; return 1; fi
 }
-lines() { grep -E "$1" "$2" | sed 's/\r$//' || true; }
+lines() { grep -aE "$1" "$2" | sed 's/\r$//' || true; }
 
 step "compile every module"
 sbtrun "$out/compile.log" compile Test/compile || fail "compile"
@@ -54,17 +55,17 @@ diff ap0/expected/broken.txt "$out/broken-lines.txt" || fail "broken lines diffe
 step "check 12: build-time validation"
 # `show` prints the task's result, also on a cache hit (ap0App/run has already validated ap0-app), when nothing is logged.
 sbtrun "$out/validate.log" "show ap0Lib/cdiValidate" "show ap0App/cdiValidate" || fail "cdiValidate of ap0-lib or ap0-app"
-grep -q "summary level=library beans=5 errors=0" "$out/validate.log" || fail "ap0-lib: unexpected summary"
-grep -q "summary level=application beans=24 errors=0" "$out/validate.log" || fail "ap0-app: unexpected summary"
+grep -aq "summary level=library beans=5 errors=0" "$out/validate.log" || fail "ap0-lib: unexpected summary"
+grep -aq "summary level=application beans=24 errors=0" "$out/validate.log" || fail "ap0-app: unexpected summary"
 # C302, the one code of the catalogue that only discovery produces, so that the negative suite cannot (17.9, 12.5)
-grep -q "C302 warning com.acme.app.ImplementsScopedTrait" "$out/validate.log" || fail "ap0-app: the warning C302 is missing"
+grep -aq "C302 warning com.acme.app.ImplementsScopedTrait" "$out/validate.log" || fail "ap0-app: the warning C302 is missing"
 if $SBT ap0Broken/cdiValidate > "$out/validate-broken.log" 2>&1; then fail "cdiValidate passed ap0-broken"; fi
 # "[error] C102 error <subject>: ..." from the forked validator, in the order of ap0/expected/broken.txt
-grep -E '^\[error\] C[0-9]{3} error ' "$out/validate-broken.log" | sed 's/\r$//' | awk '{print "C11", $2, $3, $4}' | awk '!seen[$0]++' > "$out/validate-broken-lines.txt"
+grep -aE '^\[error\] C[0-9]{3} error ' "$out/validate-broken.log" | sed 's/\r$//' | awk '{print "C11", $2, $3, $4}' | awk '!seen[$0]++' > "$out/validate-broken-lines.txt"
 diff ap0/expected/broken.txt "$out/validate-broken-lines.txt" || fail "cdiValidate of ap0-broken reports other problems than the bootstrap"
 
 step "check 14: forbidden-API scan"
-sbtrun "$out/package.log" annotation/package api/package runtime/package validator/package || fail "package"
+sbtrun "$out/package.log" annotation/package api/package runtime/package validator/package testkit/package || fail "package"
 scripts/forbidden-api.sh | tee "$out/forbidden-api.txt" | tail -1
 
 step "check 15: the deployment report, twice"
@@ -78,7 +79,7 @@ echo "   byte-identical, $(wc -l < "$out/cdi-report-1.txt") lines"
 
 step "phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)"
 sbtrun "$out/tests-run.log" tests/run || fail "tests/run (a check failed: see $out/tests-run.log)"
-lines '^(S|N|T) ' "$out/tests-run.log" > "$out/tests-lines.txt"
+lines '^(S|N|K|T) ' "$out/tests-run.log" > "$out/tests-lines.txt"
 diff scala-ee-cdi-tests/expected.txt "$out/tests-lines.txt" || fail "test lines differ from scala-ee-cdi-tests/expected.txt"
 echo "   $(tail -1 "$out/tests-lines.txt")"
 
@@ -136,7 +137,7 @@ if $native; then
     || { tail -40 "$out/tests-native-build.log"; fail "native-image of the test suites"; }
   texe="target/native/tests"; [ -f "$texe.exe" ] && texe="$texe.exe"
   "$texe" -Dstdout.encoding=UTF-8 > "$out/tests-native-run.log" 2> "$out/tests-native-run.err" || fail "the native test program failed"
-  lines '^(S|N|T) ' "$out/tests-native-run.log" > "$out/tests-native-lines.txt"
+  lines '^(S|N|K|T) ' "$out/tests-native-run.log" > "$out/tests-native-lines.txt"
   diff scala-ee-cdi-tests/expected.txt "$out/tests-native-lines.txt" || fail "native test lines differ from the expected ones"
   echo "   $(wc -l < "$out/tests-native-lines.txt") lines as expected"
 fi

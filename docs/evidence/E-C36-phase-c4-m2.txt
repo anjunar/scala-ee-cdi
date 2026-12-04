@@ -1,0 +1,62 @@
+E-C36, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash. Scala EE
+Reflection 0.1.0-SNAPSHOT from master 5345ed4 in a private Ivy home, as in E-C26 to E-C35; the owner's ~/.ivy2/local
+was left unchanged.
+
+What: phase C4 milestone M2 (architecture document 18.7): the module scala-ee-cdi-testkit of 12.1, a container per test
+in the spirit of Weld Testing (`WeldInitiator.of(...)`, `performDefaultDiscovery()`, `addBeans(MockBean...)`, E-C5).
+
+== 1. What was built ==
+Module scala-ee-cdi-testkit (build.sbt `testkit`, aggregated, depends on api and runtime, Reflection's plugin with
+reflectionScope Annotated), package com.anjunar.scalaee.cdi.testkit:
+  * `CdiTestKit` (immutable builder): `CdiTestKit.of(classes*)`, `CdiTestKit.performDefaultDiscovery()`; `beans`,
+    `alternatives`, `mock[T](instance, qualifiers*)`, `extensions`, `property`; `start(): TestContainer`,
+    `run[A](test: TestContainer => A): A`. Constants `SelectedPriority = Int.MaxValue - 1`, `MockPriority = Int.MaxValue`.
+  * `TestContainer` (AutoCloseable): `container`, `beanManager`, `select[U]`, `inRequest(body)` (through the built-in
+    `RequestContextController`, activated only if no request context is active), `inSession(body)` (a new session,
+    one request, invalidated afterwards, through M1's `SessionContextController`), `sessions`, `close()`.
+  * `TestKitExtension` (`@reflect`, the module's only described class): in `ProcessAnnotatedType` a selected class's
+    `@Priority` is replaced by `@Priority(SelectedPriority)`; in `AfterBeanDiscovery` each mock is added with
+    `addBean[Any]().types(T, Any).qualifiers(...).alternative(true).priority(MockPriority).createWith(_ => instance)`.
+  * `start()` checks after the bootstrap that each selected class has an enabled alternative bean of its own class
+    (`getBeans(type, @Any)`), else closes the container and throws `IllegalArgumentException`.
+The test program of scala-ee-cdi-tests gains a third part, `TestKitSuite` (lines `K ok|FAIL <rule>: <observed>`), and
+its summary line `T summary conformance=147 failed=0 negative=61 failed=0 testkit=5 failed=0`; scripts/verify-ap0.sh
+compares `^(S|N|K|T) ` lines; scripts/forbidden-api.sh scans the testkit's jar too.
+
+== 2. Tests ==
+Command: sbt "tests/run", lines compared with scala-ee-cdi-tests/expected.txt. Fixtures (package tests.testkit):
+`trait Orders` with `JpaOrders` (100), `@Alternative InMemoryOrders` (7, enabled only when a test selects it),
+`@Alternative @Priority(10) StagingOrders` (50); `trait Clock` with `@Singleton SystemClock` (1); `OrderService(orders,
+clock)` reporting "total@now"; `FixedClock`, `FixedOrders` (no beans); a `@Qualifier Backup`; `@RequestScoped
+RequestTicket` and `@SessionScoped SessionTally` behind traits.
+  K ok CdiTestKit.of deploys exactly the classes given: (100@1,1)
+  K ok an alternative selected for one container wins over the application's beans and its @Priority alternatives,
+    there only: (50@1,7@1,50@1)
+  K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves
+    @Default alone: (50@42,3@1,(50@1,9))
+  K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
+  K ok inRequest and inSession activate the request and the session context for the test's body:
+    (ContextNotActiveException,(1,1),5,ContextNotActiveException)
+
+== 3. Findings ==
+F1 The first version of the third check expected a mock qualified `@Named("backup")` to leave `@Default` injection
+   points alone; it replaced the default bean as well, which is right: a bean whose only qualifiers besides `@Any` are
+   `@Named` keeps `@Default` (S §2.3.1). The check uses a qualifier of its own (`@Backup`); the container was right.
+F2 With Reflection's default scope the module described all four of its classes and warned (R102) about the
+   `@throws` that `AutoCloseable.close` carries on `TestContainer.close`; only the extension needs a descriptor, so the
+   module uses reflectionScope Annotated and `@reflect` on `TestKitExtension` (1 class, no warning).
+
+== 4. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native (Scala 3.9.0), 447 s:
+   82 lines as expected (conformance program, JVM)
+   summary classes=398 forbidden=0 (the testkit's jar included: 8 classes more than after M1)
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=147 failed=0 negative=61 failed=0 testkit=5 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   214 lines as expected (native image of the test suites: 209 after M1, five K lines more)
+   verify-ap0: every check passed (with the native image)
+The test kit's extension, its synthetic mocks and the contexts it activates run in the native image as on the JVM,
+without a metadata file.

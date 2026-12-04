@@ -1,0 +1,141 @@
+E-C25, 2026-12-03, Windows 11, Git Bash and PowerShell; read only, nothing built or run.
+
+What: the first step of phase C2 (section 14, 18.1): CDI's proxy requirements RR-1 to RR-4, RR-15, RR-18, RR-19, RR-21,
+RR-22, RR-26 and RR-27 checked against the generated proxies of Scala EE Reflection, as its session "Generierte Proxys
+fuer Traits und Klassen" left them. A pre-check: the branch is finished but not merged into Reflection's master and not
+published, so this build cannot consume it yet; the check is repeated, as a diff against this file, when the owner
+merges and publishes it.
+
+== Setup ==
+Repository C:\Users\Patrick\IdeaProjects\scala-ee-reflection, read only (CLAUDE.md): only git log, git branch,
+git worktree list, git merge-base and git show; no checkout, no build, no publication.
+  Branch:    claude/generated-proxies-4e08e0, head 1f1cd00 (2026-12-03 11:22, "Merge master (abd3541, architecture
+             revision 10) into generated proxies")
+  master:    abd3541 (2026-12-03 10:00); the branch is not an ancestor of master (git merge-base --is-ancestor: 1),
+             12 commits ahead of it
+  Consumed:  f40e476 (phase 5, JDK interface proxies, ABI 3), published by the owner 2026-12-03 03:09 to 03:11; master
+             is 22 commits past it
+Read on the branch (git show 1f1cd00:<path>):
+  docs/proxies/generated-proxies.md (the report of milestones 1 to 6, 1,183 lines; cited "GP n.n")
+  scala-ee-reflection-api/src/main/scala/com/anjunar/scalaee/reflection/intercept/Intercept.scala
+  scala-ee-reflection-api/src/main/scala/com/anjunar/scalaee/reflection/annotation/{proxied,proxiedResult,
+    proxiedParameter}.scala
+  docs/ARCHITECTURE.md, 11.9 and 16 (Reflection's revision 10; its section 11 still describes JDK proxies, GP 11.9)
+And in this repository: git grep for proxied, ProxyFactory, newProxy (no use yet: CDI's annotation classes carry no
+@proxied; Bootstrap reports normal scopes as C190 and class-level @AroundInvoke as C303).
+
+== What the branch delivers (GP 1, 11.1 to 11.7) ==
+- The owner decided D1 to D5 as recommended on 2026-12-03 ("Ja, wie empfohlen", GP 6):
+  D1 interception by S4, "the proxy is the instance": a generated subclass Intercepted$<n>, constructed once with the
+     class's own primary-constructor arguments; overrides run the chain and end in a super call. Delegating proxies
+     with a fixed target stay for instances the container does not construct and for classes S4 cannot extend.
+  D2 client proxies of classes by S5: a delegating subclass constructed with placeholders, generated only when a
+     TASTy check proves construction inert and every member a caller reaches is a delegable def; otherwise a reason,
+     and the bean needs a trait.
+  D3 a val (or lazy val, concrete var) that a caller can reach blocks a delegating proxy, of a trait (R131) or a
+     class; S4 does not intercept val reads; abstract var pairs and parameterless defs stay interceptable.
+  D4 inertness: syntactic, plus a fixed allowlist of standard collections and atomics.
+  D5 ABI 4: Abi.Version 4; the runtime accepts exactly 4 and rejects ABI 3 modules (GP 11.3).
+- Generated trait proxies (Proxy$<n>) and class proxies (S4, S5) on the JVM, in a native image without metadata, on
+  Scala.js and on Scala Native, from the same sources (GP 11.4); no java.lang.reflect, no reachability metadata (GP 11.3).
+- API additions (Intercept.scala): ProxyFactory.classShape(cls): Either[String, ProxyShape] (S5),
+  interceptable(cls): Either[String, Unit] (S4), newIntercepted[T](cls, arguments, interceptors): T (S4);
+  InvocationContext.proceedToTarget(): "Calls the member on the target with this context's arguments, without the
+  interceptors after this one ... A framework that does not intercept self-invocation keeps its own state of which
+  instances are inside an intercepted call and calls this for the nested ones; Reflection keeps no such state."
+  Unchanged: TargetSource, Interceptor, ProxyHandler, ObjectMethods (Identity, Target, TargetToString), ProxyShape,
+  shapes, shapeOf, proxyability, shapeFor, newProxy, newTargetless, isProxy.
+- Measured (GP 11.6), ns per call, 0 / 1 / 3 interceptors:
+    HotSpot Graal JIT: trait proxy contextual 4.44 / 4.61 / 5.72; S4 2.44 / 2.75 / 3.70; S5 fixed 4.26 / 4.39 / 5.52
+    HotSpot C2:        trait proxy contextual 7.22 / 7.71 / 24.36; S4 2.44 / 2.76 / 23.04; S5 4.62 / 4.74 / 21.68
+    native image:      trait proxy contextual 7.98 / 10.74 / 14.11; S4 5.03 / 8.97 / 11.78; S5 9.79 / 12.03 / 14.38
+  Code size: every requesting class gets both class forms where it can have them, 27.9 KB per class in a native image
+  and 6.4 KB in class files (GP 11.7, decision 1 for Reflection's owner).
+- Not run: Linux, CI (nothing pushed), the CI-only steps with Scala 3.10.1 (GP 11.7).
+
+== The check, requirement by requirement ==
+RR-1  proxy runtime and API                     MET [V by reading]. Every member RR-1 lists is in the branch's API,
+                                                 with the same signatures; added: classShape, interceptable,
+                                                 newIntercepted, proceedToTarget. Platform-neutral now (the API's
+                                                 own header; GP 11.4).
+RR-2  requests through meta-annotations          MET as before (proxied.scala: "transitively ... CDI requirement RR-2").
+RR-3  shapes from producer result types          MET for traits (@proxiedResult). Finding F4: a result type that is a
+                                                 class gets "the minimal set of proxyable traits it implements"
+                                                 (proxiedResult.scala); classShape is registered only "for a class of
+                                                 its own that requests a proxy" (Intercept.scala). A producer of
+                                                 normal scope whose result type is a class therefore has no class
+                                                 client proxy (not tested on the branch; read from the API docs).
+RR-4  proxyability facts with reasons            MET and extended: proxyability, classShape and interceptable return
+                                                 the reason; index records x u and x v; infos R138, R139 (GP 11.2).
+RR-15 Java interfaces in shapes                  Described Java interfaces: met on the JVM and in a native image; not
+                                                 on Scala.js and Scala Native, where Java sources do not compile
+                                                 (GP 11.4, check 12 SKIP). JDK interfaces (java.sql.Connection): open,
+                                                 Reflection's Q-43. Unchanged for CDI: P1.
+RR-18 toString delegated, identity kept          MET: ObjectMethods.TargetToString for delegating proxies. An S4
+                                                 instance keeps its class's own equals, hashCode and toString (GP 11.2),
+                                                 which is what CDI needs there (it is the bean instance).
+RR-19 report of self-invocations                 NOT BUILT (GP 7, 11.7): the generator reads constructor statements
+                                                 only. Unchanged: P3.
+RR-21 no diagnostic for a class without trait    MET for classes: @proxied(optional = true). For producer result types
+                                                 and parameters the same option is Reflection's Q-45 (open).
+RR-22 shapes from a parameter annotation         MET for traits (@proxiedParameter, R137).
+RR-26 class proxies, dependency-taking ctor      LETTER NOT ATTAINABLE [V by Reflection's evidence]: generated Scala
+                                                 source always runs the primary constructor and the class body
+                                                 (GP 1, 2.2, 2.3; m1-compiler-rules.txt, m1-run-*.txt). INTENT MET:
+                                                 for interception by S4 (the constructor runs once, with the real
+                                                 arguments); for client proxies by S5 only where construction is proven
+                                                 inert. The idiomatic class whose body uses its dependencies
+                                                 (UserService(repo, clock) with val cache = buildCache(repo)) is
+                                                 rejected by the S5 check with the statements named and needs a trait
+                                                 for a normal scope (GP 2.4, D2). Jakarta's fallback, a non-private
+                                                 no-argument constructor, does not avoid the body in Scala: a secondary
+                                                 constructor must call the primary one (GP 2.3, S2) [V].
+RR-27 both proxy forms, defined semantics        MET. Delegating with a TargetSource on every call: newProxy over a
+                                                 trait shape or an S5 class shape. Interception: S4 (newIntercepted)
+                                                 and, for instances CDI does not construct or classes S4 cannot
+                                                 extend, a delegating proxy with TargetSource.fixed. Self-invocation:
+                                                 reaches the S4 override [V] (GP 2.3, check 17); proceedToTarget lets
+                                                 CDI suppress it with its own state (GP 11.2, check 18), as RR-27 asks.
+
+== Findings for CDI ==
+F1 ADR-C17 changes as its "revisit" foresaw: for a class S4 can extend, the interception proxy is the instance
+   (Bean.create returns newIntercepted(...)); there is no second hop. A client proxy stays a separate delegating proxy.
+   The fixed-target delegating proxy of draft 0.1 remains for final classes and case classes behind traits, for
+   producer results and for InterceptionFactory (9.6).
+F2 S4 constructs through the public primary constructor only (GP 11.2: "Public primary constructor only"). ADR-C16 lets
+   @Inject select a secondary constructor; such a bean, and a bean with a protected primary constructor, cannot be
+   intercepted by S4. Candidate requirement: newIntercepted through a constructor CDI chooses (new RR-28).
+F3 "A described ancestor class of another module blocks both forms" (GP 11.2, table; 11.7 open issues): a bean class
+   that extends a described class of a library module gets neither S4 nor S5. Common in multi-module applications
+   (an abstract base service in a library). Candidate requirement: member lists for classes in the manifest (new RR-29).
+F4 Producer results of class type have no class client proxy (RR-3 above); for normal-scoped producers the trait route
+   is the only one. Recorded with RR-3; no new requirement until a use needs it.
+F5 Code size: both class forms for every requesting class, 27.9 KB per class in a native image. A CDI deployment needs
+   S5 (or a trait shape) for normal-scoped beans and S4 for intercepted ones, both only for beans that are both. With
+   1,000 requesting classes that is about 28 MB of native image the application may never use. Candidate requirement:
+   the request says which form it needs (@NormalScope: delegating; @InterceptorBinding: S4) (new RR-30). Reflection's
+   report already names this as its owner's decision 1 (GP 11.7).
+F6 Self-invocation (Q-C15) with S4: CDI installs, first in every S4 chain, a guard that calls proceedToTarget when the
+   same instance is already inside an intercepted call on the current thread, Weld's InterceptionDecorationContext.
+   The state is per thread and per instance, so it sits behind the context seam of Q-C4 (ThreadLocal on the JVM, a
+   variable on Scala.js). The same guard covers a decorator's delegate call into an S4 bean instance (9.4, phase C3):
+   without it the call would pass the override and run the chain a second time [A].
+F7 D3 changes 9.5's row "val, var and parameterless def in a trait: intercepted": a reachable val now makes a trait
+   unproxyable (R131) and a class not S5; S4 does not intercept val reads. A normal-scoped bean whose trait exposes a
+   val must declare it as def. CDI relays Reflection's reason in its C2xx diagnostic.
+F8 Calls the constructor makes are not intercepted by S4 (the handle is a body val, GP 11.2). That matches Weld, whose
+   subclass intercepts only after construction [A, Weld not re-read for this].
+F9 Checked exceptions pass a generated proxy unchanged (Intercept.scala, Interceptor doc: "a generated proxy wraps
+   nothing"); 9.5's row on UndeclaredThrowableException is obsolete.
+F10 Cost (A-C8): ADR-C17's second hop disappears for S4 beans; a call through a client proxy to an S4 instance with
+   two interceptors is expected near the sum of a contextual trait or S5 proxy (4 to 10 ns) and S4 with two
+   interceptors, plus the context lookup [A]; phase C2 measures it (18.2).
+F11 ABI 4: this build's generated modules must be rebuilt against the ABI 4 artifacts when the owner publishes them;
+   the runtime rejects ABI 3 modules (GP 11.3). Nothing in CDI depends on the ABI number.
+
+== What phase C2 needs before it can start ==
+1. Reflection's owner merges the branch and publishes 0.1.0-SNAPSHOT at the merge commit with the Scala.js and Scala
+   Native rows (as for f40e476, E-C22). This build then pins that commit, in CI too.
+2. The owner's answers to Q-C1, Q-C4, Q-C9, Q-C14 and Q-C15 (16.4), with the recommendations updated by this check.
+3. Optionally, Reflection's decision 1 (form per request) and Q-45 (optional on @proxiedResult and @proxiedParameter),
+   which CDI asks for as RR-30 and RR-21's extension.

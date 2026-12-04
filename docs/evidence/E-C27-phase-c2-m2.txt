@@ -1,0 +1,83 @@
+E-C27, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash.
+Scala EE Reflection 0.1.0-SNAPSHOT from master 5345ed4 (generated proxies, ABI 4), published from a throw-away clone
+into a private Ivy home (-Dsbt.ivy.home=<scratchpad>/ivy), as in E-C26; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C2 milestone M2 (architecture document 18.5): client proxies and normal scopes over Reflection's generated
+proxies; deployment problem C205; cycles through normal-scoped beans; cdiProxyShapes.
+
+== Built ==
+- scala-ee-cdi-api: @NormalScope is `@reflect @notInherited @proxied(optional = true) @proxiedResult`, so that every
+  class annotated with a normal scope (also through a stereotype, Refl. RR-2) and every producer result of one requests
+  its client proxy shape at build time (Refl. 11.4). optional = true: a class Reflection cannot proxy gets info R138/R139
+  or R130 instead of an error; CDI decides whether that matters (C205, only where it is injected).
+- scala-ee-cdi-runtime, Proxies.scala: one client proxy per normal-scoped bean, created on first reference through
+  Reflection's ProxyFactory (never by CDI, ADR-C05):
+    managed bean   -> classShape (S5) where Reflection proves construction inert and only defs reachable, else
+                      shapeFor over the bean's described traits (the class's own requested shape);
+    producer bean  -> the same over the producer's result type (method return type or property type);
+    synthetic bean -> the first described class among its types, else a shape over its traits, else no proxy with a hint
+                      to cdiProxyShapes.
+  The plan is computed once per bean and cached; a proxy implements an injection point's type when the type's key is
+  the class of a class shape or one of a trait shape's traits (or a supertype of those). ContextualSource is the
+  proxy's TargetSource: per call it asks the bean's context (the store's allocation-free fast path for the built-in
+  contexts, Context.get for an extension's) and throws ContextNotActiveException when that context is inactive.
+  ObjectMethods.TargetToString: toString goes to the instance, equals/hashCode stay the proxy's own (S §5.4.1).
+- Runtime: references to a normal-scoped bean are its client proxy (S §5.4); a lookup whose type the proxy cannot be is
+  UnproxyableResolutionException (S §5.6.1); Instance.destroy and Handle.destroy of a client proxy destroy the
+  contextual instance in an AlterableContext (S §5.6.1).
+- Bootstrap: normal scopes enabled for managed, producer and synthetic beans; AfterBeanDiscovery.addContext takes a
+  normal scope's context (S §11.5.3); C190 retired. C205 at deployment level for each injection point that resolves to a
+  normal-scoped bean whose proxy cannot be of its type, with Reflection's reason; C203 cycles ignore edges into
+  normal-scoped beans (6.9).
+- Validation report: each normal-scoped bean line ends with its proxy ("@ApplicationScoped class proxy [Counter]",
+  "trait proxy [Greeter]", or "no client proxy: <reason>").
+- sbt-scala-ee-cdi: cdiProxyShapes (Seq[Seq[String]], default Nil), appended to reflectionProxyShapes.
+- samples/hello: FriendlyGreeting is @ApplicationScoped; the sample now runs through a client proxy.
+
+== Tests ==
+Ten conformance checks, two negative cases replacing the two C190 cases, one scripted test. All passed on their first
+run; the 93 conformance checks and 48 other negative cases before were unchanged.
+  S §5.4, §6.5.3 ok a @RequestScoped final class behind a trait: one instance per request through its client proxy, ContextNotActiveException outside: (ContextNotActiveException,hello a from #1,hello b from #1,hello c from #2)
+  S §5.4.1, 7.2 ok an @ApplicationScoped class with inert construction: its class proxy, one per bean, toString delegated, identity its own: ((1,2),Counter(2),true,false,true,true)
+  S §5.4 ok an @ApplicationScoped case class behind a trait, injected through the trait: 1042
+  S §3.10, §5.6.1 ok a normal-scoped bean without client proxy that nothing injects is legal; a lookup is UnproxyableResolutionException: (Vector(Unproxied observed Startup),UnproxyableResolutionException)
+  S 6.9, §5.4 ok a cycle through normal-scoped beans resolves: each holds the other's client proxy: tock
+  S §3.2, 7.2 ok a @RequestScoped producer of a trait: a client proxy of its result type, one product per request: (user-1,user-1,user-2)
+  S §5.6.1 ok Instance.destroy of a client proxy destroys the contextual instance; the next call creates another: ((1,2),Vector(Counter destroyed at 2),1)
+  S §2.4.2, §11.5.3 ok a custom normal scope whose context an extension adds: the client proxy follows the context's current store: (ContextNotActiveException,(1,2),1,3)
+  S 7.5, §6.5.3 ok a @RequestScoped client proxy in a Future: the caller's instance with Contexts.propagating, ContextNotActiveException without: (hello m from #1,hello p from #1,ContextNotActiveException)
+  S 7.2, 12.4 ok the deployment report names each normal-scoped bean's client proxy: class proxy where Reflection proves it, else traits: (Vector(),Vector(Counter @ApplicationScoped class proxy [Counter], FinalGreeter @RequestScoped trait proxy [Greeter], Tick @ApplicationScoped class proxy [Tick], Tock @ApplicationScoped class proxy [Tock], Unproxied @ApplicationScoped no client proxy, ZonedClock @ApplicationScoped trait proxy [Clock], session @RequestScoped trait proxy [Session]))
+  N C205 ok normal-scoped final class injected through its class, its client proxy implements its trait (S §3.10) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205ClassClient(store)
+  N C205 ok normal-scoped class with neither a trait nor a class proxy, injected (S §3.10) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205UnproxyableClient(u)
+  T summary conformance=103 failed=0 negative=50 failed=0
+
+Scripted test cdi/normal-scopes (through the published plugin): lib/cdiValidate passes (a library gets definition
+checks only); app/run validates first, then calls an @ApplicationScoped bean of the library through a trait proxy
+[lib.Clock] that the application module requests with cdiProxyShapes := Seq(Seq("lib.Clock", "app.Audit")), and an
+@RequestScoped class of its own through a class proxy [app.Stats] in a request it activates; app/checkReport finds
+  bean managed bean lib.SystemClock [SystemClock, Clock, Object, Any] @ApplicationScoped trait proxy [lib.Clock]
+  bean managed bean app.Stats [Stats, Object, Any] @RequestScoped class proxy [app.Stats]
+and beans=3 errors=0; app/checkShapes finds the requested combination registered; broken/cdiValidate fails with
+  C205 error broken.NeedsClass(clock): the @ApplicationScoped bean lib.SystemClock is injected through its client proxy, which cannot be a SystemClock: its trait proxy [lib.Clock] does not implement SystemClock; inject a trait it implements, make it @Singleton, or keep its construction inert and its public members defs (S §3.10, 7.2)
+
+== Full verification ==
+Command: SBT_OPTS="-Xmx4g -Xss4M -Dsbt.ivy.home=<scratchpad>/ivy" SBT_LOCAL_CACHE=<private> scripts/verify-ap0.sh --native
+  82 lines as expected (AP0 program, JVM); check 11; check 12; forbidden-API scan: classes=349 forbidden=0; deployment
+  report byte-identical, 27 lines; T summary conformance=103 failed=0 negative=50 failed=0; 3 scripted tests passed;
+  samples/hello: Hello, Scala EE CDI!; link check: 28 lines identical on the JVM, Node.js and natively; native image of
+  the AP0 program: 82 lines identical to the JVM's; agent trace; native image of the test suites: 154 lines as
+  expected. "verify-ap0: every check passed (with the native image)", real 4m38.4s.
+
+== Findings ==
+1. Reflection's generated proxies carry client proxies unchanged into a closed-world native image: the 154 lines of the
+   test suites, the ten checks above included, are identical natively, with no metadata file and no CDI code generation.
+2. The shape choice works as 7.2 planned: a plain class with inert construction gets a class proxy; a final class, a
+   case class and a class with a public val fall back to their traits, and have no proxy without one; a producer's result type decides for producer
+   beans. Reflection's infos (R130, R138, R139) state the reason, which C205 passes on.
+3. C205 belongs at the injection point, not at the bean: a normal-scoped bean that has no possible proxy is legal as long
+   as nothing injects it (S §3.10 forbids only the unproxyable injection point); a lookup is the run-time
+   UnproxyableResolutionException.
+4. A shape known only at application assembly (a library's bean behind a combination of traits) is requested in the
+   application module with cdiProxyShapes; Reflection generates and registers the class there.
+5. A cycle through a normal-scoped bean needs no special handling beyond ignoring the edge: each side receives the other's
+   client proxy, whose first call creates the instance.

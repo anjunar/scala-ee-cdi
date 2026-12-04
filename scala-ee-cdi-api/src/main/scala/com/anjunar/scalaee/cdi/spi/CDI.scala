@@ -1,5 +1,6 @@
 package com.anjunar.scalaee.cdi.spi
 
+import com.anjunar.scalaee.cdi.context.Contexts
 import com.anjunar.scalaee.cdi.inject.Instance
 import com.anjunar.scalaee.cdi.se.SeContainerInitializer
 
@@ -28,6 +29,9 @@ trait CDIProvider:
   def getCDI: Option[CDI]
 
   def newSeContainerInitializer(): SeContainerInitializer
+
+  /** Captures the contexts currently active on the calling thread (`Contexts.snapshot`, 7.5). */
+  def captureContexts(): Contexts.Snapshot
 
 object CDIProvider:
 

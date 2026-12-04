@@ -25,9 +25,9 @@ permissions:
   contents: read
 
 env:
-  # Scala EE Reflection master with its phase 5 (architecture document 3.1, "Builds on"; 14, E-C22): the commit the owner
-  # published into the local Ivy repository on 2026-12-03.
-  REFLECTION_REF: f40e476ede9cc798632f4360e30305a9df33ecf7
+  # Scala EE Reflection master with its generated proxies (ABI 4) and phase 4, merged at 5345ed4, and its phase 6a
+  # platforms (architecture document 3.1, "Builds on"; 14, E-C25, E-C26): phase C2 needs the generated proxies.
+  REFLECTION_REF: fc08cd75e630bf15d8a2b51db9c4451db42594cf
 
 jobs:
   ap0:

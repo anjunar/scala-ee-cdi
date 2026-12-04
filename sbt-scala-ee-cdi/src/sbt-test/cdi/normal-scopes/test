@@ -1,0 +1,13 @@
+# The library alone gets definition checks; its normal-scoped bean is injected nowhere in it.
+> lib/cdiValidate
+# run validates first; the program calls the beans through their client proxies, in a request it activates.
+> app/run out.txt
+$ exists out.txt
+> app/checkReport
+> app/checkShapes
+# The library's interceptor ran around the application's call of Billing.total (S4, 9.1); its decorator around
+# ListPricer.price (9.4).
+> app/checkOut
+# A final class proxied through its trait, injected through its class: C205 at build time (S §3.10).
+-> broken/cdiValidate
+> broken/checkC205

@@ -1,0 +1,68 @@
+E-C38, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Git Bash
+and PowerShell (native-image). Scala EE Reflection 0.1.0-SNAPSHOT from master 5345ed4 in a private Ivy home, as in
+E-C26 to E-C37; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C4 milestone M4 (architecture document 18.7), the close of the phase: the budgets of 17.6 re-measured with
+phase C4's state (the session context in every bootstrap, M1; the plugin's BSP integration, M3), alternated with
+phase C3's native image; the full verification with Scala 3.9.0 and 3.10.1.
+
+== 1. Bootstrap budgets of 17.6 with phase C4's state ==
+Commands as in E-C34: sbt "ap0Synth/writeClasspath"; native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata
+-o target/native/synth synth.Measure (PowerShell, 50.7 s; 10,161 types, 9,838 fields, 46,079 methods reachable;
+E-C34: 10,132, 9,824, 46,036; no metadata file; the executable 23.77 MiB, E-C34: 23.76 MiB); scripts/measure-synth.sh
+jvm and native. Machine load 7 % before the series (Win32_Processor).
+  jvm registry-ms median=123.3 runs=[118.9 122.8 123.3 126.2 126.9 ]
+  jvm bootstrap-cold-ms median=557.5 runs=[530.9 545.8 557.5 562.1 562.5 ]
+  jvm bootstrap-cold-incl-registry-ms median=676.4 runs=[654.2 672.0 676.4 685.3 689.0 ]
+  jvm first-get-ms median=4.7 runs=[4.5 4.6 4.7 5.1 5.4 ]
+  jvm first-event-to-100-observers-ms median=27.7 runs=[25.2 26.5 27.7 29.1 30.6 ]
+  jvm heap-after-bootstrap-mb median=10.6 runs=[10.6 10.6 10.6 10.6 10.6 ]
+  jvm bootstrap-warm-median-ms median=14.1 runs=[12.6 13.0 14.1 15.3 16.1 ]
+  native registry-ms median=2.6 runs=[2.6 2.6 2.6 2.6 2.8 ]
+  native bootstrap-cold-ms median=17.1 runs=[16.6 16.8 17.1 17.1 17.2 ]
+  native bootstrap-cold-incl-registry-ms median=19.7 runs=[19.2 19.4 19.7 19.7 20.0 ]
+  native first-get-ms median=0.0 runs=[0.0 0.0 0.0 0.1 0.1 ]
+  native first-event-to-100-observers-ms median=17.8 runs=[17.7 17.7 17.8 18.8 18.9 ]
+  native heap-after-bootstrap-mb median=6.0 runs=[6.0 6.0 6.0 6.0 6.0 ]
+  native bootstrap-warm-median-ms median=5.0 runs=[4.9 5.0 5.0 5.0 5.1 ]
+Budgets (17.6): cold JVM 750 ms, warm 100 ms, native 20 ms: met (E-C34: 674.4, 14.1, 19.8 ms).
+
+Against phase C3's state: the native image of E-C34's final state (target/native/synth.exe of 02:34, kept before the
+rebuild) and phase C4's, run alternately nine times each, bootstrap-cold-incl-registry-ms sorted:
+  C3 final [19.5 19.8 19.9 19.9 20.1 20.1 20.2 20.7 20.7 ] median=20.1
+  C4 M3    [19.6 19.8 19.8 19.9 19.9 20.0 20.1 20.7 21.3 ] median=19.9
+A second series, phase C4's image first in each pair:
+  C3 final [20.0 20.2 20.4 20.5 20.5 20.6 20.8 20.9 21.8 ] median=20.5
+  C4 M3    [19.9 20.0 20.1 20.3 20.5 20.7 20.7 20.7 20.8 ] median=20.5
+The two are not distinguishable: the session context is one object at bootstrap and holds nothing until a session
+begins; ap0/synth has no session-scoped bean.
+
+== 2. cdiValidate of ap0/synth (budget 4 of 17.6) ==
+Fresh action cache (synth-a.log): "cdiValidate[ap0-synth]: forked JVM in 783 ms, exit 0", "summary level=application
+beans=1110 errors=0 warnings=0 bootstrap-ms=603" (E-C34: 792 ms, 617). Again with the same cache and
+-Dsbt.task.timings=true (synth-a-hit.log): "ap0Synth / cdiValidation : 36 ms", "ap0Synth / cdiValidate : 4 ms" (E-C34:
+cdiValidate 35 ms, then one task). Since M3 the cached part is `cdiValidation` and the uncached `cdiValidate` logs the
+lines and publishes them (E-C37 D5): the cache hit now prints the summary line again, at 4 ms. Budgets 5 s and 0.5 s:
+met.
+
+== 3. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, Scala 3.9.0 (444 s) and, with
+SCALA_EE_SCALA_VERSION=3.10.1 and another fresh cache, Scala 3.10.1 (253 s). Both:
+   82 lines as expected (conformance program, JVM)
+   check 11 and check 12 (cdiValidate of ap0-lib, ap0-app and ap0-broken with the M3 plugin of the metabuild)
+   summary classes=398 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=147 failed=0 negative=61 failed=0 testkit=5 failed=0
+   33 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   214 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+With 3.9.0 also: "4 scripted tests passed" (cdi/three-modules with the three checks of E-C37 among them) and
+"samples/hello: Hello, Scala EE CDI!"; with 3.10.1 these are left out by design (the published artifacts are built
+with 3.9.0), as in phases C1 to C3.
+
+== 4. Findings ==
+F1 Phase C4 costs the native bootstrap nothing measurable (section 1): the session context is created at bootstrap but
+   holds nothing until the platform begins a session. Q-C16's working assumption holds at 19.7 ms.
+F2 The cache hit of cdiValidate grows from 35 to 40 ms; 4 ms of it are the reporting task that E-C37 D5 split off,
+   which now prints the problems and the summary on every run.

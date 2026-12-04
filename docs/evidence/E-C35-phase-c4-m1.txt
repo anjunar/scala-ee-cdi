@@ -1,0 +1,90 @@
+E-C35, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash. Scala EE
+Reflection 0.1.0-SNAPSHOT from master 5345ed4 in a private Ivy home, as in E-C26 to E-C34; the owner's ~/.ivy2/local
+was left unchanged.
+
+What: phase C4 milestone M1 (architecture document 18.7): `@SessionScoped` through the web SPI of 7.6, tested through
+a stand-in web module (the criterion of 18.2 for phase C4). The session context's lifecycle is the platform's in
+Jakarta EE 11 (P §13.4.3.2, E-C4): shared by the requests of one HTTP session; destroyed when the session times out, or
+at the end of the request in which it was invalidated; `@Initialized`, `@BeforeDestroyed` and `@Destroyed` with
+`SessionScoped.class` and the `HttpSession` as payload. Weld's integrator API (`BoundSessionContext`: associate,
+activate, deactivate, invalidate, dissociate over a caller-supplied attribute map, E-C5) is the model (7.3).
+
+== 1. What was built ==
+API (scala-ee-cdi-api, cdi.context):
+  * `@SessionScoped` (`@reflect @NormalScope @Inherited`): Reflection registers client proxies for its beans through
+    `@NormalScope`'s request annotations, as for `@RequestScoped`.
+  * `SessionState` (`id`, `isAlive`): the context state of one session, kept by the platform with its HTTP session.
+  * `SessionContextController`: `begin(id): SessionState`, `run[T](state)(body: => T): T`, `invalidate(state)`; a
+    built-in `@Dependent` bean, stateless.
+Runtime (scala-ee-cdi-runtime):
+  * Contexts.scala: the per-thread seam keyed by the runtime's thread-bound contexts (`Activation`: request store or
+    session state) with `within(ctx, activation)(body)`; `SessionStateImpl` (store, running requests, invalidated,
+    destroyed once); `SessionContext` (`begin`, `run`, `invalidate`, `destroyAll`); `SessionContextControllerImpl`.
+  * Runtime: `sessionContext`, `contextOf(SessionScoped)`, shutdown destroys the sessions still alive after the request
+    context and before the application context; `fireContextLifecycle` with a payload and its type; the built-in
+    controller for injection points (`Target.ToSessionContextController`) and for `Instance` lookups, which share one
+    code path with `RequestContextController`.
+  * Symbols: `SessionScoped` (also among the type-level annotations C301 reports on traits), `SessionContextController`,
+    `SessionStateType`.
+No new diagnostic code: a session-scoped bean is a normal-scoped bean (C205 and the other proxy checks apply).
+
+== 2. Tests ==
+Command: sbt "tests/run", lines compared with scala-ee-cdi-tests/expected.txt.
+Result: T summary conformance=147 failed=0 negative=61 failed=0 (142 and 61 after phase C3).
+The fixtures: `trait Cart` and `@SessionScoped class SessionCart` (its construction counts carts, so Reflection gives it
+no class proxy and it is injected as `Cart`, Q-C14); `@Singleton SessionLifecycleRecorder` (observers of the three
+events with `SessionState` and `AnyRef` payloads, logging whether the session context is active); `@Dependent
+WebStandIn(sessions: SessionContextController, cart: Cart, requests: RequestContextController)`, the stand-in web
+module.
+The five checks:
+  S §2.4.1, P §13.4.3.2, 7.6 ok a session's requests share its instances apart from other sessions; lifecycle events
+    with the state as payload: (ContextNotActiveException,(1,Vector(apple, fig)),(2,Vector(pear)),
+    (ContextNotActiveException,List(false)),(false,false),Vector(Initialized(Session A):true, Initialized(Session
+    B):true, BeforeDestroyed(Session A):true, cart#1 destroyed with [apple,fig], Destroyed(Session A):false,
+    BeforeDestroyed(Session B):true, cart#2 destroyed with [pear], Destroyed(Session B):false))
+  S P §13.4.3.2, 7.6 ok an invalidation during a request destroys the session at the request's end; it cannot be
+    resumed: ((true,IllegalStateException),(false,IllegalStateException,(),IllegalStateException),
+    Vector(Initialized(Session C):true, request of C ends, BeforeDestroyed(Session C):true, cart#3 destroyed with
+    [x,y], Destroyed(Session C):false))
+  S P §13.4.3.2, 7.6 ok concurrent requests of one session share its instances; the destruction waits for the last of
+    them: (true,Vector(m, t),false,Vector(Initialized(Session D):true, request 1 of D ends, request 2 of D ends,
+    BeforeDestroyed(Session D):true, cart#4 destroyed with [m,t], Destroyed(Session D):false))
+  S 7.5, 7.6 ok Contexts.propagating carries the active session into a Future, with a request context or without:
+    (Vector(e),ContextNotActiveException,(true,true),Vector(e))
+  S §6.6.2, 7.6 ok SessionContextController is a built-in bean; the sessions still alive are destroyed at shutdown:
+    Vector(Initialized(Session F):true, BeforeDestroyed(Session F):true, cart#6 destroyed with [f], Destroyed(Session
+    F):false)
+The second check also passes a `SessionState` the container did not create (IllegalStateException). The third runs two
+requests of one session on two threads with latches: the first invalidates the session and ends, the session stays
+alive until the second ends, which then destroys it on its own thread.
+First run: one check failed on its expectation, not on behaviour (`getContexts` returns a `List`, the check expected a
+`Set`); corrected, all five pass.
+
+Link check (sbt linkCheck): the program also names `SessionScoped` among the described annotations and prints the
+types of `SessionContextController` and `SessionState` and whether `Initialized(classOf[SessionScoped])` is described:
+"33 lines identical on the JVM, Node.js and natively" (30 before).
+
+== 3. Decisions ==
+D1 The SPI is called by the web module, not implemented by it (7.6): the container keeps a store per session, the
+   platform holds the `SessionState`. Without passivation (11.4) nothing needs the instances in the HTTP session's
+   attributes; Weld's caller-supplied attribute map serves replication.
+D2 Structured activation, `run(state)(body)`, as `Contexts.Snapshot.run`: a request is wrapped once and no thread is
+   left with a session bound; no `activate`/`deactivate` pair.
+D3 An invalidation while requests of the session run destroys it at the end of the last of them (the platform says:
+   at the end of the request in which it was invalidated); with one request the two are the same, with several no
+   instance is destroyed while another request uses it.
+D4 The payload of the lifecycle events is the `SessionState`, the platform's object in the role of the `HttpSession`.
+
+== 4. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native (Scala 3.9.0), 402 s:
+   82 lines as expected (conformance program, JVM)
+   summary classes=390 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=147 failed=0 negative=61 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   209 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+The session checks run in the native image as on the JVM, the two-thread check included, without a metadata file.

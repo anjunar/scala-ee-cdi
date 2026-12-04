@@ -5,8 +5,9 @@ import scala.collection.mutable.ArrayBuffer
 import scala.util.control.NonFatal
 
 import com.anjunar.scalaee.cdi.context.NormalScope
+import com.anjunar.scalaee.cdi.decorator.Decorator
 import com.anjunar.scalaee.cdi.inject.{Scope, Stereotype}
-import com.anjunar.scalaee.cdi.interceptor.Interceptor
+import com.anjunar.scalaee.cdi.interceptor.{Interceptor, InterceptorBinding}
 import com.anjunar.scalaee.cdi.spi.*
 import com.anjunar.scalaee.reflection.*
 
@@ -59,6 +60,9 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   // com.anjunar.scalaee.cdi.timings is "true".
   private val timed = java.lang.Boolean.getBoolean("com.anjunar.scalaee.cdi.timings")
   private var last  = System.nanoTime()
+  private var interceptNanos = 0L
+  // Extension observers whose notification of a lifecycle event was not decidable, reported once each (5.3).
+  private val undecidableLifecycle = mutable.HashSet.empty[String]
   private def phase(name: String): Unit =
     if timed then
       val now = System.nanoTime()
@@ -100,15 +104,27 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
     val beans     = ArrayBuffer.empty[BeanImpl[?]]
     val disposers = ArrayBuffer.empty[Disposer]
-    // Interceptors first: every bean's chains are resolved against the complete set of enabled interceptors (S §9.5).
-    val (interceptorClasses, beanClasses) = discovered.partition(isInterceptorClass)
+    // Interceptors and decorators first: every bean's chains are resolved against the complete set of enabled
+    // interceptors (S §9.5), and its decorators against the enabled decorators (S §20.3).
+    val (interceptorClasses, others) = discovered.partition(isInterceptorClass)
+    val (decoratorClasses, beanClasses) = others.partition(isDecoratorClass)
     interceptorClasses.foreach(defineInterceptor)
+    decoratorClasses.foreach(defineDecorator)
+    rt.decorators = decorators.toVector
+    val checkBaseTraits = interceptors.nonEmpty || explicitIds.nonEmpty
+    mayHaveClassBindings = extensions.nonEmpty || !options.discovery || hasBoundClassInIndex
+    registerBuiltInInterceptors()
     rt.interceptors = interceptors.toVector
     val observers = ArrayBuffer.empty[ObserverBase]
-    beanClasses.foreach(d => define(d, beans, observers, disposers))
+    beanClasses.foreach { d =>
+      if checkBaseTraits then
+        for t <- d.baseTypes.drop(1).flatMap(types.key).flatMap(registry.bySymbol) if t.kind == ClassKind.Trait do warnTrait(t)
+      define(d, beans, observers, disposers)
+    }
     // The extensions' own observer methods: ProcessObserverMethod after those of the beans.
     observers ++= extensionObservers.filter(processObserverMethod)
     phase("bean definitions and their events")
+    if timed then System.err.println("[scala-ee-cdi] timing   of which interception wiring " + (interceptNanos / 100000) / 10.0 + " ms")
 
     val configurators      = ArrayBuffer.empty[BeanConfiguratorImpl[?]]
     val syntheticObservers = ArrayBuffer.empty[SyntheticObserver]
@@ -121,11 +137,22 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     phase("AfterBeanDiscovery and synthetic beans")
 
     rt.beans = (beans ++ synthetic ++ extensions).toVector
+    // The attributes are final now (S §11.5.9); an extension is injected directly whatever its scope. Decided once per
+    // scope, not per bean (E-C29).
+    val normalScopes = mutable.HashMap.empty[SymbolId, Boolean]
+    for b <- beans ++ synthetic do b.normalScoped = normalScopes.getOrElseUpdate(b.scope, meta.isNormalScope(b.scope))
     rt.resolver = Resolver(types, rt.beans)
     phase("resolver index")
-    validate(rt.beans, observers.toVector, disposers.toVector)
+    val allObservers = observers.toVector
+    validate(rt.beans, allObservers, disposers.toVector)
     phase("validation (injection points, cycles)")
-    rt.observerResolver = ObserverResolver(types, observers.toVector)
+    rt.observerResolver = ObserverResolver(types, allObservers)
+    rt.hasContextLifecycleObservers = allObservers.exists { o =>
+      !o.async && o.keys.forall(k =>
+        k.annotationType == Sym.Initialized || k.annotationType == Sym.BeforeDestroyed || k.annotationType == Sym.Destroyed ||
+          k.annotationType == Sym.AnyQualifier
+      )
+    }
 
     // S §11.5.4: fired only after validation found no problem.
     if !problems.hasErrors then fire(e => AfterDeploymentValidationImpl(e, problems), Type.Class(Sym.AfterDeploymentValidation))
@@ -193,9 +220,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val eventKeys  = Set(QualifierKey.AnyKey, QualifierKey.Default)
     val eventTypes = eventType +: also
     val targets = lifecycleObservers
-      .filter(o =>
-        o.keys.subsetOf(eventKeys) && (o.observedType == Sym.AnyType || eventTypes.exists(t => types.assignable(t, o.observedType).isYes)) && accept(o)
-      )
+      .filter(o => o.keys.subsetOf(eventKeys) && observesLifecycle(o, eventTypes) && accept(o))
       .sortBy(o => (o.priority, o.id))
     for o <- targets do
       try o.notify(make(o.declaring.asInstanceOf[ExtensionBean[?]]), metadata)
@@ -232,9 +257,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       val event = ProcessInjectionTargetImpl[Any](m.asInstanceOf[ManagedBean[Any]], annotatedType(m.descriptor), problems)
       fire(_ => event, Type.Applied(Type.Class(Sym.ProcessInjectionTarget), Seq(m.descriptor.tpe)))
 
-  private def resultType(p: ProducerBean[?]): Type = p.member match
-    case m: Method[?]      => m.returnType
-    case q: Property[?, ?] => q.tpe
+  private def resultType(p: ProducerBean[?]): Type = p.resultType
 
   private def annotatedMember(p: ProducerBean[?]): AnnotatedMember =
     AnnotatedMemberImpl(p.member, view(p.declaring.beanClass).of(p.member))
@@ -265,7 +288,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val s = b.attributes.scope
     if !meta.isPseudoScope(s) && !meta.isNormalScope(s) then
       problems.error(Codes.ExtensionDefinition, b.id, "ProcessBeanAttributes set @" + s.simpleName + ", which is not a scope")
-    else if !rejectNormalScope(b.id, b.attributes) then
+    else
       b match
         case _: ObjectBean[?] if s != Sym.Singleton =>
           problems.error(Codes.ObjectScope, b.id, "an object is a @Singleton bean; the scope @" + s.simpleName + " is not allowed (4.1)")
@@ -309,6 +332,18 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           fire(_ => event, Type.Applied(Type.Class(Sym.ProcessManagedBean), Seq(d.tpe)), also = asProcessBean(d.tpe))
         case _ => ()
 
+  /** Whether an extension's observer is notified of a lifecycle event (S §9.3.1): where Reflection cannot decide it, a
+    * definition error with the reason, once per observer, and no notification (5.3, ADR-C07).
+    */
+  private def observesLifecycle(o: ObserverBase, eventTypes: Seq[Type]): Boolean =
+    Assignable.any(eventTypes.map(types.observes(_, o.observedType))) match
+      case Assignable.Yes => true
+      case Assignable.No  => false
+      case Assignable.Undecidable(reason) =>
+        if undecidableLifecycle.add(o.id) then
+          problems.error(Codes.Undecidable, o.id, "whether it observes " + eventTypes.head.show + " is not decidable: " + reason)
+        false
+
   /** `ProcessObserverMethod` (S §11.5.12): `false` when an extension vetoed the observer. Changed attributes are checked
     * again.
     */
@@ -319,8 +354,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       if !event.vetoed then
         if o.conditional && o.declaring.isDependent then
           problems.error(Codes.ConditionalDependent, o.id, "a conditional observer (Reception.IfExists) cannot belong to a @Dependent bean (S §9.4.4)")
-        if undecidable(o.observedType) then
-          problems.error(Codes.Undecidable, o.id, "the observed type " + o.observedType.show + " needs Reflection's conformance (phase 4)")
+        if types.containsUnsupported(o.observedType) then
+          problems.error(Codes.Undecidable, o.id, unsupportedObserved(o.observedType))
       !event.vetoed
     }
 
@@ -333,20 +368,18 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     if o.replacement.isEmpty then
       problems.error(Codes.ExtensionDefinition, o.id, "a synthetic observer method needs notifyWith (S §11.5.3)")
       ok = false
-    if ok && undecidable(o.observedType) then
-      problems.error(Codes.Undecidable, o.id, "the observed type " + o.observedType.show + " needs Reflection's conformance (phase 4)")
+    if ok && types.containsUnsupported(o.observedType) then
+      problems.error(Codes.Undecidable, o.id, unsupportedObserved(o.observedType))
       ok = false
     ok
 
-  /** A context an extension adds (S §11.5.3, 7.3): for a pseudo-scope without a context. A normal scope's context needs
-    * client proxies (phase C2).
+  /** A context an extension adds (S §11.5.3, 7.3): for a scope without a context, pseudo or normal; the beans of a normal
+    * scope reach it through their client proxies (7.2).
     */
   private def addContext(e: ExtensionBean[?], c: Context): Unit =
     val s       = c.scope
     val subject = e.id + ".addContext(@" + s.simpleName + ")"
-    if meta.isNormalScope(s) then
-      problems.error(Codes.NotSupportedYet, subject, "a context of the normal scope @" + s.simpleName + " needs client proxies (Reflection phase 5, CDI phase C2)")
-    else if !meta.isPseudoScope(s) then
+    if !meta.isPseudoScope(s) && !meta.isNormalScope(s) then
       problems.error(Codes.ExtensionDefinition, subject, "@" + s.simpleName + " is not a scope: annotate it with @Scope or declare it with addScope")
     else if rt.contextOf(s).isDefined then
       problems.error(Codes.ExtensionDefinition, subject, "the scope @" + s.simpleName + " already has a context")
@@ -354,18 +387,32 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
   // ---- discovery (4.4)
 
+  private val warnedTraits             = mutable.HashSet.empty[String]
+  private var hasBoundClassInIndex     = false
+  private var mayHaveClassBindings     = true
+
   private def discover(added: Seq[ClassDescriptor[?]]): Seq[ClassDescriptor[?]] =
     val found =
       if options.discovery then
         registry.metaAnnotatedWith[Scope] ++ registry.metaAnnotatedWith[NormalScope] ++ registry.metaAnnotatedWith[Stereotype] ++
-          registry.annotatedWith[Interceptor]
+          registry.annotatedWith[Interceptor] ++ registry.annotatedWith[Decorator]
       else Seq.empty
+    val withBindings = if options.discovery then registry.metaAnnotatedWith[InterceptorBinding] else Seq.empty
+    hasBoundClassInIndex = withBindings.exists(d => !isAnnotationClass(d))
+    val bindingTraits = withBindings.filter(_.kind == ClassKind.Trait)
     for d <- added if !isCandidate(d) do
       problems.error(Codes.ExtensionDefinition, d.fullName, "added by addAnnotatedType, but not a class or object that can be a bean (4.1)")
     val explicit = explicitClasses ++ added
     explicitIds = explicit.map(_.id.value).toSet
     val all = (found ++ explicit).distinctBy(_.id.value).sortBy(_.id.value)
-    all.filter(_.kind == ClassKind.Trait).foreach(warnTrait)
+    // ADR-C09: no abstract decorators; discovery would pass over the class without a word.
+    for d <- all if d.kind == ClassKind.Class && d.modifiers.isAbstract && declares(d, Sym.Decorator) do
+      problems.error(
+        Codes.DecoratorDefinition,
+        d.fullName,
+        "a decorator is a concrete class: forward what it does not decorate with `export delegate.{...}` (ADR-C09; abstract decorators are CDI legacy, 11.4)"
+      )
+    (all.filter(_.kind == ClassKind.Trait) ++ bindingTraits).distinctBy(_.id.value).sortBy(_.id.value).foreach(warnTrait)
     all.filter(isCandidate)
 
   private def explicitClasses: Seq[ClassDescriptor[?]] =
@@ -385,17 +432,28 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       !isAnnotationClass(d) && !isExtension(d) && !declares(d, Sym.Vetoed)
 
   private def isCdiTypeLevel(a: Annotation): Boolean =
-    meta.isScope(a) || meta.isStereotype(a) || meta.isQualifier(a) || Sym.TypeLevel.contains(a.annotationType)
+    meta.isScope(a) || meta.isStereotype(a) || meta.isQualifier(a) || meta.isInterceptorBinding(a) || Sym.TypeLevel.contains(a.annotationType)
 
   private def warnTrait(d: ClassDescriptor[?]): Unit =
-    val ignored = d.declaredAnnotations.filter(isCdiTypeLevel)
-    if ignored.nonEmpty then
-      problems.warning(
-        Codes.TraitAnnotation,
-        d.fullName,
-        "CDI ignores type-level annotations on traits (S ch. 4): " + ignored.map("@" + _.annotationType.simpleName).mkString(", ") +
-          "; classes that mix the trait in do not inherit them"
-      )
+    if warnedTraits.add(d.id.value) then
+      val ignored = d.declaredAnnotations.filter(isCdiTypeLevel)
+      if ignored.nonEmpty then
+        problems.warning(
+          Codes.TraitAnnotation,
+          d.fullName,
+          "CDI ignores type-level annotations on traits (S ch. 4): " + ignored.map("@" + _.annotationType.simpleName).mkString(", ") +
+            "; classes that mix the trait in do not inherit them"
+        )
+      val v = view(d)
+      for m <- d.declared.methods do
+        val methodBindings = v.of(m).filter(meta.isInterceptorBinding)
+        if methodBindings.nonEmpty then
+          problems.warning(
+            Codes.TraitAnnotation,
+            d.fullName + "." + m.name,
+            "CDI ignores interceptor bindings on trait methods (Q-C9, S ch. 4): " +
+              methodBindings.map("@" + _.annotationType.simpleName).mkString(", ") + "; declare them on the bean class or its methods"
+          )
 
   // Per class, computed once: discovery, ProcessAnnotatedType and the definition all need them (E-C14).
   private val typeLevelCache = mutable.HashMap.empty[String, Seq[Annotation]]
@@ -415,7 +473,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val anns = typeLevel(d)
     // A type whose annotations an extension replaced is a bean as discovered: the extension decided (10.2).
     val explicit     = explicitIds.contains(d.id.value) || overlay.typeAnnotations(d).isDefined
-    val beanDefining = anns.exists(a => meta.isScope(a) || meta.isStereotype(a) || a.annotationType == Sym.Interceptor)
+    val beanDefining = anns.exists(a => meta.isScope(a) || meta.isStereotype(a) || a.annotationType == Sym.Interceptor || a.annotationType == Sym.Decorator)
     if !beanDefining && !explicit then
       problems.warning(
         Codes.ScopeFromTraitOnly,
@@ -457,7 +515,10 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
             beans ++= kept
             disposers ++= disposed
             observers ++= registered
+            val t0 = if timed then System.nanoTime() else 0L
             intercept(b, d, anns, kept, disposed, registered)
+            if decorators.nonEmpty then decorate(b, d)
+            if timed then interceptNanos += System.nanoTime() - t0
         }
       }
 
@@ -520,26 +581,230 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
               b.asInstanceOf[ManagedBean[Any]],
               bindings.map(a => meta.key(a)).toSet,
               priority.get,
-              aroundInvoke,
-              aroundConstruct,
-              postConstruct,
-              preDestroy
+              InterceptorInfo.handler(aroundInvoke),
+              InterceptorInfo.handler(aroundConstruct),
+              InterceptorInfo.handler(postConstruct),
+              InterceptorInfo.handler(preDestroy)
             )
         }
       }
 
+  /** Built-in interceptors registered automatically by the container (S §6.5.2.1: `@ActivateRequestContext` at
+    * `PlatformBefore + 100`).
+    */
+  private def registerBuiltInInterceptors(): Unit =
+    registry.bySymbol(Sym.ActivateRequestContext).foreach { d =>
+      val bean = BuiltInBean[Any](
+        rt,
+        Attributes(
+          Seq(Sym.AnyRefType, Sym.AnyType),
+          Set(QualifierKey.Default, QualifierKey.AnyKey),
+          Seq(meta.defaultAnnotation, meta.anyAnnotation),
+          Sym.Dependent,
+          None,
+          Set.empty,
+          isAlternative = false,
+          priority = Some(Interceptor.Priority.PlatformBefore + 100)
+        ),
+        "com.anjunar.scalaee.cdi.context.ActivateRequestContextInterceptor",
+        "built-in interceptor",
+        d,
+        () => new AnyRef
+      )
+      interceptors += InterceptorInfo(
+        bean,
+        Set(QualifierKey(Sym.ActivateRequestContext, Map.empty)),
+        Interceptor.Priority.PlatformBefore + 100,
+        aroundInvoke = Some((_, ctx) => rt.withRequestContext(ctx.proceed())),
+        aroundConstruct = None,
+        postConstruct = None,
+        preDestroy = None,
+        needsInstance = false
+      )
+    }
+
+  // ---- decorators (9.4, S ch. 20, phase C3 M2)
+
+  /** The enabled decorators, known before any bean is defined, and their beans. */
+  private val decorators     = ArrayBuffer.empty[DecoratorInfo]
+  private val decoratorBeans = ArrayBuffer.empty[BeanImpl[?]]
+
+  private def isDecoratorClass(d: ClassDescriptor[?]): Boolean = declares(d, Sym.Decorator)
+
+  /** Whether `t` is a trait, as Reflection describes it or records its type information (RR-8). */
+  private def isTraitType(t: Type): Boolean =
+    types.key(t).exists { s =>
+      registry.bySymbol(s) match
+        case Some(c) => c.kind == ClassKind.Trait
+        case None =>
+          registry.typeInfo(s) match
+            case Some(c: TypeInfo.ClassInfo) => c.kind == ClassKind.Trait
+            case _                           => false
+    }
+
+  /** A decorator class (S §20.1): a concrete class, `@Dependent`, without producers and observers; its decorated types
+    * are the traits among its bean types (S §20.1.3); exactly one `@Delegate` injection point, a parameter of its bean
+    * constructor (9.4), whose type is a trait that implements every decorated type (S §20.1.1) and whose proxy shape a
+    * module registered (RR-22); its priority enables it (S §20.2). The members it implements of decorated types are
+    * found once.
+    */
+  private def defineDecorator(d: ClassDescriptor[?]): Unit =
+    val subject  = d.fullName
+    val v        = view(d)
+    val anns     = typeLevel(d)
+    val priority = anns.find(_.annotationType == Sym.Priority).flatMap(Meta.intValue(_, "value"))
+    var ok       = true
+    def error(message: String): Unit =
+      problems.error(Codes.DecoratorDefinition, subject, message)
+      ok = false
+    if d.kind == ClassKind.Object then
+      error("a decorator is a class: the JVM constructs an object, which has no delegate (4.1, S §20.1)")
+    if anns.exists(a => meta.isScope(a) && a.annotationType != Sym.Dependent) then error("a decorator is @Dependent (S §20.1)")
+    if d.declared.methods.exists(m => v.has(m, Sym.Produces) || m.parameters.exists(v.isEvent(m, _))) ||
+      d.declared.properties.exists(v.has(_, Sym.Produces))
+    then error("a decorator declares no producer or observer (S §3.2, §9.4)")
+    val decorated = beanTypes(d).filter(isTraitType)
+    if decorated.isEmpty then error("a decorator implements at least one trait, its decorated types (S §20.1.3)")
+    val elsewhere = d.properties.filter(v.has(_, Sym.Delegate)).map(_.name) ++
+      d.methods.filter(m => m.parameters.exists(p => v.has(m, p, Sym.Delegate))).map(_.name)
+    if elsewhere.nonEmpty then
+      error("@Delegate marks a constructor parameter of a decorator, not " + elsewhere.mkString(", ") + " (9.4)")
+    val delegates = d.constructors.flatMap(c => c.parameters.filter(p => v.has(c, p, Sym.Delegate)))
+    if delegates.size != 1 then
+      error("a decorator has exactly one @Delegate constructor parameter, not " + delegates.size + " (S §20.1.1)")
+    // The delegate type: a trait the decorator's delegate proxy implements, and every decorated type among its own.
+    val shape = if delegates.size != 1 then None else
+      val t = types.normalize(delegates.head.tpe)
+      types.key(t).flatMap(registry.bySymbol) match
+        case Some(td) if td.kind == ClassKind.Trait =>
+          val supers  = types.closure(t)
+          val missing = decorated.filterNot(supers.contains)
+          if missing.nonEmpty then
+            error("the delegate type " + t.show + " does not implement the decorated types " + missing.map(_.show).mkString(", ") + " (S §20.1.1)")
+          registry.proxies.proxyability(td) match
+            case Right(s) => Some(s)
+            case Left(reason) =>
+              error("Scala EE Reflection registered no proxy shape for the delegate type " + t.show + ": " + reason + " (RR-22)")
+              None
+        case _ =>
+          error("the delegate type " + t.show + " is not a trait: the delegate is a proxy over it (9.4)")
+          None
+    if ok && priority.isDefined then
+      attributes(subject, anns, beanTypes(d), decapitalize(d.name), Sym.Dependent, None).foreach { attrs =>
+        managedBean(d, attrs).foreach { b =>
+          val m     = b.asInstanceOf[ManagedBean[Any]]
+          val index = m.constructor.parameters.indexWhere(p => v.has(m.constructor, p, Sym.Delegate))
+          if index < 0 then error("the @Delegate parameter belongs to a constructor the container does not call (S §20.1.1, 6.1)")
+          else
+            val delegate = m.constructorIps(index)
+            delegate.delegate = true
+            delegate.target = Target.ToDelegate
+            b.ips.foreach(_.attach(b))
+            processInjectionPoints(b, b.ips)
+            processInjectionTarget(m)
+            if processBeanAttributes(b) then
+              processBean(b)
+              decoratorBeans += b
+              val (methods, defs) = implemented(d, decorated)
+              decorators += DecoratorInfo(m, delegate, decorated, priority.get, shape.get, methods, defs)
+        }
+      }
+
+  /** The members of a decorator class that implement members of its decorated types (S §20.4): its own public, concrete
+    * methods by the ids of the trait methods they implement, and its parameterless `def`s by name. A trait's default body
+    * is not the decorator's.
+    */
+  private def implemented(d: ClassDescriptor[?], decorated: Seq[Type]): (Map[SymbolId, Method[?]], Map[String, Property[?, ?]]) =
+    val traits = decorated.flatMap(types.closure).flatMap(types.key).toSet
+    def own(m: Member): Boolean = m.declaringClass.kind != ClassKind.Trait && m.visibility == Visibility.Public
+    val methods = for
+      m <- d.methods if own(m) && !m.modifiers.isAbstract && !Bootstrap.ObjectMethodNames(m.name)
+      o <- m.overridden if traits.contains(o.declaringClass.id)
+    yield o.id -> (m: Method[?])
+    val traitDefs = traits.toSeq.flatMap(registry.bySymbol).flatMap(_.properties.filter(_.kind == PropertyKind.Def).map(_.name)).toSet
+    val defs      = d.properties.filter(p => own(p) && p.kind == PropertyKind.Def && traitDefs.contains(p.name)).map(p => p.name -> (p: Property[?, ?]))
+    (methods.toMap, defs.toMap)
+
+  /** Binds the enabled decorators to a bean (S §20.3): those whose delegate injection point accepts one of its bean types
+    * (S §20.3.1) and whose qualifiers it has, in order of priority. An object is not decorated (C304).
+    */
+  private def decorate(b: BeanImpl[?], d: ClassDescriptor[?]): Unit =
+    val found = decorators.toVector.filter { i =>
+      i.delegate.requiredKeys.subsetOf(b.attributes.keys) &&
+      (Assignable.any(b.attributes.typeSeq.map(types.decorates(_, i.delegate.tpe))) match
+        case Assignable.Yes => true
+        case Assignable.No  => false
+        case Assignable.Undecidable(reason) =>
+          if level == Level.Deployment then
+            problems.error(Codes.Undecidable, b.id, "whether the " + i + " applies to it is not decidable: " + reason + " (5.3, S §20.3.1)")
+          false)
+    }.sortBy(i => (i.priority, i.id))
+    if found.nonEmpty then
+      b match
+        case m: ManagedBean[?] => bindDecorators(m, d, found)
+        case _: ObjectBean[?] =>
+          problems.warning(
+            Codes.ObjectDecoration,
+            b.id,
+            "the decorators " + found.map(_.id).mkString(", ") + " match an object, which the JVM constructs: it is not decorated (4.1, 9.4)"
+          )
+        case _ => ()
+
+  /** The decorators of a managed bean run through the form of interception its instances already have (9.1), else through
+    * Reflection's intercepted subclass (S4) where the class can be extended, else through a delegating proxy over its
+    * traits or, failing a registered shape for them, over the delegate types (9.4). On S4 a decorated method must not be
+    * final (S §20.3); a delegating proxy must implement every delegate type. Otherwise C206.
+    */
+  private def bindDecorators(m: ManagedBean[?], d: ClassDescriptor[?], found: Vector[DecoratorInfo]): Unit =
+    val current      = m.interception
+    val delegateKeys = found.flatMap(i => types.key(i.delegate.tpe)).distinct
+    def covers(plan: ProxyPlan): Boolean = delegateKeys.forall(plan.implemented.contains)
+    def fail(reason: String): Unit =
+      if level == Level.Deployment then
+        problems.error(Codes.NotDecoratable, m.id, "it is decorated by " + found.map(_.id).mkString(", ") + ", but " + reason + " (9.4)")
+    val mode: Option[BusinessMode] = current.mode match
+      case BusinessMode.Subclass => Some(BusinessMode.Subclass)
+      case delegating @ BusinessMode.Delegating(plan) =>
+        if covers(plan) then Some(delegating)
+        else
+          fail("its delegating interception proxy, a " + plan.describe + ", does not implement every delegate type")
+          None
+      case BusinessMode.Unintercepted =>
+        val s4 =
+          if !m.constructor.isPrimary then Left("it is constructed through a secondary @Inject constructor")
+          else registry.proxies.interceptable(d)
+        s4 match
+          case Right(_) => Some(BusinessMode.Subclass)
+          case Left(r4) =>
+            val ofTraits = rt.proxies.traitPlan(d).filterOrElse(covers, "its traits' proxy does not implement every delegate type")
+            ofTraits.orElse(rt.proxies.combinedPlan(delegateKeys.flatMap(registry.bySymbol))) match
+              case Right(plan) => Some(BusinessMode.Delegating(plan))
+              case Left(reason) =>
+                fail("Scala EE Reflection has no proxy for it: no intercepted subclass (" + r4 + ") and no proxy over its traits or its delegate types (" + reason + ")")
+                None
+    mode.foreach { md =>
+      if md == BusinessMode.Subclass then
+        val finals = d.methods.filter(x => x.modifiers.isFinal && found.exists(_.implementing(x).isDefined)).map(_.name).distinct
+        if finals.nonEmpty then
+          fail("its decorated methods " + finals.mkString(", ") + " are final: its intercepted subclass cannot override them (S §20.3)")
+      md match
+        case BusinessMode.Delegating(_) => m.delegatingInterception = true
+        case _                          => ()
+      m.interception = current.copy(mode = md, decorators = Some(Decorators(found)))
+    }
+
   /** The interceptors bound by `bindings` (S §9.5): enabled, every binding of the interceptor among them, with equal
     * members but `@Nonbinding` ones; by priority, then by class.
     */
-  private def chain(kind: InterceptionKind, bindings: Seq[Annotation]): Chain =
-    val keys    = bindings.map(a => meta.key(a)).toSet
-    val matched = interceptors.filter(i => kind.methodOf(i).isDefined && i.bindings.subsetOf(keys)).sortBy(i => (i.priority, i.id))
-    Chain(kind, matched.toVector, bindings.toSet)
+  private def chain(kind: InterceptionKind, bindings: Seq[Annotation]): Chain = Chain.matching(kind, bindings, interceptors, meta)
 
-  /** Wires the interception of a bean (9.3): lifecycle chains from the class's bindings (its own, inherited by CDI's
-    * rules, and its stereotypes'), `@AroundInvoke` chains for the business methods the container calls itself from the
-    * class's and the method's bindings. A binding on any other method needs a proxy (phase C2): C125; class-level
-    * `@AroundInvoke` interceptors reach application calls only with proxies: warning C303.
+  /** Wires the interception of a bean (9.1 to 9.3): lifecycle chains from the class's bindings (its own, inherited by
+    * CDI's rules, and its stereotypes'); `@AroundInvoke` chains for the methods the container calls itself (producers,
+    * disposers, observers) and, for a managed bean, for the business methods application code calls, from the class's
+    * and the method's bindings. Business methods are intercepted by Reflection's generated subclass (S4) where the class
+    * can be extended through its primary constructor, else by a delegating proxy over its traits; neither is C125, as is
+    * a binding on a method that no form can intercept. An object (4.1) is constructed by the JVM: application calls of
+    * its methods are not intercepted, warning C303 for a class-level `@AroundInvoke` binding.
     */
   private def intercept(
       b: BeanImpl[?],
@@ -550,44 +815,156 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       observing: Seq[ObserverImpl]
   ): Unit =
     val v = view(d)
-    def calledByContainer(name: String): Boolean =
+    def containerCalled(id: SymbolId): Boolean =
       produced.exists(p => p.member match
-        case m: Method[?] => m.name == name
-        case _            => false) || disposed.exists(_.method.name == name) || observing.exists(_.method.name == name)
-    for m <- d.declared.methods if v.of(m).exists(meta.isInterceptorBinding) && !calledByContainer(m.name) do
-      problems.error(
-        Codes.BindingNotInterceptable,
-        b.id + "." + m.name,
-        "an interceptor binding on a method the container does not call itself needs a proxy over a trait that declares it (9.5, phase C2)"
-      )
-    // Without an enabled interceptor every chain is empty, as the beans' defaults already are: nothing to wire. A
-    // deployment without interceptors pays no allocation per bean for them (E-C23).
-    if interceptors.nonEmpty then
+        case m: Method[?] => m.id == id
+        case _            => false) || disposed.exists(_.method.id == id) || observing.exists(_.method.id == id)
+    // CDI inherits no annotation from a trait (4.8): a binding on a trait member binds nothing (warning C301).
+    def memberBindings(m: Member): Seq[Annotation] =
+      if m.declaringClass.kind == ClassKind.Trait then Nil else v.of(m).filter(meta.isInterceptorBinding)
+    def bound(m: Member): Boolean = m.declaringClass.kind != ClassKind.Trait && v.of(m).exists(meta.isInterceptorBinding)
+    val managed = b match
+      case m: ManagedBean[?] => Some(m)
+      case _                 => None
+    // The members application code can call on an instance and an interception proxy can reach: public, concrete, not
+    // final methods and parameterless defs, neither lifecycle callbacks nor initializers (S §9.3, Interceptors 2.2 §2.3).
+    def notBusiness(m: ManagedBean[?], id: SymbolId): Boolean =
+      m.postConstruct.exists(_.id == id) || m.preDestroy.exists(_.id == id) ||
+        m.steps.exists {
+          case InjectionStep.Initializer(x, _) => x.id == id
+          case _                               => false
+        }
+    def businessMethod(x: Method[?]): Boolean =
+      managed.exists(m =>
+        x.visibility == Visibility.Public && !x.modifiers.isAbstract && !x.modifiers.isFinal && !Bootstrap.ObjectMethodNames(x.name) &&
+          !notBusiness(m, x.id))
+    def businessDef(p: Property[?, ?]): Boolean =
+      managed.isDefined && p.kind == PropertyKind.Def && p.visibility == Visibility.Public && !Bootstrap.ObjectMethodNames(p.name)
+    val declaredBound: Seq[Member] = d.declared.methods.filter(bound) ++ d.declared.properties.filter(bound)
+    def hasClassBindings =
+      mayHaveClassBindings && anns.exists(a => meta.isInterceptorBinding(a) || (meta.isStereotype(a) && meta.stereotype(a).bindings.nonEmpty))
+    // Only with an enabled interceptor (the built-in @ActivateRequestContext one is always enabled). An inherited member
+    // binds only if a described superclass declares it, trait members bind nothing (4.8). The first declared parent
+    // decides it with at most one lookup (a kind from Reflection's index): `AnyRef` or a trait means the superclass is
+    // `AnyRef`; only an undescribed superclass needs the walk over the base classes. The class's inherited members
+    // would decode every ancestor, traits included (E-C23, E-C29, bootstrap budget).
+    def hasDescribedSuperclass = d.superTypes.headOption.flatMap(_.classSymbol) match
+      case None                       => false
+      case Some(s) if s == Sym.AnyRef => false
+      case Some(s) =>
+        registry.bySymbol(s) match
+          case Some(p) => p.kind != ClassKind.Trait
+          case None =>
+            d.baseTypes.iterator.drop(1).flatMap(_.classSymbol).flatMap(registry.bySymbol).exists(_.kind != ClassKind.Trait)
+    def hasMemberBindings = declaredBound.nonEmpty ||
+      (managed.isDefined && hasDescribedSuperclass &&
+        (d.methods.exists(m => m.isInherited && bound(m)) || d.properties.exists(p => p.isInherited && bound(p)))) ||
+      observing.exists(o => o.method.declaringClass.id != d.id && bound(o.method))
+    var mode: BusinessMode   = BusinessMode.Unintercepted
+    var business             = BusinessChains.Empty
+    var modeFailed           = false
+    // Without bindings on the bean or its members, every chain stays empty: no allocation per bean (E-C23).
+    if interceptors.nonEmpty && (hasClassBindings || hasMemberBindings) then
       val classBindings = anns.filter(meta.isInterceptorBinding) ++ anns.filter(meta.isStereotype).flatMap(meta.stereotype(_).bindings)
-      def bindingsOf(m: Method[?]): Seq[Annotation] = classBindings ++ v.of(m).filter(meta.isInterceptorBinding)
+      def bindingsOf(m: Member): Seq[Annotation] = classBindings ++ memberBindings(m)
+      def aroundInvoke(m: Member): Chain        = chain(InterceptionKind.AroundInvoke, bindingsOf(m))
+      val methods = d.methods.filter(businessMethod)
+      val defs    = d.properties.filter(businessDef)
+      val methodChains = methods.map(m => m -> aroundInvoke(m)).filterNot(_._2.isEmpty)
+      val defChains    = defs.map(p => p -> aroundInvoke(p)).filterNot(_._2.isEmpty)
+      managed.foreach { m =>
+        if methodChains.nonEmpty || defChains.nonEmpty then
+          val subclass =
+            if !m.constructor.isPrimary then Left("it is constructed through a secondary @Inject constructor, S4 only through its primary one")
+            else registry.proxies.interceptable(d)
+          subclass match
+            case Right(_) => mode = BusinessMode.Subclass
+            case Left(s4) =>
+              rt.proxies.traitPlan(d) match
+                case Right(plan) =>
+                  mode = BusinessMode.Delegating(plan)
+                  m.delegatingInterception = true
+                case Left(traits) =>
+                  modeFailed = true
+                  problems.error(
+                    Codes.BindingNotInterceptable,
+                    b.id,
+                    "its business methods " + (methodChains.map(_._1.name) ++ defChains.map(_._1.name)).distinct.mkString(", ") +
+                      " have interceptors, but Scala EE Reflection has no proxy for it: no intercepted subclass (" + s4 +
+                      ") and no proxy over its traits (" + traits + "); make the class extendable with a public primary " +
+                      "constructor, or let it implement a trait (9.1)"
+                  )
+          mode match
+            case BusinessMode.Subclass =>
+              // Also by the ids of the trait methods a method implements: a decorator's delegate reports those (9.4).
+              business = BusinessChains(
+                methodChains.flatMap((x, c) => (x.id +: x.overridden.map(_.id)).map(_ -> (x: Member, c))).toMap,
+                defChains.map((p, c) => p.name -> (p: Member, c)).toMap
+              )
+            case BusinessMode.Delegating(plan) =>
+              // A delegating proxy reports the trait's declaration: a method is found by the ids of the trait methods it
+              // implements too.
+              business = BusinessChains(
+                methodChains.flatMap((x, c) => (x.id +: x.overridden.map(_.id)).map(_ -> (x: Member, c))).toMap,
+                defChains.map((p, c) => p.name -> (p: Member, c)).toMap
+              )
+            case BusinessMode.Unintercepted => ()
+      }
+      // The container calls producer, disposer and observer methods through their chains; on an S4 instance the
+      // dispatcher's call reaches the generated override, which runs the same chain, so the container's stays empty.
+      def containerChain(m: Method[?]): Chain =
+        if mode == BusinessMode.Subclass && business.of(m).isDefined then Chain.empty(InterceptionKind.AroundInvoke)
+        else aroundInvoke(m)
       for p <- produced do
         p.member match
-          case m: Method[?] => p.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(m))
+          case m: Method[?] => p.chain = containerChain(m)
           case _            => ()
-      for x <- disposed do x.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(x.method))
-      for o <- observing do o.chain = chain(InterceptionKind.AroundInvoke, bindingsOf(o.method))
-      val methodChains = produced.map(_.chain) ++ disposed.map(_.chain) ++ observing.map(_.chain)
-      if chain(InterceptionKind.AroundInvoke, classBindings).interceptors.nonEmpty then
-        problems.warning(
-          Codes.BusinessInterception,
-          b.id,
-          "@AroundInvoke interceptors bound to the class intercept the methods the container calls; calls from application code need proxies (phase C2)"
-        )
+      for x <- disposed do x.chain = containerChain(x.method)
+      for o <- observing do o.chain = containerChain(o.method)
+      val calledChains = produced.map(_.chain) ++ disposed.map(_.chain) ++ observing.map(_.chain)
       b match
         case m: ManagedBean[?] =>
           val around = chain(InterceptionKind.AroundConstruct, classBindings)
           val post   = chain(InterceptionKind.PostConstruct, classBindings)
           val pre    = chain(InterceptionKind.PreDestroy, classBindings)
-          val needed = (Seq(around, post, pre) ++ methodChains).flatMap(_.interceptors).distinct
-          m.interception = BeanInterception(needed, around, post, pre)
+          val needed = (Seq(around, post, pre) ++ calledChains ++ business.chains).flatMap(_.interceptors).filter(_.needsInstance).distinct
+          m.interception = BeanInterception(needed, around, post, pre, business, mode)
         case o: ObjectBean[?] =>
-          o.interception = BeanInterception.None.copy(needed = methodChains.flatMap(_.interceptors).distinct)
+          if chain(InterceptionKind.AroundInvoke, classBindings).interceptors.nonEmpty then
+            problems.warning(
+              Codes.BusinessInterception,
+              b.id,
+              "@AroundInvoke interceptors bound to an object intercept the methods the container calls; the JVM constructs " +
+                "an object, so calls from application code are not intercepted (4.1, 9.3)"
+            )
+          o.interception = BeanInterception.None.copy(needed = calledChains.flatMap(_.interceptors).filter(_.needsInstance).distinct)
         case _ => ()
+    // A binding on a member no form of interception reaches (S §9.3; 9.5): neither called by the container, nor a
+    // business method of an intercepted managed bean, nor one its delegating proxy exposes through a trait.
+    if !modeFailed then
+      def reached(x: Member): Boolean =
+        containerCalled(x.id) || (x match
+          case m: Method[?] if businessMethod(m) =>
+            mode match
+              case BusinessMode.Delegating(plan) => m.overridden.exists(o => plan.shape.interfaces.exists(_.methods.exists(_.id == o.id)))
+              case _                             => true
+          case p: Property[?, ?] if businessDef(p) =>
+            mode match
+              case BusinessMode.Delegating(plan) => plan.shape.interfaces.exists(_.properties.exists(_.name == p.name))
+              case _                             => true
+          case _ => false)
+      for x <- declaredBound if !reached(x) do
+        problems.error(
+          Codes.BindingNotInterceptable,
+          b.id + "." + x.name,
+          (if managed.isEmpty then "an interceptor binding on a method of an object that the container does not call itself: the JVM constructs objects, so no proxy intercepts it (4.1, 9.5)"
+           else
+             mode match
+               case BusinessMode.Delegating(_) =>
+                 "an interceptor binding on a member that no trait of the class declares: the class is intercepted through a delegating proxy over its traits (9.1, 9.5)"
+               case _ =>
+                 "an interceptor binding on a member that cannot be intercepted: only public, concrete, not final methods and parameterless defs are, and lifecycle callbacks and initializers are not business methods (9.5)")
+        )
 
   /** The attributes of a class or producer (S §2): scope, qualifiers with `@Qualifiers.Any` and `@Default`, name,
     * stereotypes, alternative and priority, bean types restricted by `@Typed`.
@@ -653,16 +1030,6 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           problems.error(Codes.TypedNotBeanType, subject, "@Typed lists " + s.fullName + ", which is not a bean type of it")
         beanTypes.filter(t => types.key(t).exists(k => listed.contains(k) || k == Type.AnySymbol || k == Sym.AnyRef))
 
-  private def rejectNormalScope(subject: String, attrs: Attributes): Boolean =
-    if meta.isNormalScope(attrs.scope) then
-      problems.error(
-        Codes.NotSupportedYet,
-        subject,
-        "the normal scope @" + attrs.scope.simpleName + " needs client proxies (Reflection phase 5, CDI phase C2); use @Singleton or @Dependent"
-      )
-      true
-    else false
-
   private def invocable(subject: String, e: Executable): Boolean = e.invocability match
     case Invocability.Invocable => true
     case Invocability.NotInvocable(reason) =>
@@ -692,7 +1059,6 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val v       = view(d)
     // A bean with definition errors is still built when it has a usable constructor, so that its dependents resolve and
     // the report lists the real problems, not their consequences; the container does not start with errors.
-    rejectNormalScope(subject, attrs)
     if d.typeParameters.nonEmpty && attrs.scope != Sym.Dependent then
       problems.error(Codes.GenericBeanScope, subject, "a generic class must be @Dependent (S §3.1)")
     val injectConstructors = d.constructors.filter(v.has(_, Sym.Inject))
@@ -767,9 +1133,12 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val shown = qualifiers.map { a =>
       if a.annotationType == Sym.Named then meta.namedAnnotation(meta.namedValue(a).orElse(fieldName).getOrElse("")) else a
     }
+    val variable = types.normalize(tpe).isInstanceOf[Type.Param]
+    if variable then
+      problems.error(Codes.InjectionPointVariable, subject, "the type of an injection point is a type variable, " + tpe.show + " (S §5.2.3)")
     val result =
       InjectionPointImpl(tpe, shown, keys, member, annotated, subject, anns.exists(_.annotationType == Sym.TransientReference), () => meta.defaultAnnotation)
-    result.invalid = namedWithoutValue
+    result.invalid = namedWithoutValue || variable
     result
 
   private def parameterIp(v: View, p: Parameter, owner: Executable, subject: String): InjectionPointImpl =
@@ -816,13 +1185,25 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       problems.error(Codes.ProducerTypeVariable, subject, "the result type is a type variable (S §3.2)")
       None
     else
-      attributes(subject, anns, types.closure(result).filter(types.isLegal), name, Sym.Dependent, Some(declaring)).flatMap { attrs =>
-        if types.containsParam(result) && attrs.scope != Sym.Dependent then
-          problems.error(Codes.ProducerTypeVariable, subject, "a result type with a type variable requires @Dependent (S §3.2)")
-          None
-        else if rejectNormalScope(subject, attrs) then None
-        else Some(ProducerBean[Any](rt, attrs, declaring, member, parameterIps))
-      }
+      // The supertypes once: C129's test and the bean types (S §3.2.1) both need them (E-C34).
+      val normalized = types.normalize(result)
+      val supers     = types.supertypes(normalized)
+      if supers.isEmpty && !anns.exists(_.annotationType == Sym.Typed) then
+        problems.error(
+          Codes.ProducerSupertypes,
+          subject,
+          "the supertypes of the result type " + result.show + " are unknown: Reflection has no type information for its class " +
+            "(RR-8; build the module with sbt-scala-ee-cdi, which records it, or restrict the bean types with @Typed)"
+        )
+        None
+      else
+        val beanTypes = types.complete(normalized, supers.getOrElse(Seq(normalized))).filter(types.isLegal)
+        attributes(subject, anns, beanTypes, name, Sym.Dependent, Some(declaring)).flatMap { attrs =>
+          if types.containsParam(result) && attrs.scope != Sym.Dependent then
+            problems.error(Codes.ProducerTypeVariable, subject, "a result type with a type variable requires @Dependent (S §3.2)")
+            None
+          else Some(ProducerBean[Any](rt, attrs, declaring, member, parameterIps))
+        }
 
   private def disposersOf(declaring: BeanImpl[?], d: ClassDescriptor[?], produced: Seq[ProducerBean[?]]): Seq[Disposer] =
     val v = view(d)
@@ -856,23 +1237,21 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val v = view(d)
     d.methods.filter(m => m.parameters.exists(v.isEvent(m, _)))
 
-  private def undecidable(t: Type): Boolean = t match
-    case w: Type.Wildcard      => w != Type.unbounded
-    case Type.Param(_, _)      => true
-    case Type.Applied(c, args) => undecidable(c) || args.exists(undecidable)
-    case _                     => false
+  /** An observed type with a match type or refinement, which the rules of S §9.3.1 cannot compare (5.3). */
+  private def unsupportedObserved(t: Type): String =
+    "the observed type " + t.show + " contains a type Reflection's conformance does not model (a match type or refinement)"
 
   private def observer(declaring: BeanImpl[?], m: Method[?], lifecycleEvent: Boolean): Option[ObserverImpl] =
     val subject = declaring.id + "." + m.name
     val v       = view(declaring.beanClass)
     val events  = m.parameters.filter(v.isEvent(m, _))
     if events.size != 1 || events.exists(p => v.has(m, p, Sym.Observes) && v.has(m, p, Sym.ObservesAsync)) || v.has(m, Sym.Produces) ||
-      v.has(m, Sym.Inject) || m.parameters.exists(v.has(m, _, Sym.Disposes)) || m.typeParameters.nonEmpty
+      v.has(m, Sym.Inject) || m.parameters.exists(v.has(m, _, Sym.Disposes))
     then
       problems.error(
         Codes.ObserverParameters,
         subject,
-        "an observer method has exactly one @Observes or @ObservesAsync parameter, no type parameters, and is no producer, initializer or disposer (S §9.4)"
+        "an observer method has exactly one @Observes or @ObservesAsync parameter and is no producer, initializer or disposer (S §9.4)"
       )
       None
     else if !invocable(subject, m) then None
@@ -897,8 +1276,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       if conditional && declaring.isDependent then
         problems.error(Codes.ConditionalDependent, subject, "a conditional observer (Reception.IfExists) cannot belong to a @Dependent bean (S §9.4.4)")
         ok = false
-      if undecidable(event.tpe) then
-        problems.error(Codes.Undecidable, subject, "the observed type " + event.tpe.show + " needs Reflection's conformance (phase 4)")
+      if types.containsUnsupported(event.tpe) then
+        problems.error(Codes.Undecidable, subject, unsupportedObserved(event.tpe))
         ok = false
       if withAnnotations.isDefined && !types.key(event.tpe).contains(Sym.ProcessAnnotatedType) then
         problems.error(Codes.ExtensionObserver, subject, "@WithAnnotations is allowed on a ProcessAnnotatedType observer only (S §11.5.6)")
@@ -942,19 +1321,17 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           Seq(meta.anyAnnotation) ++ (if needsDefault then Seq(meta.defaultAnnotation) else Nil)
         val beanTypes = (c.typeValues.map(types.normalize) :+ Sym.AnyType).distinct
         val attrs     = Attributes(beanTypes, keys, anns, c.scopeValue, name, Set.empty, c.alternativeValue, c.priorityValue)
-        if rejectNormalScope(subject, attrs) then None
-        else
-          Some(
-            SyntheticBean[Any](
-              rt,
-              attrs,
-              c.beanClassValue,
-              index,
-              c.extension,
-              c.creator.get.asInstanceOf[Either[CreationalContext[Any] => Any, com.anjunar.scalaee.cdi.inject.Instance[Any] => Any]],
-              c.destroyer
-            )
+        Some(
+          SyntheticBean[Any](
+            rt,
+            attrs,
+            c.beanClassValue,
+            index,
+            c.extension,
+            c.creator.get.asInstanceOf[Either[CreationalContext[Any] => Any, com.anjunar.scalaee.cdi.inject.Instance[Any] => Any]],
+            c.destroyer
           )
+        )
       catch
         case e: IllegalArgumentException =>
           problems.error(Codes.ExtensionDefinition, subject, e.getMessage)
@@ -998,7 +1375,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   // ---- validation (S §5.2, 6.9, 12.5)
 
   private def validate(beans: Seq[BeanImpl[?]], observers: Seq[ObserverBase], disposers: Seq[Disposer]): Unit =
-    for b <- beans ++ interceptorBeans; ip <- b.ips do resolveTarget(ip, Some(b))
+    for b <- beans ++ interceptorBeans ++ decoratorBeans; ip <- b.ips do resolveTarget(ip, Some(b))
     for o <- observers; ip <- o.ips if ip.target == Target.Unresolved do resolveTarget(ip, None)
     for d <- disposers; ip <- d.ips do resolveTarget(ip, None)
     if level == Level.Deployment then cycles(beans)
@@ -1010,15 +1387,16 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         problems.error(Codes.BuiltInTypeArgument, ip.subject, what + " needs an actual type argument, not " + ip.tpe.show + " (S §5.6)")
 
   private def resolveTarget(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
-    if !ip.invalid then resolveValid(ip, owner)
+    if !ip.invalid && !ip.isDelegate then resolveValid(ip, owner)
 
   private val InterceptedKey = QualifierKey(Sym.Intercepted, Map.empty)
+  private val DecoratedKey   = QualifierKey(Sym.Decorated, Map.empty)
 
   /** A `Bean` injection point with `@Default` or `@Intercepted` asks for bean metadata; with another qualifier it is an
     * ordinary injection point.
     */
   private def isMetadata(ip: InjectionPointImpl): Boolean =
-    ip.keys.isEmpty || ip.keys == Set(QualifierKey.Default) || ip.keys == Set(InterceptedKey)
+    ip.keys.isEmpty || ip.keys == Set(QualifierKey.Default) || ip.keys == Set(InterceptedKey) || ip.keys == Set(DecoratedKey)
 
   /** The built-in `@Dependent` beans of S §5.5.8: `Bean[T]` with `@Default` into a bean constructor, field or initializer
     * (`T` the class declaring the injection point) or a producer method (`T` its result type); `@Intercepted Bean[?]` into
@@ -1034,6 +1412,12 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           if arg.contains(Type.unbounded) then ip.target = Target.ToInterceptedBean
           else fail("@Intercepted Bean takes an unbounded wildcard, Bean[?], not " + ip.tpe.show)
         case _ => fail("@Intercepted Bean is injected into interceptors only")
+    else if ip.keys.contains(DecoratedKey) then
+      owner match
+        case Some(b) if decoratorBeans.contains(b) =>
+          if arg.contains(Type.unbounded) then ip.target = Target.ToInterceptedBean
+          else fail("@Decorated Bean takes an unbounded wildcard, Bean[?], not " + ip.tpe.show)
+        case _ => fail("@Decorated Bean is injected into decorators only")
     else
       owner match
         case None =>
@@ -1047,6 +1431,32 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           if arg.exists(a => types.key(a).exists(declaring.contains)) then ip.target = Target.ToBeanMetadata
           else fail("the type argument of Bean is the class declaring the injection point, " + b.beanClass.name + ", not " + ip.tpe.show)
 
+  /** The built-in `@Dependent` bean `InterceptionFactory[T]` with `@Default` (S §23.8, 9.6): into a producer method
+    * parameter only, with a class or trait as `T`, else a definition error (C132; S §23.8 leaves another `T`
+    * non-portable). In an application `T` needs a registered proxy that implements it (C207): Reflection generates its
+    * proxies at build time, and nothing requests one for an `InterceptionFactory`'s type argument yet (RR-33).
+    */
+  private def interceptionFactory(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
+    def fail(message: String): Unit = problems.error(Codes.InterceptionFactoryUse, ip.subject, message + " (S §23.8)")
+    owner match
+      case Some(_: ProducerBean[?]) =>
+        ip.tpe.typeArguments.headOption.map(types.normalize) match
+          case Some(arg) if !arg.isInstanceOf[Type.Wildcard] && !types.containsParam(arg) && types.key(arg).isDefined =>
+            val plan = rt.proxies.productPlan(arg)
+            ip.target = Target.ToInterceptionFactory(arg, plan)
+            if level == Level.Deployment then
+              plan.left.foreach { reason =>
+                problems.error(
+                  Codes.NoProductProxy,
+                  ip.subject,
+                  "InterceptionFactory[" + arg.show + "] wraps its instances in a proxy of " + arg.show + ", but Scala EE Reflection " +
+                    "has none: " + reason + "; a normal-scoped producer of " + arg.show + ", a decorator's @Delegate of it, a scope " +
+                    "or interceptor binding on its class, or cdiProxyShapes registers one (9.6, RR-33)"
+                )
+              }
+          case _ => fail("InterceptionFactory needs a class or trait as its type argument, not " + ip.tpe.show)
+      case _ => fail("InterceptionFactory is injected into producer method parameters only")
+
   private def resolveValid(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
     types.key(ip.tpe) match
       case Some(s) if s == Sym.Instance || s == Sym.Provider => builtInArgument(ip, s.simpleName)(Target.ToInstance(_))
@@ -1057,10 +1467,43 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           case _ =>
             problems.error(Codes.InjectionPointScope, ip.subject, "InjectionPoint can be injected into @Dependent beans only (S §5.5.7)")
       case Some(s) if s == Sym.BeanManager || s == Sym.BeanContainer => ip.target = Target.ToBeanManager
-      case Some(s) if s == Sym.Bean && isMetadata(ip)                 => beanMetadata(ip, owner)
+      case Some(s)
+          if s == Sym.RequestContextController &&
+            ip.requiredKeys.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) =>
+        ip.target = Target.ToRequestContextController
+      case Some(s)
+          if s == Sym.SessionContextController &&
+            ip.requiredKeys.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) =>
+        ip.target = Target.ToSessionContextController
+      case Some(s) if s == Sym.Bean && isMetadata(ip) => beanMetadata(ip, owner)
+      case Some(s) if s == Sym.InterceptionFactory && ip.requiredKeys.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) =>
+        interceptionFactory(ip, owner)
       case _ =>
         rt.resolver.resolve(ip.tpe, ip.requiredKeys) match
-          case Resolution.Resolved(b) => ip.target = Target.ToBean(b)
+          case Resolution.Resolved(b) =>
+            ip.target = Target.ToBean(b)
+            if level == Level.Deployment && b.normalScoped then
+              rt.proxies.unproxyable(b, ip.tpe).foreach { reason =>
+                problems.error(
+                  Codes.Unproxyable,
+                  ip.subject,
+                  "the @" + b.scope.simpleName + " bean " + b.id + " is injected through its client proxy, which cannot be a " + ip.tpe.show +
+                    ": " + reason + "; inject a trait it implements, make it @Singleton, or keep its construction inert and its " +
+                    "public members defs (S §3.10, 7.2)"
+                )
+              }
+            else if level == Level.Deployment then
+              b match
+                case m: ManagedBean[?] =>
+                  rt.proxies.wrapperUnproxyable(m, ip.tpe).foreach { reason =>
+                    problems.error(
+                      Codes.Unproxyable,
+                      ip.subject,
+                      "the " + m + " is intercepted through a delegating proxy, which cannot be a " + ip.tpe.show + ": " + reason +
+                        "; inject a trait it implements, or make the class extendable with a public primary constructor (9.1)"
+                    )
+                  }
+                case _ => ()
           case Resolution.Unsatisfied =>
             if level == Level.Deployment then
               problems.error(Codes.Unsatisfied, ip.subject, "unsatisfied dependency: no bean has the type " + ip.tpe.show + " and the qualifiers " + shown(ip))
@@ -1074,18 +1517,19 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
               )
           case Resolution.Undecidable(reasons) =>
             if level == Level.Deployment then
-              problems.error(Codes.Undecidable, ip.subject, "not decidable before Reflection phase 4: " + reasons.mkString("; ") + "; use @Typed, a qualifier or a more specific type")
+              problems.error(Codes.Undecidable, ip.subject, "not decidable: " + reasons.mkString("; ") + "; use @Typed, a qualifier or a more specific type")
 
   private def shown(ip: InjectionPointImpl): String = ip.requiredKeys.toSeq.map(_.show).sorted.mkString(" ")
 
-  /** Cycles of pseudo-scoped beans are deployment problems (6.9). Every bean of AP0 is pseudo-scoped; edges through
-    * `Instance` and `Provider` are not edges, they resolve when called.
+  /** Cycles of beans whose creation would need each other are deployment problems (6.9). Edges through `Instance` and
+    * `Provider` are not edges, they resolve when called; nor is an injection point that receives a client proxy (7.2),
+    * which creates nothing when it is injected. A producer needs its declaring bean's instance, whatever its scope.
     */
   private def cycles(beans: Seq[BeanImpl[?]]): Unit =
     def edges(b: BeanImpl[?]): Seq[BeanImpl[?]] =
       val viaIps = b.ips.flatMap(_.target match
-        case Target.ToBean(t) => Some(t)
-        case _                => None)
+        case Target.ToBean(t) if !t.normalScoped => Some(t)
+        case _                                   => None)
       b match
         case p: ProducerBean[?] =>
           p.declaring match
@@ -1106,11 +1550,18 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
               problems.error(
                 Codes.Cycle,
                 n.id,
-                "circular dependency of pseudo-scoped beans: " + (cycle :+ n).map(_.id).mkString(" -> ") +
-                  "; break it with Instance[T] or Provider[T]"
+                "circular dependency of beans that need each other's instance: " + (cycle :+ n).map(_.id).mkString(" -> ") +
+                  "; break it with Instance[T], Provider[T] or a normal scope"
               )
           case Some(_) => ()
           case None    => visit(n)
       stack.remove(stack.size - 1)
       state(b) = 2
     beans.sortBy(_.id).foreach(b => if !state.contains(b) then visit(b))
+
+private[runtime] object Bootstrap:
+
+  /** Methods of `Any` a class may override: an intercepted instance keeps its own (Reflection's S4), and CDI intercepts
+    * none of them.
+    */
+  val ObjectMethodNames: Set[String] = Set("toString", "equals", "hashCode")

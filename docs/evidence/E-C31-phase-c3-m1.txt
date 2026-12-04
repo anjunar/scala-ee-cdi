@@ -1,0 +1,131 @@
+E-C31, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Git Bash.
+Scala EE Reflection 0.1.0-SNAPSHOT from master 5345ed4 (phase 4, generated proxies, ABI 4) in a private Ivy home, as in
+E-C26 to E-C30; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C3 milestone M1 (architecture document 18.6): resolution stage 2 as designed in 5.3 after the check of
+RR-6 to RR-8 against Reflection's phase 4 (E-C30). The position rules of S §5.2.4 and §9.3.1 over Reflection's
+conformance, producer bean types through `typeInfo` with signature skeletons, C129 and C130, intersections as
+required types, observer methods with type parameters, IllegalArgumentException when an event's delivery is not
+decidable.
+
+== 1. What was built ==
+Types.scala, rewritten:
+  * `Assignable` is three-valued (Yes, No, Undecidable(reason)) with `&&`, `||`, `all`, `any`, as Reflection's
+    `Conformance`.
+  * `supertypes(t)`: the bean types of a type. A described class: its base types as seen from the arguments; a class
+    Reflection has type information for (`registry.typeInfo`, `TypeAlgebra.builtIn`): its `ClassInfo.baseTypes`
+    substituted; opaque, singleton, primitive and array types: the type itself; None when Reflection has nothing
+    (C129). `closure` adds `Any`, and `AnyRef` for reference types.
+  * `assignable(beanType, required)` and `observes(eventType, observedType)`: one class `Positions` applies the rules
+    position by position. Required actual against bean actual: identical. Required wildcard against bean actual:
+    within both bounds. Required wildcard against bean variable: the variable's upper bound assignable to or from the
+    wildcard's upper bound, and from its lower bound. Required actual against bean variable: within the variable's
+    bounds, with the bindings substituted. Required variable against bean variable: the required one's upper bound
+    within the bean's. Required variable against bean actual: no. Observers (S §9.3.1): an actual event argument
+    against an observed variable is accepted within its bounds. A variable is bound once; a second, different binding
+    is No (Couple[T, T]). Bounds are checked after all positions are bound, with the bindings substituted
+    (`registry.typeParameter`, `Type.substitute`).
+  * `conforms(a, b)` over `TypeAlgebra.conforms` with the registry as lookup; a primitive is checked through its
+    wrapper (`Symbols.Wrappers`, S §2.2.1); Reflection's `Unknown` becomes `Undecidable` with its reason.
+  * `normalize` strips `Type.Annotated`; `containsUnsupported` finds refinements and other types Reflection's
+    conformance cannot decide.
+Resolver.scala: required intersections (a bean must have a bean type for every member, `Assignable.all`); bean types
+without an index key (unions, function types) matched by equality; the observer resolver notifies on Yes, falls back
+to the event's run-time class on No, and throws IllegalArgumentException on Undecidable unless the run-time class
+decides (S §9.3.1 leaves no room to skip an observer silently; ADR-C07).
+Bootstrap.scala: C113 no longer rejects observer methods with type parameters (S §9.4.1 allows them); container
+lifecycle observers whose delivery is undecidable get C204 once each and are not notified; C129 for a producer whose
+result class has no type information and no @Typed; C130 for an injection point whose type is a type variable
+(S §5.2.3, a definition error).
+sbt-scala-ee-cdi: `ScalaEeCdiPlugin.signatureSkeletons` adds `--signature-skeletons true` to Reflection's generator
+options in both passes (`Reflect`, `ReflectTest`), part of the plugin's project settings; this build sets it for
+`tests` and `ap0Bench`, which enable Reflection's plugin directly. Reflection makes the option its default in its 6a-T
+(its Q-7, revision 11, E-C30 F1).
+
+== 2. Tests ==
+Command: sbt "tests/run" > c3-run5.log; grep -E "^(S|N|T) " | tr -d '\r' compared with scala-ee-cdi-tests/expected.txt.
+Result: T summary conformance=128 failed=0 negative=54 failed=0 (112 and 53 before M1).
+
+The 16 new conformance checks (expected.txt lines 113 to 128):
+  S §5.2.4 ok a bounded wildcard: the actual argument within its upper bound: List(AnimalCrate, DogCrate)
+  S §5.2.4 ok a bounded wildcard: the actual argument within its lower bound: List(AnimalCrate, DogCrate)
+  S §5.2.4 ok an unbounded wildcard accepts every argument: 4
+  S §2.2.1, 5.3 ok a primitive argument within a Java bound, through its wrapper: IntCrate
+  S §5.2.4 ok a generic bean: the actual argument within the variable's bound: (true,true)
+  S §5.2.4 ok a generic bean against wildcards: the variable's bound assignable to or from the wildcard's, and from
+    its lower bound: (true,true,true,true)
+  S §5.2.4 ok two variables: the required one's bound within the bean's; an actual bean argument never satisfies a
+    variable: AnimalCrates
+  S §5.2.4, 5.3 ok a bound that mentions another variable, checked with the bindings substituted: (true,true)
+  S 5.3 (E-C30 F3) ok a variable is bound once: Couple[T, T] satisfies Couple[Dog, Dog], not Couple[Dog, Animal]
+  S 5.1, 5.3 ok an intersection as required type: a bean with a bean type for every member: Duck
+  S §3.2.1, RR-8 (18.2) ok a producer of ArrayBuffer[String] satisfies collection.Seq[String] and Iterable[String],
+    not Seq[String]: (true,true,true)
+  S §3.2.1, 5.3 (E-C30 F8) ok a function type a collection extends is a bean type too: bob
+  S §3.2, 5.3 ok a generic producer method: the method's variable within its bound: (shelf,true)
+  S 5.1 ok a union is satisfied by an equal bean type only: (A1,true)
+  S §9.3.1, §9.4.1 ok observer methods with type parameters, and a bounded observed type: Vector(seen Dog, crate of
+    animals DogCrate, crate of dogs DogCrate, crate of animals AnimalCrate)
+  S §9.3.1, 5.3 (ADR-C07) ok an event whose delivery is not decidable: fire throws instead of skipping the observer:
+    Some((IllegalArgumentException,true))
+
+Negative suite:
+  * C130 new: `@Dependent class C130Variable[T](val value: T)`.
+  * C204 rewritten: the old fixture (`Box[? <: Animal]` against `DogBox`) is decided now. The new one is a bounded
+    wildcard against a refined type argument, `RefinedBox extends Box[Animal { def name: String }]`, which Reflection's
+    conformance answers Unknown ("unsupported type").
+  * C129 cannot occur in a module that records signature skeletons, so it is covered by a scripted test (section 3).
+
+== 3. Scripted test cdi/signature-skeletons ==
+Two modules with the same program: `@Singleton object Clocks { @Produces def clock: Clock = Clock.fixed(...) }` and
+`@Singleton class Stamper(source: InstantSource)`. `app` uses the plugin as it is; `plain` removes the option again
+(`Reflect / reflectionGeneratorOptions --= Seq("--signature-skeletons", "true")`).
+Script: app/checkOptions (both passes carry the option), app/run (Stamper receives the Clock through its supertype
+InstantSource, "stamp 1970-01-01T00:00:00Z"), -> plain/cdiValidate, plain/checkC129.
+plain's validation, as reported:
+  C129 error plain.Clocks.clock: the supertypes of the result type Clock are unknown: Reflection has no type
+  information for its class (RR-8; build the module with sbt-scala-ee-cdi, which records it, or restrict the bean
+  types with @Typed)
+  C201 error plain.Stamper(source): unsatisfied dependency: no bean has the type InstantSource and the qualifiers
+  @Default
+Result: [info] + cdi/signature-skeletons.
+Type information recorded: app 10 entries, 1,023 bytes; plain 0.
+
+== 4. Findings ==
+F1  Cost of the skeletons in the tests module (255 classes, the same sources): type information grows from 10 entries,
+    950 bytes, to 104 entries, 23,539 bytes (Reflection's generator summary `type-infos`, `type-bytes`). The budgets
+    of 17.6 are re-measured with skeletons in M4 (E-C30 F11).
+F2  AP0's expected lines change in two places, both now right by S §3.2.1, because `ap0/app` records skeletons
+    through the plugin:
+      C1 bean Config types=[Any, Clock, InstantSource, Object] ... name=clock        (was [Any, Clock, Object])
+      the producer of the database String: [Any, CharSequence, Comparable[String], Constable, ConstantDesc, Object,
+      String]                                                                       (was [Any, Object, String])
+F3  Reflection does not render a constructor or method whose type parameter has a bound that mentions a type
+    parameter. A first fixture `class RankedLadder[T <: Ranked[T]]` (F-bounded), then `[A, B <: Ranked[A]]`:
+      warning R101 ... constructor .../RankedLadder#`<init>`(). is not invocable: type parameter T has a bound
+      outside the renderable subset
+      C111 error ...RankedLadder: Reflection generated no dispatch case: type parameter B has a bound outside the
+      renderable subset
+    The check of such a bound (with the bindings substituted) is therefore made with a synthetic bean whose bean type
+    is the base type `Ladder[A, B]` of a trait `LadderShape[A, B <: Ranked[A]]` that is never constructed (the
+    extension `Ladders`). New requirement RR-32 (P2).
+F4  `Crate[? <: Number]` against `IntCrate extends Crate[Int]` is decided only because the tests module's signatures
+    name `java.lang.Integer` somewhere (the fixture `NeedsBoxedInt`), which records the wrapper's skeleton. Without
+    such a signature the answer is Undecidable (C204); RR-31 stays open (E-C30 F6).
+F5  Intersections need no index key of their own: candidates are the beans found under every member's key.
+
+== 5. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native (Scala 3.9.0), 309 s:
+   82 lines as expected (conformance program, JVM)
+   summary classes=360 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=128 failed=0 negative=54 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   28 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   183 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+Command: SCALA_EE_SCALA_VERSION=3.10.1 SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, 155 s: the same lines, but
+   left out: the plugin and the published artifacts are built with Scala 3.9.0, not 3.10.1
+   verify-ap0: every check passed (with the native image)

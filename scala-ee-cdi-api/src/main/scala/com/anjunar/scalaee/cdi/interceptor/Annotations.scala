@@ -3,12 +3,12 @@ package com.anjunar.scalaee.cdi.interceptor
 import scala.annotation.StaticAnnotation
 
 import com.anjunar.scalaee.reflection.{Annotation, Constructor, Member}
-import com.anjunar.scalaee.reflection.annotation.{notInherited, reflect}
+import com.anjunar.scalaee.reflection.annotation.{notInherited, proxied, reflect}
 
-// jakarta.interceptor in Scala types (architecture document 9, 11.2, 11.3). Phase C1 runs interceptors without any
-// proxy (9.3): @AroundConstruct, @PostConstruct and @PreDestroy around a bean's creation and destruction, and
-// @AroundInvoke around the business methods the container calls itself (producers, disposers, observers). Interceptors
-// of business methods that application code calls need Reflection's proxies (phase C2).
+// jakarta.interceptor in Scala types (architecture document 9, 11.2, 11.3). @AroundConstruct, @PostConstruct and
+// @PreDestroy run around a bean's creation and destruction, and @AroundInvoke around the business methods the container
+// calls itself (producers, disposers, observers), without a proxy (9.3); since phase C2 also around the business methods
+// application code calls, through the intercepted subclass or the delegating proxy Reflection generates (9.1, 9.2).
 
 /** Marks an interceptor class (Interceptors 2.2 §2.1); enabled by `@Priority` (9.1). Bean-defining (S §2.5.1).
   *
@@ -36,8 +36,13 @@ object Interceptor:
     final val LibraryAfter   = 3000
     final val PlatformAfter  = 4000
 
-/** Marks an annotation class as an interceptor binding (Interceptors 2.2 §3). */
-@reflect @notInherited
+/** Marks an annotation class as an interceptor binding (Interceptors 2.2 §3). Through it every class that carries a
+  * binding, on the class or on a member, also through a stereotype, requests its interception proxy at build time: the
+  * intercepted subclass (Reflection's S4) where the class can be extended, else a delegating proxy over its traits
+  * (9.1, 12.3). `optional`: a class Reflection cannot proxy gets an info, not an error; the container reports C125 only
+  * when one of its business methods needs an interceptor.
+  */
+@reflect @notInherited @proxied(optional = true)
 final class InterceptorBinding extends StaticAnnotation
 
 /** A member of a qualifier or interceptor binding that is ignored when instances are compared (S §5.2.6, §8.4). */

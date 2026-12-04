@@ -1,0 +1,9 @@
+# The plugin passes --signature-skeletons to both of Reflection's passes (5.3, E-C30 F1).
+> app/checkOptions
+# A producer of java.time.Clock satisfies an injection point of its supertype InstantSource (S §3.2.1, RR-8).
+> app/run out.txt
+$ exists out.txt
+> app/checkOut
+# Built without the option, the same producer's supertypes are unknown to Reflection: C129 (5.3).
+-> plain/cdiValidate
+> plain/checkC129

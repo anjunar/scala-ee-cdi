@@ -89,10 +89,18 @@ trait BeanManager extends BeanContainer:
     */
   def resolveInterceptors(kind: InterceptionType, bindings: StaticAnnotation*): Seq[Bean[?]]
 
+  /** The enabled decorators that apply to a bean with these bean types and qualifiers, in order (S §11.3.12; 9.4). */
+  def resolveDecorators(types: Set[com.anjunar.scalaee.reflection.Type], qualifiers: StaticAnnotation*): Seq[Bean[?]]
+
   /** The annotated type of a described class, as extensions see it before any configurator changed it (S §11.3.20). */
   def createAnnotatedType[X](descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[X]): AnnotatedType[X]
 
   /** A factory of container-provided injection targets for a described class (S §23.3.13). */
   def getInjectionTargetFactory[T](annotatedType: AnnotatedType[T]): InjectionTargetFactory[T]
+
+  /** An `InterceptionFactory` for a described class or trait (S §23.3.19, 9.6); the interceptor instances it creates
+    * become dependent objects of `context`.
+    */
+  def createInterceptionFactory[T](context: CreationalContext[T], descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[T]): InterceptionFactory[T]
 
   def bootstrapMode: BootstrapMode

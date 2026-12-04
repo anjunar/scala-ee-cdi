@@ -1,13 +1,13 @@
 package hello
 
-import com.anjunar.scalaee.cdi.context.Dependent
+import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent}
 import com.anjunar.scalaee.cdi.inject.{Named, Produces, Singleton}
 import com.anjunar.scalaee.cdi.se.SeContainerInitializer
 
 trait Greeting:
   def text(name: String): String
 
-@Singleton class FriendlyGreeting extends Greeting:
+@ApplicationScoped class FriendlyGreeting extends Greeting:
   def text(name: String): String = "Hello, " + name + "!"
 
 @Singleton object Settings:

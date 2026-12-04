@@ -29,7 +29,7 @@ val reflectionRelease = "0.1.0-SNAPSHOT"
 
 lazy val root = project
   .in(file("."))
-  .aggregate(annotation, api, runtime, validator, tests, ap0Lib, ap0App, ap0Broken, ap0Synth)
+  .aggregate(annotation, api, runtime, validator, testkit, tests, ap0Lib, ap0App, ap0Broken, ap0Synth, ap0Bench)
   .settings(
     name           := "scala-ee-cdi-build",
     publish / skip := true,
@@ -185,14 +185,41 @@ lazy val ap0Synth = project
     Compile / sourceGenerators += Def.task(SynthGen.generate((Compile / sourceManaged).value / "synth")).taskValue
   )
 
+// The per-call measurement of phase C2 M4 (18.2, 18.5): ns per call through client proxies, the intercepted subclass
+// and the delegating interception proxy, on the JVM and as a native image (scripts/measure-bench.sh). Not validated
+// as a whole: every form runs in a container of its own.
+lazy val ap0Bench = project
+  .in(file("ap0/bench"))
+  .dependsOn(api, runtime)
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(fixtureRun)
+  .settings(ScalaEeCdiPlugin.signatureSkeletons)
+  .settings(
+    name                := "ap0-bench",
+    Compile / mainClass := Some("bench.Bench")
+  )
+
+// The test kit (12.1, phase C4 M2): a container per test with chosen beans, selected alternatives and mocks. Its portable
+// extension's observer methods are invoked through Reflection's dispatchers, so it enables Reflection's plugin; only that
+// class carries @reflect (reflectionScope Annotated).
+lazy val testkit = project
+  .in(file("scala-ee-cdi-testkit"))
+  .dependsOn(api, runtime)
+  .enablePlugins(ScalaEeReflectionPlugin)
+  .settings(
+    name            := "scala-ee-cdi-testkit",
+    reflectionScope := ReflectionScope.Annotated
+  )
+
 // The conformance and negative suites of phase C1 (12.1, 18.3, 18.4 M1): fixtures and one program, JVM and native image.
 // Its fixtures are broken on purpose, so it enables Reflection's plugin, not ScalaEeCdiPlugin: nothing validates the module as
 // a whole; every case selects its own deployment.
 lazy val tests = project
   .in(file("scala-ee-cdi-tests"))
-  .dependsOn(api, runtime)
+  .dependsOn(api, runtime, testkit)
   .enablePlugins(ScalaEeReflectionPlugin)
   .settings(fixtureRun)
+  .settings(ScalaEeCdiPlugin.signatureSkeletons)
   .settings(
     name                := "scala-ee-cdi-tests",
     Compile / mainClass := Some("com.anjunar.scalaee.cdi.tests.Suite")
@@ -234,6 +261,9 @@ lazy val sbtScalaEeCdi = project
       "-Dplugin.version=" + version.value,
       "-Dsbt.global.localcache=" + (target.value / "scripted-action-cache" / System.currentTimeMillis.toString).getAbsolutePath
     ),
+    // A private Ivy home (-Dsbt.ivy.home, as CI's runner has its own) is passed on, so that the scripted builds resolve
+    // the artifacts this build and Reflection published there, not those of ~/.ivy2/local.
+    scriptedLaunchOpts ++= sys.props.get("sbt.ivy.home").map("-Dsbt.ivy.home=" + _).toSeq,
     scriptedBufferLog := false,
     scriptedDependencies := Def.uncached {
       val _ = (annotation / publishLocal).value

@@ -1,0 +1,96 @@
+E-C33, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash. Scala EE
+Reflection 0.1.0-SNAPSHOT from master 5345ed4 in a private Ivy home, as in E-C26 to E-C32; the owner's ~/.ivy2/local
+was left unchanged.
+
+What: phase C3 milestone M3 (architecture document 18.6): `InterceptionFactory` (9.6, S §23.8, S §23.3.19) through
+Reflection's fixed-target delegating proxies. The rules were read in the CDI 4.1 specification on 2026-12-04: S §23.8
+("a wrapper instance whose method invocations are intercepted by method interceptors and forwarded to a provided
+instance"; one configurator per factory; `createInterceptedInstance` once, then `IllegalStateException`; an
+unproxyable type `UnproxyableResolutionException`, loosened by `ignoreFinalMethods`; a built-in `@Dependent` bean with
+`@Default`; an injection point that is not a producer method parameter is a definition error; a type argument that is
+not a Java class is non-portable) and S §23.3.19 (`BeanManager.createInterceptionFactory(ctx, clazz)`).
+
+== 1. What was built ==
+API (scala-ee-cdi-api):
+  * spi.InterceptionFactory[T]: `ignoreFinalMethods()`, `configure(): AnnotatedTypeConfigurator[T]`,
+    `createInterceptedInstance(instance: T): T`.
+  * spi.BeanManager: `createInterceptionFactory[T](context: CreationalContext[T], descriptor: ClassDescriptor[T])`,
+    the class as Reflection's descriptor, as `createAnnotatedType` takes it.
+Runtime (scala-ee-cdi-runtime):
+  * Products.scala (new): `InterceptionFactoryImpl` (one per injection; an `Overlay` of its own for `configure`;
+    `createInterceptedInstance` builds the chains, creates the interceptor instances as dependent objects of the
+    product's creational context and returns `newProxy(shape, TargetSource.fixed(instance), perMember,
+    TargetToString)`); `InterceptionFactoryImpl.chains`: the `@AroundInvoke` chain of every public, not final member of
+    `T`, abstract ones included, from the type-level bindings (stereotypes included) and the member's own, keyed as a
+    bean's business chains (`BusinessChains`, method ids with the ids they override, defs by name).
+  * Interception: `Chain.matching`, the binding resolution the bootstrap used privately, shared with the factory.
+  * Proxies: `ClientProxies.productPlan(T)`: the registered proxy of `T`'s class as a producer's client proxy would use
+    it (class proxy, else trait proxy), which must implement `T` itself.
+  * Bootstrap: an `InterceptionFactory` injection point with `@Default` resolves to `Target.ToInterceptionFactory` in
+    a producer method parameter with a class or trait as `T`; C132 elsewhere; C207 at deployment level when
+    `productPlan` has no proxy.
+  * Runtime: the target creates a new factory with the creational context the producer method's parameters are
+    injected with (the product's); `BeanManagerImpl.createInterceptionFactory`.
+Codes: C132 (definition error), C207 (deployment problem). Requirement: RR-33.
+
+== 2. Tests ==
+Command: sbt "tests/run", lines compared with scala-ee-cdi-tests/expected.txt.
+Result: T summary conformance=142 failed=0 negative=61 failed=0 (138 and 58 after M2).
+The four new conformance checks:
+  S §23.8, 9.6 ok a producer wraps an instance it created: configure() adds a binding, each call runs the
+    interceptors, then the instance's member: (6,Vector(one configurator true, a factory per injection point true,
+    second call: IllegalStateException, outer rate(2), inner#1 rate))
+  S §23.8, 9.6 ok a binding configure() adds to one member applies to that member only; the instance's own calls are
+    not intercepted: (gold:tariff 9,flat,Vector(outer label(3), inner#1 label, outer zone(), inner#1 zone))
+  S §23.8, §6.4.2, ADR-C17 ok a @Dependent product has interceptor instances of its own, destroyed with it:
+    ((5,10,Vector(meter#1 rate on FlatTariff, meter#2 rate on FlatTariff)),Vector(probe#1 destroyed))
+  S §23.3.19, 9.6 ok BeanManager.createInterceptionFactory wraps an instance alike, here through the shape a
+    decorator's @Delegate registered: (hello eve from plain,Vector(outer greet(eve), inner#1 greet))
+The fixtures: `trait Tariff` (no bindings, no bean) and `final class FlatTariff`, which the producers create
+themselves; `@Singleton object Tariffs` with the `@ApplicationScoped` producer of S §23.8's example (two factories,
+`Traced` type-level and `Tier("gold")` on `label` through `configure`) and a `@Dependent @Billed` producer with
+`Metered`, whose interceptor `Meter` injects a `@Dependent MeterProbe` that reports its destruction.
+The three new negative cases, each without a cascade:
+  N C132 ok InterceptionFactory injected into a bean constructor (S §23.8) bootstrap=[C132] validate=[C132]
+  N C132 ok InterceptionFactory with a wildcard as its type argument (S §23.8) bootstrap=[C132] validate=[C132]
+  N C207 ok InterceptionFactory of a trait no module registered a proxy for (9.6, RR-33) bootstrap=[C207]
+    validate=[C207]
+
+== 3. Findings ==
+F1  Reflection registers no proxy for a type with a public `final` member. The first fixture had
+    `final def summary(n: Int): String` in `trait Tariff`; the build reported
+      warning R136 ...Tariffs.tariff carries @...ApplicationScoped, which requests the proxy shape of its result type
+      ...Tariff, but ...Tariff is not proxyable: its member ...Tariff.summary is final: a generated proxy class cannot
+      override it, so calls to it would not reach the proxy (11.4)
+    and the deployment failed with C207 three times (both factories of `tariff` and the one of `metered`), each with
+    Reflection's reason:
+      C207 error ...Tariffs.tariff(factory): InterceptionFactory[Tariff] wraps its instances in a proxy of Tariff, but
+      Scala EE Reflection has none: ...Tariff is not proxyable: its member ...Tariff.summary is final: ...
+    For classes the same holds for the class proxy (S5), as the build reports for an existing fixture: "R138 ...
+    C125BindingOnBusinessMethod ... has no delegating class proxy (S5): its member ...work is final: a delegating
+    proxy cannot override it, and a call to it would run on the proxy, whose state is placeholders". So a `T` with a
+    public final member never has a proxy, `ignoreFinalMethods` has nothing to loosen and changes nothing (a decision,
+    9.6), and the row of 9.5 on `final` trait members, an assumption until now, is verified: such a trait has no
+    proxy at all, rather than a proxy that skips the member.
+F2  Nothing requests the shape of a type argument (RR-33, new, P2). In the suite the shape [Tariff] comes from the
+    normal-scoped producer (`@proxiedResult`, as in S §23.8's example) and serves the `@Dependent` producer too; the
+    shape [Greeting] from the decorators' `@Delegate`. A `@Dependent` producer of a type nothing else requests is C207
+    (the negative case `C207NoShape`); `cdiProxyShapes` is the remedy until RR-33.
+F3  S §23.8 leaves a type argument that is not a Java class non-portable; a wildcard or type variable is a definition
+    error here (C132), as for the other built-in beans with type arguments (C120). Two `InterceptionFactory`
+    parameters of one producer are two factories (a `@Dependent` built-in bean per injection point).
+
+== 4. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native (Scala 3.9.0), 423 s (a loaded machine):
+   82 lines as expected (conformance program, JVM)
+   summary classes=381 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=142 failed=0 negative=61 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   30 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   204 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+The factory's proxies run in the native image as on the JVM: the four checks and three negative cases are among the
+204 lines of the test suites' native image, without a metadata file.

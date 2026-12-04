@@ -33,11 +33,15 @@ private[runtime] object Codes:
   final val TwoDisposers            = "C122" // S §3.4.2
   final val InitializerParameters   = "C123" // S §3.7
   final val TypedNotBeanType        = "C124" // S §2.2.2
-  final val BindingNotInterceptable = "C125" // 9.5: a binding on a method neither the container calls nor a proxy reaches
+  final val BindingNotInterceptable = "C125" // 9.1, 9.5: a binding no interception reaches, or an intercepted bean Reflection cannot proxy
   final val InterceptorMethod       = "C126" // Interceptors 2.2 §2.5: one InvocationContext parameter
   final val InterceptorDefinition   = "C127" // S §9.2: bindings, one method per kind, no producers or observers
   final val BeanMetadata            = "C128" // S §5.5.8: Bean[T] where it may not be injected, or with another type argument
-  final val NotSupportedYet         = "C190" // a feature of a later phase (normal scopes, interceptors: phase C2)
+  final val ProducerSupertypes      = "C129" // S §3.2.1, 5.3: a producer result class without type information, not restricted by @Typed (RR-8)
+  final val InjectionPointVariable  = "C130" // S §5.2.3: an injection point whose type is a type variable
+  final val DecoratorDefinition     = "C131" // S §20.1, §20.1.1, §20.1.3: one @Delegate constructor parameter of a trait type that implements every decorated type, decorated types, @Dependent, no producers or observers
+  final val InterceptionFactoryUse  = "C132" // S §23.8: InterceptionFactory injected elsewhere than into a producer method parameter, or without a class or trait as its type argument
+  // C190 (a feature of a later phase: normal scopes) is retired since phase C2 M2 and not reused.
   final val ExtensionInstance       = "C191" // 10.1
   final val ExtensionObserver       = "C192" // S §11.5
   final val ExtensionDefinition     = "C199" // added or thrown by an extension
@@ -45,12 +49,16 @@ private[runtime] object Codes:
   final val Unsatisfied             = "C201" // S §5.2.2
   final val Ambiguous               = "C202" // S §5.2.2
   final val Cycle                   = "C203" // S ch. 5, 6.9
-  final val Undecidable             = "C204" // 5.3, ADR-C07: needs Reflection phase 4
+  final val Undecidable             = "C204" // 5.3, ADR-C07: Reflection's conformance answers Unknown
+  final val Unproxyable             = "C205" // S §3.10, 7.2: a normal-scoped bean whose client proxy does not implement the required type
+  final val NotDecoratable          = "C206" // S §20.3, 9.4: a decorated bean Reflection cannot proxy, or a decorated method its intercepted subclass cannot override
+  final val NoProductProxy          = "C207" // S §23.8, 9.6: InterceptionFactory[T] where no registered proxy implements T (RR-33)
   final val ExtensionDeployment     = "C299" // added by an extension
   // warnings
   final val TraitAnnotation         = "C301" // 4.8: CDI ignores type-level annotations on traits
   final val ScopeFromTraitOnly      = "C302" // 4.8: a class that would be a bean only through a trait's annotation
-  final val BusinessInterception    = "C303" // 9.3: @AroundInvoke on application calls needs proxies (phase C2)
+  final val BusinessInterception    = "C303" // 4.1, 9.3: @AroundInvoke bound to an object: application calls are not intercepted
+  final val ObjectDecoration        = "C304" // 4.1, 9.4: a decorator matches an object, which the JVM constructs: it is not decorated
 
 /** Collects the diagnostics of one bootstrap, in the order they are found. */
 private[runtime] final class Problems:

@@ -6,9 +6,17 @@ import scala.collection.mutable.ArrayBuffer
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.control.NonFatal
 
-import com.anjunar.scalaee.cdi.context.ContextNotActiveException
+import com.anjunar.scalaee.cdi.context.{
+  ApplicationScoped,
+  BeforeDestroyed,
+  ContextNotActiveException,
+  Dependent,
+  Destroyed,
+  Initialized,
+  RequestScoped
+}
 import com.anjunar.scalaee.cdi.event.{NotificationOptions, ObserverException, Shutdown, Startup}
-import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Instance, UnsatisfiedResolutionException}
+import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Instance, UnproxyableResolutionException, UnsatisfiedResolutionException}
 import com.anjunar.scalaee.cdi.se.SeContainer
 import com.anjunar.scalaee.cdi.spi.*
 import com.anjunar.scalaee.reflection.*
@@ -21,8 +29,11 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
   val meta: Meta   = Meta(registry)
   val types: Types = Types(registry)
 
-  val singletons       = SingletonContext()
-  val dependentContext = DependentContext()
+  val singletons         = SingletonContext()
+  val dependentContext   = DependentContext()
+  val applicationContext = ApplicationContext(this)
+  val requestContext     = RequestContext(this)
+  val sessionContext     = SessionContext(this)
 
   /** The dependents of lookups that belong to no bean: `SeContainer.select`, `BeanManager.createInstance`. */
   val rootContext: CreationalContextImpl[Any] = CreationalContextImpl[Any](None)
@@ -34,12 +45,16 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
   @volatile var extensions: Seq[ExtensionBean[?]]       = Seq.empty
   @volatile var diagnostics: Seq[Diagnostic]            = Seq.empty
   @volatile var running: Boolean                        = false
+  @volatile var hasContextLifecycleObservers: Boolean   = false
 
   /** The contexts extensions added for their pseudo-scopes (S §11.5.3), by scope. */
   @volatile var contexts: Map[SymbolId, Context] = Map.empty
 
   /** The enabled interceptors, for `BeanManager.resolveInterceptors` (S §11.3.13). */
   @volatile var interceptors: Seq[InterceptorInfo] = Seq.empty
+
+  /** The enabled decorators, for `BeanManager.resolveDecorators` (S §11.3.12). */
+  @volatile var decorators: Seq[DecoratorInfo] = Seq.empty
 
   val beanManager: BeanManagerImpl = BeanManagerImpl(this)
 
@@ -58,16 +73,27 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     case Target.ToBean(bean)       => reference(bean, cc, ip)
     case Target.ToInstance(tpe)    => InstanceImpl[Any](this, tpe, ip.keys, ip.qualifierAnnotations, cc, Some(ip))
     case Target.ToEvent(tpe)       => EventImpl[Any](this, tpe, ip.keys, ip.qualifierAnnotations, Some(ip))
-    case Target.ToInjectionPoint   => current
-    case Target.ToBeanManager      => beanManager
-    case Target.ToEventMetadata    => throw new IllegalStateException("EventMetadata is injected into observer methods only: " + ip)
+    case Target.ToInjectionPoint           => current
+    case Target.ToBeanManager              => beanManager
+    case Target.ToRequestContextController => RequestContextControllerImpl(this)
+    case Target.ToSessionContextController => SessionContextControllerImpl(this)
+    case Target.ToEventMetadata            => throw new IllegalStateException("EventMetadata is injected into observer methods only: " + ip)
     case Target.ToBeanMetadata =>
       ip.bean.getOrElse(throw new IllegalStateException("No bean metadata for " + ip + ": the instance is not contextual"))
     case Target.ToInterceptedBean =>
       cc.intercepted.getOrElse(throw new IllegalStateException("No intercepted bean for " + ip + ": the intercepted instance is not contextual"))
+    case Target.ToDelegate =>
+      cc.delegate.getOrElse(throw new IllegalStateException("No delegate for " + ip + ": a decorator is created by the container for the instance it decorates (9.4)"))
+    case Target.ToInterceptionFactory(product, plan) => InterceptionFactoryImpl[Any](this, product, plan, cc)
     case Target.Unresolved         => throw new UnsatisfiedResolutionException("Unresolved injection point " + ip)
 
+  // A delegating interception proxy (9.1) is unwrapped: the container calls the class's own methods on the instance.
   def receiver(bean: BeanImpl[?], conditional: Boolean): Option[Receiver] = bean match
+    case m: ManagedBean[?] if m.delegatingInterception =>
+      receiverOf(bean, conditional).map(r => Receiver(m.unwrap(r.obj), r.release))
+    case _ => receiverOf(bean, conditional)
+
+  private def receiverOf(bean: BeanImpl[?], conditional: Boolean): Option[Receiver] = bean match
     case e: ExtensionBean[?] => Some(Receiver(e.instance.asInstanceOf[AnyRef], Runtime.Noop))
     // Through the singleton context, so that the object's interceptors are created once (ADR-C17).
     case o: ObjectBean[?]    => Some(Receiver(contextual(o).asInstanceOf[AnyRef], Runtime.Noop))
@@ -100,6 +126,8 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     cc.addDependent(info.bean, instance, child)
     instance.asInstanceOf[AnyRef]
 
+  def proxyFactory: com.anjunar.scalaee.reflection.intercept.ProxyFactory = registry.proxies
+
   def interceptorsOf(target: AnyRef): Map[InterceptorInfo, AnyRef] =
     interceptorRegistry.synchronized(Option(interceptorRegistry.get(target)).getOrElse(Map.empty))
 
@@ -108,6 +136,46 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
 
   def unregisterInterceptors(target: AnyRef): Unit =
     interceptorRegistry.synchronized { val _ = interceptorRegistry.remove(target) }
+
+  // The decorators of every decorated instance, by identity (9.4); removed when it is destroyed.
+  private val decorationRegistry = new java.util.IdentityHashMap[AnyRef, Decoration]()
+
+  def createDecorator(info: DecoratorInfo, cc: CreationalContextImpl[?], delegate: AnyRef): AnyRef =
+    val child = CreationalContextImpl[Any](Some(info.bean.asInstanceOf[Contextual[Any]]))
+    child.intercepted = cc.contextual.collect { case b: Bean[?] => b }
+    child.delegate = Some(delegate)
+    val instance = info.bean.createIn(child, emptyInjectionPoint(info.bean.attributes.typeSeq.head))
+    cc.addDependent(info.bean, instance, child)
+    instance.asInstanceOf[AnyRef]
+
+  def decorationOf(target: AnyRef): Option[Decoration] =
+    decorationRegistry.synchronized(Option(decorationRegistry.get(target)))
+
+  def registerDecoration(target: AnyRef, decoration: Decoration): Unit =
+    decorationRegistry.synchronized { val _ = decorationRegistry.put(target, decoration) }
+
+  def unregisterDecoration(target: AnyRef): Unit =
+    decorationRegistry.synchronized { val _ = decorationRegistry.remove(target) }
+
+  def withRequestContext[R](body: => R): R =
+    if requestContext.isActive then body
+    else
+      val _ = requestContext.activateFresh()
+      try body
+      finally requestContext.deactivateCurrent()
+
+  private[runtime] def fireContextLifecycle(
+      annSym: SymbolId,
+      inst: => scala.annotation.StaticAnnotation,
+      scopeSym: SymbolId,
+      payload: Any = Runtime.ContextEventPayload,
+      payloadType: Type = Sym.AnyRefType
+  ): Unit =
+    if mode == BootstrapMode.Run && hasContextLifecycleObservers then
+      val values = Map("value" -> AnnotationValue.ClassRef(Type.Class(scopeSym)))
+      val key    = QualifierKey(annSym, values)
+      val ann    = meta.made(inst, annSym, values)
+      fireSync(payload, payloadType, Set(key), Seq(ann), None)
 
   def instanceOwnedBy(cc: CreationalContextImpl[?]): Instance[Any] =
     InstanceImpl[Any](this, Sym.AnyType, Set.empty, Seq.empty, cc, None)
@@ -132,11 +200,17 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
 
   // ---- references
 
-  /** A contextual reference of `bean` (S §6.5.3): pseudo-scopes need no proxy (7.1). A `@Dependent` instance becomes a
-    * dependent object of `parent`; `ip` is what its own `InjectionPoint` injection receives.
+  /** A contextual reference of `bean` (S §6.5.3): pseudo-scopes need no proxy (7.1); a normal-scoped bean's is its client
+    * proxy (7.2), which must implement the type `ip` requires. A `@Dependent` instance becomes a dependent object of
+    * `parent`; `ip` is what its own `InjectionPoint` injection receives.
     */
   def reference(bean: BeanImpl[?], parent: CreationalContextImpl[?], ip: InjectionPoint): Any = bean match
     case e: ExtensionBean[?] => e.instance
+    case m: ManagedBean[?] if !m.normalScoped && proxies.wrapperUnproxyable(m, ip.tpe).isDefined =>
+      throw new UnproxyableResolutionException(
+        "The " + m + " is wrapped in a delegating interception proxy, which cannot be referenced as " + ip.tpe.show + ": " +
+          proxies.wrapperUnproxyable(m, ip.tpe).getOrElse("") + " (S §3.10, 9.1)"
+      )
     case b if b.isDependent =>
       requireRun("Creating " + b)
       val child    = CreationalContextImpl[Any](Some(b.asInstanceOf[Contextual[Any]]))
@@ -144,14 +218,37 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
       parent.addDependent(b, instance, child)
       instance
     case b if b.scope == Sym.Singleton => contextual(b)
+    case b if b.normalScoped           => clientReference(b, ip.tpe)
     case b =>
       requireRun("Creating " + b)
       val bean = b.asInstanceOf[BeanImpl[Any]]
       activeContext(b).get(bean, CreationalContextImpl[Any](Some(bean)))
 
-  /** The active context an extension added for the scope of `b` (S §6.5.1). */
+  val proxies: ClientProxies = ClientProxies(this)
+
+  /** The client proxy of a normal-scoped bean as a reference of type `required` (7.2): created without its context
+    * being active, which only its calls need (S §6.5.3); `UnproxyableResolutionException` when the proxy does not
+    * implement `required` (S §5.4.1, §5.6.1).
+    */
+  def clientReference(b: BeanImpl[?], required: Type): AnyRef =
+    requireRun("Creating a client proxy of " + b)
+    proxies.planOf(b) match
+      case Right(plan) if proxies.implements(plan, required) => proxies.proxyOf(b, plan)
+      case _ =>
+        throw new UnproxyableResolutionException(
+          "The @" + b.scope.simpleName + " bean " + b.id + " cannot be referenced as " + required.show + ": " +
+            proxies.unproxyable(b, required).getOrElse("") + " (S §3.10)"
+        )
+
+  /** Destroys the contextual instance of the normal-scoped bean `b` in the active context of its scope (S §5.6.1, §6.2). */
+  def destroyContextual(b: BeanImpl[?]): Unit = activeContext(b) match
+    case a: AlterableContext => a.destroy(b)
+    case other =>
+      throw new UnsupportedOperationException("The context of @" + b.scope.simpleName + " is no AlterableContext: " + other)
+
+  /** The active context of the scope of `b` (S §6.5.1). */
   private def activeContext(b: BeanImpl[?]): Context =
-    contexts.get(b.scope) match
+    contextOf(b.scope) match
       case Some(c) if c.isActive => c
       case _                     => throw new ContextNotActiveException("No active context for the scope @" + b.scope.simpleName + " of " + b)
 
@@ -159,6 +256,9 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
   def contextOf(scope: SymbolId): Option[Context] =
     if scope == Sym.Singleton then Some(singletons)
     else if scope == Sym.Dependent then Some(dependentContext)
+    else if scope == Sym.ApplicationScoped then Some(applicationContext)
+    else if scope == Sym.RequestScoped then Some(requestContext)
+    else if scope == Sym.SessionScoped then Some(sessionContext)
     else contexts.get(scope)
 
   private def contextual(b: BeanImpl[?]): Any =
@@ -225,7 +325,7 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     Future {
       val failures = ArrayBuffer.empty[Throwable]
       observers.foreach { o =>
-        try o.notify(event, metadata)
+        try withRequestContext(o.notify(event, metadata))
         catch case NonFatal(t) => failures += t
       }
       if failures.nonEmpty then
@@ -243,9 +343,10 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
 
   def start(): Unit =
     running = true
+    applicationContext.activate()
     fireSync(new Startup, Sym.StartupType, Set.empty, Seq.empty, None)
 
-  /** `Shutdown`, then the contexts, then `BeforeShutdown` to the extensions (S §9.6.2, §11.5.5). */
+  /** `Shutdown`, then the contexts, then `BeforeShutdown` to the extensions (S §9.6.2, §11.5.5, §24.3). */
   def shutdown(): Unit =
     val wasRunning = synchronized {
       val r = running
@@ -255,16 +356,23 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     if wasRunning then
       try fireSync(new Shutdown, Sym.ShutdownType, Set.empty, Seq.empty, None)
       finally
-        rootContext.release()
-        singletons.destroyAll()
-        val event = new BeforeShutdown {}
-        lifecycleResolver
-          .resolve(Seq(Type.Class(Sym.BeforeShutdown), Sym.AnyType), Set(QualifierKey.AnyKey, QualifierKey.Default), async = false, None)
-          .foreach(o => o.notify(event, EventMetadataImpl(Set(meta.anyAnnotation), None, Type.Class(Sym.BeforeShutdown))))
-        asyncExecutor.foreach(_.shutdown())
+        try
+          try requestContext.deactivateCurrent()
+          finally sessionContext.destroyAll()
+        finally
+          try applicationContext.deactivate()
+          finally
+            rootContext.release()
+            singletons.destroyAll()
+            val event = new BeforeShutdown {}
+            lifecycleResolver
+              .resolve(Seq(Type.Class(Sym.BeforeShutdown), Sym.AnyType), Set(QualifierKey.AnyKey, QualifierKey.Default), async = false, None)
+              .foreach(o => o.notify(event, EventMetadataImpl(Set(meta.anyAnnotation), None, Type.Class(Sym.BeforeShutdown))))
+            asyncExecutor.foreach(_.shutdown())
 
 private[runtime] object Runtime:
-  val Noop: () => Unit = () => ()
+  val Noop: () => Unit           = () => ()
+  val ContextEventPayload: AnyRef = new AnyRef { override def toString: String = "context" }
 
 private[runtime] final class EventMetadataImpl(val qualifiers: Set[Annotation], val injectionPoint: Option[InjectionPoint], val tpe: Type)
     extends EventMetadata
@@ -283,7 +391,43 @@ private[runtime] final class InstanceImpl[T](
 
   private def effective = rt.required(keys)
 
-  private def resolution = rt.resolver.resolve(requiredType, effective)
+  /** The built-in `@Dependent` controllers of the request and the session context (7.4, 7.6), for a lookup of their
+    * type with `@Default` that no application bean satisfies.
+    */
+  private def builtInController: Option[BuiltInBean[Any]] =
+    val controller: Option[(SymbolId, String, () => Any)] = rt.types.key(requiredType) match
+      case Some(s) if s == Sym.RequestContextController =>
+        Some((s, "com.anjunar.scalaee.cdi.context.RequestContextController", () => RequestContextControllerImpl(rt)))
+      case Some(s) if s == Sym.SessionContextController =>
+        Some((s, "com.anjunar.scalaee.cdi.context.SessionContextController", () => SessionContextControllerImpl(rt)))
+      case _ => None
+    controller.filter(_ =>
+      effective.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) && rt.resolver.matching(requiredType, effective).beans.isEmpty
+    ).flatMap { (sym, name, create) =>
+      rt.registry.bySymbol(Sym.Dependent).map { d =>
+        BuiltInBean[Any](
+          rt,
+          Attributes(
+            Seq(Type.Class(sym), Sym.AnyRefType, Sym.AnyType),
+            Set(QualifierKey.Default, QualifierKey.AnyKey),
+            Seq(rt.meta.defaultAnnotation, rt.meta.anyAnnotation),
+            Sym.Dependent,
+            None,
+            Set.empty,
+            isAlternative = false,
+            priority = None
+          ),
+          name,
+          "built-in bean",
+          d,
+          create
+        )
+      }
+    }
+
+  private def resolution = builtInController match
+    case Some(b) => Resolution.Resolved(b)
+    case None    => rt.resolver.resolve(requiredType, effective)
 
   /** The injection point a bean created here sees (6.6): this `Instance`'s, with the required type and qualifiers of
     * the `select`.
@@ -305,7 +449,7 @@ private[runtime] final class InstanceImpl[T](
     case Resolution.Unsatisfied     => throw new UnsatisfiedResolutionException("No bean resolves for " + describe)
     case Resolution.Ambiguous(bs)   => throw new AmbiguousResolutionException("Ambiguous: " + describe + " resolves to " + bs.map(_.toString).mkString(", "))
     case Resolution.Undecidable(rs) =>
-      throw new UnsatisfiedResolutionException("Not decidable before Reflection phase 4: " + describe + ": " + rs.mkString("; "))
+      throw new UnsatisfiedResolutionException("Not decidable (5.3): " + describe + ": " + rs.mkString("; "))
 
   def select(qualifiers: scala.annotation.StaticAnnotation*): Instance[T] =
     val added = rt.qualifiersOf(qualifiers, keys)
@@ -313,7 +457,9 @@ private[runtime] final class InstanceImpl[T](
 
   def select[U <: T](using token: TypeToken[U]): Instance[U] = InstanceImpl[U](rt, token.tpe, keys, anns, owner, ip)
 
-  private def resolvable: Seq[BeanImpl[?]] = rt.resolver.matching(requiredType, effective).beans
+  private def resolvable: Seq[BeanImpl[?]] = builtInController match
+    case Some(b) => Seq(b)
+    case None    => rt.resolver.matching(requiredType, effective).beans
 
   def iterator: Iterator[T] = resolvable.iterator.map(b => rt.reference(b, owner, injectionPoint).asInstanceOf[T])
 
@@ -325,9 +471,15 @@ private[runtime] final class InstanceImpl[T](
 
   def isAmbiguous: Boolean = resolution.isInstanceOf[Resolution.Ambiguous]
 
+  /** A `@Dependent` instance obtained from this `Instance` is destroyed; for a client proxy, the contextual instance it
+    * refers to is destroyed in its context (S §5.6.1).
+    */
   def destroy(instance: T): Unit =
     if !owner.destroyDependent(instance) then
-      throw new UnsupportedOperationException("Not a @Dependent instance obtained from this Instance: " + instance)
+      val ref = instance.asInstanceOf[AnyRef]
+      resolvable.find(b => b.normalScoped && b.clientProxy.exists(_ eq ref)) match
+        case Some(b) => rt.destroyContextual(b)
+        case None    => throw new UnsupportedOperationException("Not a @Dependent instance or client proxy obtained from this Instance: " + instance)
 
   def handle: Instance.Handle[T] = resolution match
     case Resolution.Resolved(b) => HandleImpl[T](b.asInstanceOf[BeanImpl[T]])
@@ -345,8 +497,16 @@ private[runtime] final class InstanceImpl[T](
         v
       }
     }
+    // S §5.6.2: a dependent instance is destroyed; a normal-scoped bean's contextual instance is destroyed in its
+    // context when that is active and alterable, as Weld's handle does.
     def destroy(): Unit = synchronized {
-      value.foreach(v => if b.isDependent then owner.destroyDependent(v))
+      value.foreach { v =>
+        if b.isDependent then owner.destroyDependent(v)
+        else if b.normalScoped then
+          rt.contextOf(b.scope) match
+            case Some(a: AlterableContext) if a.isActive => a.destroy(b)
+            case _                                     => ()
+      }
       value = None
     }
 
@@ -414,7 +574,7 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
       rt.required(keysOf(requiredQualifiers)).subsetOf(keysOf(beanQualifiers))
 
   def isMatchingEvent(eventType: Type, eventQualifiers: Set[Annotation], observedType: Type, observedQualifiers: Set[Annotation]): Boolean =
-    rt.types.assignable(eventType, observedType).isYes && keysOf(observedQualifiers).subsetOf(rt.eventKeys(keysOf(eventQualifiers)))
+    Assignable.any(rt.types.closure(eventType).map(rt.types.observes(_, observedType))).isYes && keysOf(observedQualifiers).subsetOf(rt.eventKeys(keysOf(eventQualifiers)))
 
   def getInjectableReference(injectionPoint: InjectionPoint, context: CreationalContext[?]): Any = injectionPoint match
     case ip: InjectionPointImpl => rt.inject(ip, CreationalContextImpl.of(context), rt.emptyInjectionPoint(ip.tpe))
@@ -453,7 +613,15 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
       case InterceptionType.PostConstruct   => InterceptionKind.PostConstruct
       case InterceptionType.PreDestroy      => InterceptionKind.PreDestroy
     rt.interceptors
-      .filter(i => interception.methodOf(i).isDefined && i.bindings.subsetOf(keys))
+      .filter(i => interception.handlerOf(i).isDefined && i.bindings.subsetOf(keys))
+      .sortBy(i => (i.priority, i.id))
+      .map(_.bean)
+
+  def resolveDecorators(types: Set[Type], qualifiers: scala.annotation.StaticAnnotation*): Seq[Bean[?]] =
+    if types.isEmpty then throw new IllegalArgumentException("resolveDecorators needs at least one bean type (S §11.3.12)")
+    val keys = rt.qualifiersOf(qualifiers, Set.empty).map(_._1).toSet ++ Set(QualifierKey.AnyKey) ++ (if qualifiers.isEmpty then Set(QualifierKey.Default) else Set.empty)
+    rt.decorators
+      .filter(i => i.delegate.requiredKeys.subsetOf(keys) && Assignable.any(types.toSeq.map(rt.types.decorates(_, i.delegate.tpe))).isYes)
       .sortBy(i => (i.priority, i.id))
       .map(_.bean)
 
@@ -461,6 +629,9 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
     AnnotatedTypeImpl(descriptor, rt.types.ofClass(descriptor).toSet, rt.typeLevel(descriptor))
 
   def getInjectionTargetFactory[T](annotatedType: AnnotatedType[T]): InjectionTargetFactory[T] = InjectionTargetFactoryImpl[T](rt, annotatedType)
+
+  def createInterceptionFactory[T](context: CreationalContext[T], descriptor: ClassDescriptor[T]): InterceptionFactory[T] =
+    InterceptionFactoryImpl[T](rt, descriptor.tpe, rt.proxies.productPlan(descriptor.tpe), CreationalContextImpl.of(context))
 
   def bootstrapMode: BootstrapMode = rt.mode
 

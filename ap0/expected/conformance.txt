@@ -7,10 +7,10 @@ C1 bean Ap0Extension types=[Any, Greeter] qualifiers=[@Default, @Named(value="gr
 C1 bean AsyncObservers types=[Any, AsyncObservers, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
 C1 bean AuditLog types=[Any, AuditLog, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
 C1 bean Config types=[Any, AutoCloseable, Connection, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
-C1 bean Config types=[Any, Clock, Object] qualifiers=[@Default, @Named(value="clock"), @Qualifiers.Any] scope=Dependent name=clock
+C1 bean Config types=[Any, CharSequence, Comparable[String], Constable, ConstantDesc, Object, String] qualifiers=[@Default, @Named(value="db"), @Qualifiers.Any] scope=Dependent name=db
+C1 bean Config types=[Any, Clock, InstantSource, Object] qualifiers=[@Default, @Named(value="clock"), @Qualifiers.Any] scope=Dependent name=clock
 C1 bean Config types=[Any, Config.type, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
 C1 bean Config types=[Any, DatabaseUrl] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
-C1 bean Config types=[Any, Object, String] qualifiers=[@Default, @Named(value="db"), @Qualifiers.Any] scope=Dependent name=db
 C1 bean EuWarehouse types=[Any, EuWarehouse, Object, Warehouse] qualifiers=[@Qualifiers.Any, @Region(code = Str(eu), note = Str(Frankfurt))] scope=Dependent
 C1 bean FastGateway types=[Any, FastGateway, Object, PaymentGateway] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent alternative
 C1 bean InMemoryOrders types=[Any, InMemoryOrders, Object, OrderRepository] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent

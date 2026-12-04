@@ -1,0 +1,136 @@
+E-C34, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 (3.10.1 for the
+second verification), Git Bash and PowerShell. Scala EE Reflection 0.1.0-SNAPSHOT from master 5345ed4 in a private Ivy
+home, as in E-C26 to E-C33; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C3 milestone M4 (architecture document 18.6): the budgets of 17.6 re-measured with phase C3's state, which
+builds every module with signature skeletons (E-C30 F11); the profile of the native bootstrap, one optimisation of the
+resolver and of producer bean types; `cdiValidate` of ap0/synth; the full verification with Scala 3.9.0 and 3.10.1.
+
+== 1. Bootstrap budgets of 17.6 with phase C3's state ==
+Commands as in E-C29: sbt "ap0Synth/writeClasspath"; scripts/measure-synth.sh jvm (five cold processes, medians);
+native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata -o target/native/synth synth.Measure (PowerShell,
+45.6 s; 10,132 types, 9,824 fields, 46,036 methods reachable; E-C29: 9,915, 9,538, 45,118; no metadata file; the
+executable 23.76 MiB); scripts/measure-synth.sh native.
+
+1a. Before the optimisation (the state of M3):
+  jvm registry-ms median=125.4 runs=[124.7 125.2 125.4 126.8 127.0 ]
+  jvm bootstrap-cold-ms median=567.9 runs=[552.3 553.5 567.9 572.8 573.5 ]
+  jvm bootstrap-cold-incl-registry-ms median=693.3 runs=[679.4 680.2 693.3 698.0 698.2 ]
+  jvm first-get-ms median=4.5 runs=[4.2 4.4 4.5 4.5 4.9 ]
+  jvm first-event-to-100-observers-ms median=27.1 runs=[26.0 26.9 27.1 28.1 31.5 ]
+  jvm heap-after-bootstrap-mb median=10.6 runs=[10.6 10.6 10.6 10.6 10.6 ]
+  jvm bootstrap-warm-median-ms median=16.2 runs=[15.6 15.9 16.2 16.4 19.9 ]
+  native registry-ms median=2.6 runs=[2.6 2.6 2.6 2.7 2.8 ]
+  native bootstrap-cold-ms median=18.2 runs=[18.0 18.0 18.2 18.7 18.7 ]
+  native bootstrap-cold-incl-registry-ms median=20.8 runs=[20.6 20.7 20.8 21.4 21.5 ]
+  native first-event-to-100-observers-ms median=20.7 runs=[19.2 20.6 20.7 21.0 21.2 ]
+  native heap-after-bootstrap-mb median=5.5 runs=[5.5 5.5 5.5 5.5 5.5 ]
+  native bootstrap-warm-median-ms median=5.6 runs=[5.4 5.6 5.6 5.6 5.8 ]
+A second series of the same image: native bootstrap-cold-incl-registry-ms median=20.8 runs=[20.6 20.8 20.8 20.9 20.9 ].
+
+Against phase C1's state, both images built against 5345ed4 and run alternately nine times each (the C1 image of
+E-C29, `19aef36`), bootstrap-cold-incl-registry-ms sorted:
+  C1 code, Reflection 5345ed4 [19.7 20.0 20.0 20.1 20.3 20.4 20.6 20.8 20.8 ] median=20.3
+  C3 code, Reflection 5345ed4 [20.9 20.9 21.0 21.3 21.4 21.7 21.7 22.1 22.4 ] median=21.4
+So phases C2 and C3 together added about 1.1 ms of cold native work (phase C2 alone: 0.4 ms, E-C29).
+
+1b. The profile. Phase timings of the native image (-Dcom.anjunar.scalaee.cdi.timings=true, the cold bootstrap): the
+growth sat in two places. The resolver index cost 1.4 ms (E-C29: 1.2 to 1.3 in phase C2, 1.1 to 1.2 in phase C1):
+since M1 it walked every bean type twice, once for the class-symbol index (`flatMap` into tuples, then `groupMap`) and
+once for the bean types without a class symbol (unions, structural types), and `compute` grouped the index entries of
+a key by bean again on every query. And producer methods computed the supertypes of their result type twice (once to
+test for C129, once for the bean types), each through `typeInfo`.
+
+1c. The optimisation (no change of behaviour; the suites stayed at 142 and 61 with identical lines):
+  * Resolver: one pass over every bean type into a `mutable.HashMap[SymbolId, ArrayBuffer]` (initial capacity 2: most
+    keys have one or two beans) and a buffer of the bean types without a class symbol; `candidates` folds the answers
+    per bean in one pass over the key's entries (a `Yes` spares the rest). The maps are read-only once built; the
+    resolver is published through a volatile field of the runtime (Runtime.scala).
+  * Bootstrap.producer: the result type's supertypes are computed once and serve both the C129 test and the bean types.
+
+1d. After the optimisation, the final state:
+  jvm registry-ms median=123.9 runs=[121.1 122.1 123.9 125.1 129.7 ]
+  jvm bootstrap-cold-ms median=550.5 runs=[546.3 547.9 550.5 556.6 558.5 ]
+  jvm bootstrap-cold-incl-registry-ms median=674.4 runs=[669.0 671.4 674.4 680.6 686.2 ]
+  jvm first-get-ms median=4.5 runs=[4.0 4.4 4.5 4.5 4.6 ]
+  jvm first-event-to-100-observers-ms median=27.9 runs=[25.7 27.4 27.9 29.1 29.5 ]
+  jvm heap-after-bootstrap-mb median=10.6 runs=[10.6 10.6 10.6 10.7 10.7 ]
+  jvm bootstrap-warm-median-ms median=14.1 runs=[13.4 13.7 14.1 15.2 16.2 ]
+  (machine load 12 % before the series, Win32_Processor)
+  native registry-ms median=2.6 runs=[2.6 2.6 2.6 2.9 3.0 ]
+  native bootstrap-cold-ms median=17.0 runs=[16.9 17.0 17.0 17.5 18.1 ]
+  native bootstrap-cold-incl-registry-ms median=19.8 runs=[19.5 19.6 19.8 20.1 21.1 ]
+  native first-get-ms median=0.0 runs=[0.0 0.0 0.0 0.1 0.1 ]
+  native first-event-to-100-observers-ms median=18.8 runs=[17.7 17.8 18.8 19.3 19.4 ]
+  native heap-after-bootstrap-mb median=6.0 runs=[6.0 6.0 6.0 6.0 6.0 ]
+  native bootstrap-warm-median-ms median=5.0 runs=[4.9 5.0 5.0 5.1 5.2 ]
+An intermediate image (the one-pass index with default buffers) measured native 19.5 [19.1 19.4 19.5 19.6 19.8],
+warm 4.9, heap 6.0 MB; on the JVM 681.9 ms cold, warm 14.1, heap 10.8 MB. The buffers of capacity 2 bring the JVM
+heap back to 10.6 MB.
+
+Alternation after the optimisation, nine runs each, sorted:
+  C1 code, Reflection 5345ed4 [20.3 20.4 20.5 20.6 20.7 20.7 21.1 21.1 21.1 ] median=20.7
+  C3 code optimised           [19.9 20.2 20.3 20.3 20.3 20.4 20.5 20.7 20.8 ] median=20.3
+  C1 code, Reflection 5345ed4 [19.8 19.9 20.0 20.0 20.2 20.2 20.4 20.4 20.4 ] median=20.2
+  C3 code final               [19.9 20.0 20.0 20.0 20.1 20.1 20.1 20.2 26.6 ] median=20.1
+
+Phase timings of the final image, three cold runs (timings-final.txt):
+  discovery and ProcessAnnotatedType (1010 types)   5.7  5.3  5.3 ms
+  bean definitions and their events                 9.2  9.2  9.8 ms (of which interception wiring 0.1 to 0.2)
+  resolver index                                    0.6  0.6  0.6 ms
+  validation (injection points, cycles)             1.1  1.1  1.2 ms
+  bootstrap-cold-incl-registry                     20.0 19.2 20.0 ms
+
+1e. Signature skeletons (F11). ap0/synth's type documents are small: type-infos=10, type-bytes=977 for the 2,112
+classes of ap0-synth, 6 and 537 for the API, 2 and 271 for scala-ee-annotation (reflectionGenerate's summary lines).
+synth's producers return described classes, so no `typeInfo` is decoded while its bootstrap runs; F11's one-time decode
+of every module's type document does not show in these numbers. Its cost grows with the type documents of an
+application whose producers return undescribed library classes; it is paid once, at the first such question.
+
+1f. Heap. The native heap after the bootstrap moved from 5.5 to 6.0 MB; every native value recorded so far (E-C13 to
+E-C29) has no variance and is a multiple of 0.5 MB, so the native number counts heap in whole chunks and the step is
+one chunk. The JVM's number, exact to 0.1 MB, is 10.6 MB as in E-C29. 17.6 sets no heap budget.
+
+                                    E-C23 (C1)  E-C29 (C2)  C3 before  C3 final   budget
+  JVM bootstrap-cold-incl-registry  687.1       677.5       693.3      674.4      750
+  JVM bootstrap-warm-median-ms      14.2        15.6        16.2       14.1       100
+  native bootstrap-cold-incl-reg.   19.6        20.4        20.8       19.8       20
+  native, alternated with C1        -           20.4 / 20.0 21.4 / 20.3 20.1 / 20.2 -
+  cdiValidate cold                  775 ms      785 ms      -          792 ms     5 s
+  cdiValidate on a cache hit        16 ms       24 ms       -          35 ms      0.5 s
+
+== 2. cdiValidate of ap0/synth (budget 4 of 17.6) ==
+Fresh action cache (synth-a.log): "summary level=application beans=1110 errors=0 warnings=0 bootstrap-ms=617",
+"cdiValidate[ap0-synth]: forked JVM in 792 ms, exit 0" (E-C29: 609 and 785 ms). Again with the same cache and
+-Dsbt.task.timings=true (synth-a-hit.log): "ap0Synth / cdiValidate : 35 ms" (E-C29: 24 ms). Budgets 5 s and 0.5 s:
+met.
+
+== 3. Findings ==
+F1  Every budget of 17.6 is met with phase C3's state after the optimisation: the native bootstrap 19.8 ms against the
+    budget of 20 ms, and in alternation with phase C1's image no slower than phase C1 (20.1 against 20.2). Phase C2's
+    0.4 ms over the budget (E-C29, Q-C16) are recovered; Q-C16's working assumption (keep 20 ms) holds without the
+    exception it accepted. The headroom is small (0.2 ms on this day); the build-time bootstrap of phase C5 remains the
+    structural answer.
+F2  The resolver's index had been built in two passes since M1; one pass with small buffers saves 0.8 ms natively
+    (1.4 to 0.6 ms) and brings the warm JVM bootstrap from 16.2 to 14.1 ms.
+F3  Signature skeletons cost ap0/synth nothing measurable: its type documents are under 1 KB and its bootstrap decodes
+    none. An application whose producers return undescribed library classes pays F11's decode once; no budget covers it.
+
+== 4. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, the final state of phase C3 (private Ivy home with
+5345ed4).
+Scala 3.9.0, 410 s:
+   82 lines as expected (conformance program, JVM)
+   summary classes=381 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=142 failed=0 negative=61 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   30 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   204 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+Scala 3.10.1 (SCALA_EE_SCALA_VERSION=3.10.1, another fresh cache), 245 s: the same lines, but the plugin step "left
+out: the plugin and the published artifacts are built with Scala 3.9.0, not 3.10.1", as in phases C1 and C2;
+classes=381 forbidden=0; T summary conformance=142 failed=0 negative=61 failed=0; 30 link-check lines; 82 and 204
+native lines; "verify-ap0: every check passed (with the native image)".

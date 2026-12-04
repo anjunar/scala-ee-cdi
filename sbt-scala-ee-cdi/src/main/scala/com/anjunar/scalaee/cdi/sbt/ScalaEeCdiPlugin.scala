@@ -20,7 +20,9 @@ import com.anjunar.scalaee.reflection.sbt.ScalaEeReflectionPlugin
   * bootstrap as at run time, in validation mode. It is cached by sbt 2's action cache on the content hashes of that
   * class path and the settings, so a second run over the same classes is a cache hit (A-C3). In an application module
   * `test`, `package` and `run` depend on it (`cdiValidateOn`); a library module gets definition checks only and runs it
-  * on request.
+  * on request. A client of sbt's build server (an IDE) gets its problems as diagnostics, can have its compile validated
+  * (`bspCompile` in `cdiValidateOn`), and runs the application on the Runtime class path, validated first (12.4,
+  * [[CdiBuildServer]]).
   */
 object ScalaEeCdiPlugin extends AutoPlugin:
 
@@ -29,10 +31,17 @@ object ScalaEeCdiPlugin extends AutoPlugin:
 
   object autoImport:
     val cdiApplication = settingKey[Boolean]("Marks the module that assembles a deployment: only there are deployment problems checked (12.4, Q-C3).")
-    val cdiValidateOn  = settingKey[Set[String]]("Tasks of an application module that depend on cdiValidate: test, package, run (Q-C3).")
+    val cdiValidateOn = settingKey[Set[String]](
+      "Tasks of an application module that depend on cdiValidate: test, package, run (Q-C3); bspCompile adds it to an IDE's build (12.4)."
+    )
     val cdiStrict      = settingKey[Boolean]("Warnings fail cdiValidate.")
-    val cdiValidate = taskKey[Vector[String]]("Validates the deployment in a forked JVM (12.5); cached on the content of the run-time class path.")
+    val cdiValidate = taskKey[Vector[String]](
+      "Validates the deployment in a forked JVM (12.5), cached on the content of the run-time class path; logs the problems and publishes them to a build server client (12.4)."
+    )
     val cdiReport   = taskKey[File]("Writes the deployment report of a validation bootstrap: diagnostics and beans (12.4).")
+    val cdiProxyShapes = settingKey[Seq[Seq[String]]](
+      "Client proxy shapes known only at application assembly (7.2, 12.4): lists of trait names, or one class name; passed to Reflection's reflectionProxyShapes."
+    )
 
     // Resolution of the container.
     val cdiVersion = settingKey[String]("Version of scala-ee-cdi-api, -runtime and -validator; the plugin's own by default.")
@@ -48,15 +57,35 @@ object ScalaEeCdiPlugin extends AutoPlugin:
 
   import autoImport.*
 
-  override def projectSettings: Seq[Setting[?]] = dependencySettings ++ Seq(
+  /** The validator's exit code and lines: the cached part of `cdiValidate`. */
+  private val cdiValidation = taskKey[(Int, Vector[String])]("The validator's exit code and lines, cached on the content of the run-time class path.")
+
+  /** Reflection's generator option for the skeletons of classes that occur only in signatures (RR-8, Refl. Q-7): the
+    * supertypes of a producer's result type are bean types (4.2, 5.3). Passed until Reflection's 6a-T makes it the
+    * default (E-C30 F1); a build that enables only Reflection's plugin, as this build's suites do, adds these settings.
+    */
+  val signatureSkeletons: Seq[Setting[?]] =
+    import ScalaEeReflectionPlugin.autoImport.{Reflect, ReflectTest, reflectionGeneratorOptions}
+    Seq(
+      Reflect / reflectionGeneratorOptions ++= Seq("--signature-skeletons", "true"),
+      ReflectTest / reflectionGeneratorOptions ++= Seq("--signature-skeletons", "true")
+    )
+
+  override def projectSettings: Seq[Setting[?]] = dependencySettings ++ signatureSkeletons ++ Seq(
     cdiApplication := false,
     cdiValidateOn  := Set("test", "package", "run"),
     cdiStrict      := false,
+    // Combinations of traits that no class requests, for synthetic beans of a normal scope or a normal scope an
+    // extension declares (7.2); Reflection registers them with their generated proxy classes in this module.
+    cdiProxyShapes := Nil,
+    ScalaEeReflectionPlugin.autoImport.reflectionProxyShapes ++= cdiProxyShapes.value,
     // The class path the application runs with, the module's own JAR included, as sbt has already content-hashed it.
     // Reflection's second pass compiles against that JAR anyway; hashing the class directories again cost 436 ms per
     // cache hit for the synthetic module (E-C13). `packageBin` must therefore never depend on cdiValidate (E-C11).
     cdiRuntimeClasspath := Def.uncached((Runtime / fullClasspath).value.map(_.data).distinctBy(_.id).toVector),
-    cdiValidate := {
+    // The forked run is cached and never fails; cdiValidate logs and publishes its lines on every run, also on a cache
+    // hit, and fails afterwards, so that a client of sbt's build server gets the problems again (12.4, E-C37).
+    cdiValidation := {
       val s           = streams.value
       val c           = fileConverter.value
       val module      = name.value
@@ -70,8 +99,19 @@ object ScalaEeCdiPlugin extends AutoPlugin:
       val t0            = System.nanoTime()
       val (code, lines) = CdiValidatorRunner.run((classpath ++ validator).map(c.toPath).distinct, args)
       val ms            = (System.nanoTime() - t0) / 1000000
-      lines.foreach(CdiValidatorRunner.log(s.log, _))
       s.log.info(s"cdiValidate[$module]: forked JVM in $ms ms, exit $code")
+      (code, lines)
+    },
+    cdiValidate := Def.uncached {
+      val s             = streams.value
+      val c             = fileConverter.value
+      val module        = name.value
+      val (code, lines) = cdiValidation.value
+      val analysis      = (Compile / compile).value
+      val reporter      = (Compile / compile / bspReporter).value
+      lines.foreach(CdiValidatorRunner.log(s.log, _))
+      val files = CdiBuildServer.publish(reporter, analysis, c, CdiBuildServer.locate(lines, analysis, c))
+      if files > 0 then s.log.debug(s"cdiValidate[$module]: diagnostics published for $files source files")
       if code != 0 then
         val errors = lines.filter(l => l.contains(" error ") || l.startsWith("crash"))
         throw new MessageOnlyException(s"cdiValidate failed for $module:\n  " + (errors :+ lines.lastOption.getOrElse("")).mkString("\n  "))
@@ -93,8 +133,29 @@ object ScalaEeCdiPlugin extends AutoPlugin:
     // products, which are `packageBin` when sbt 2 exports JARs, so a dependency of `packageBin` on `cdiValidate` (whose
     // class path needs the second pass) is a cycle; behind `taskDyn` sbt does not detect it and waits forever (E-C11).
     Compile / Keys.`package` := Def.uncached((Compile / Keys.`package`).dependsOn(validateBefore("package")).value),
-    Compile / run            := (Compile / run).dependsOn(validateBefore("run")).evaluated
-  )
+    Compile / run            := (Compile / run).dependsOn(validateBefore("run")).evaluated,
+    // A build server client's compile of the module (BSP `buildTarget/compile`): validated only when cdiValidateOn
+    // names bspCompile, since an IDE's edit-compile cycle should pay nothing either (Q-C3); its problems then fail the
+    // target's compile and are published as diagnostics (12.4, E-C37). Nothing depends on this task, so it can depend on
+    // the class path cdiValidate needs without a cycle.
+    Compile / bspBuildTargetCompileItem := Def.uncached {
+      val status = (Compile / bspBuildTargetCompileItem).value
+      val valid  = validationFor("bspCompile").value
+      if status == CdiBuildServer.StatusOk && !valid then CdiBuildServer.StatusError else status
+    },
+    // A build server client's run (BSP `buildTarget/run`) and the JVM environment an IDE runs a main class in
+    // (`buildTarget/jvmRunEnvironment`): sbt computes both from `Compile / fullClasspath`, which lacks the container
+    // (scala-ee-cdi-runtime is a Runtime dependency, 12.1), so the program failed with "No CDIProvider found" (E-C37).
+    // sbt's own definitions, evaluated in Runtime, take `Runtime / fullClasspath`, as `run` does, and inherit everything
+    // else from Compile; the run validates first, as `run` does.
+    Compile / bspBuildTargetRun := (Runtime / bspBuildTargetRun).dependsOn(validateBefore("run")).evaluated,
+    Compile / run / bspBuildTargetJvmEnvironmentItem := Def.uncached((Runtime / run / bspBuildTargetJvmEnvironmentItem).value)
+  ) ++ bspRunInRuntime
+
+  /** sbt's definitions of the BSP run and of the run's JVM environment, in Runtime (above). */
+  private def bspRunInRuntime: Seq[Setting[?]] =
+    val keys: Set[sbt.internal.util.AttributeKey[?]] = Set(bspBuildTargetRun.key, bspBuildTargetJvmEnvironmentItem.key)
+    inConfig(Runtime)(sbt.internal.server.BuildServerProtocol.configSettings.filter(s => keys.contains(s.key.key)))
 
   /** The container of the plugin's version: api on the compile class path, runtime on the run-time class path, the
     * validator in `CdiTool` (12.1).
@@ -124,6 +185,12 @@ object ScalaEeCdiPlugin extends AutoPlugin:
   private def validateBefore(task: String): Def.Initialize[Task[Unit]] = Def.taskDyn {
     if cdiApplication.value && cdiValidateOn.value.contains(task) then Def.task { val _ = cdiValidate.value }
     else Def.task(())
+  }
+
+  /** Whether `cdiValidate` passes, for an application module whose `cdiValidateOn` names `task`; `true` otherwise. */
+  private def validationFor(task: String): Def.Initialize[Task[Boolean]] = Def.taskDyn {
+    if cdiApplication.value && cdiValidateOn.value.contains(task) then Def.task(cdiValidate.result.value match { case Result.Value(_) => true; case Result.Inc(_) => false })
+    else Def.task(true)
   }
 
 /** Runs the validator in a forked JVM, as Reflection's generator runner does: a Java argument file avoids the Windows

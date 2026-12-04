@@ -1,0 +1,111 @@
+E-C32, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash. Scala EE
+Reflection 0.1.0-SNAPSHOT from master 5345ed4 in a private Ivy home, as in E-C26 to E-C31; the owner's ~/.ivy2/local
+was left unchanged.
+
+What: phase C3 milestone M2 (architecture document 18.6): decorators (9.4, S ch. 20) on Reflection's generated proxies.
+
+== 1. What was built ==
+API (scala-ee-cdi-api):
+  * cdi.decorator: `@Decorator` (@reflect @notInherited, bean-defining), `@Delegate` (@reflect @notInherited
+    @proxiedParameter: the parameter's trait registers its proxy shape at build time, RR-22).
+  * cdi.inject: `@Decorated` (a qualifier, beside `@Intercepted`, as Jakarta has it in jakarta.enterprise.inject).
+  * spi.BeanManager: `resolveDecorators(types, qualifiers*)` (S §11.3.12).
+Runtime (scala-ee-cdi-runtime):
+  * Decoration.scala (new): `DecoratorInfo` (bean, delegate injection point, decorated types, priority, delegate
+    shape, implemented members); `Decorators` (the ordered decorators of a bean and the route of a member from a
+    position, cached); `Decoration` (one per instance: decorator instances, target, delegate handlers); `Gate` and
+    `Decorating`, the first and the last element of a decorated member's interceptor list.
+  * Bootstrap: discovery adds `registry.annotatedWith[Decorator]` and reports abstract decorators (C131), which
+    discovery would otherwise skip; decorator classes are defined after interceptor classes and before beans
+    (`defineDecorator`, C131); each managed bean is bound after its interception is wired (`decorate`,
+    `bindDecorators`: S §20.3.1 through `Types.decorates`, the delegate's qualifiers, priority order; the form; C206,
+    C304; C204 when the binding is not decidable); a business method's chain is also keyed by the ids of the trait
+    methods it implements, which a delegate reports; validation skips the delegate injection point; `@Decorated
+    Bean[?]` only in decorators (C128 elsewhere).
+  * Types: `decorates(beanType, delegateType)`, the position rules of S §20.3.1 as a third mode of `Positions`.
+  * Model: `InjectionPointImpl.isDelegate`, `Target.ToDelegate`; the injection target creates the decorators right
+    after the instance; the delegating form wraps with interceptors and decorators; destruction unregisters them.
+  * Runtime: `createDecorator` (a dependent object of the decorated instance's creational context, with the delegate
+    and the decorated bean in its own context), the decoration registry by identity, `resolveDecorators`.
+  * Provider: the deployment report names "decorated by <decorators>" and, without interceptors, the form.
+Codes: C131 (definition error), C206 (deployment problem: S §20.3 makes a final decorated method a deployment
+problem), C304 (warning).
+
+How a call runs (S4 instance with interceptors and one decorator):
+  application -> generated override -> [Gate, BusinessInterceptor(outer, inner), Decorating(Doubling.count)]
+  Doubling.count -> delegate proxy (newTargetless, handler: next decorator after position 0, else the instance)
+  -> mark the instance on this thread -> dispatcher call Counting.count on the instance -> generated override
+  -> Gate finds the mark, clears it, InvocationContext.proceedToTarget() -> TracedCounter.count (the class's own)
+Delegating form: the delegate calls the wrapped instance directly; no gate.
+
+== 2. Tests ==
+Command: sbt "tests/run", lines compared with scala-ee-cdi-tests/expected.txt.
+Result: T summary conformance=138 failed=0 negative=58 failed=0 (128 and 54 after M1).
+The ten new conformance checks:
+  S §20.2, §20.4, 9.4 ok decorators by priority, each delegate calling the next decorator that implements the member,
+    then the bean: (Vector(polite#1 decorates PlainGreeting),HELLO DEAR ANN FROM PLAIN,Vector(shouting ann, polite#1 ann))
+  S §20.4, ADR-C09 ok a member the first decorator forwards with export reaches the next decorator that implements it:
+    polite plain
+  S §20.4, ADR-C17 ok each decorated instance has decorator instances of its own, destroyed with it: Vector(shouting
+    bob, polite#2 bob, polite#2 destroyed)
+  S §11.3.12 ok BeanManager.resolveDecorators lists the decorators that apply, in order: Vector(Shouting, Polite)
+  S §20.3, 7.2, 9.4 ok a normal-scoped bean is decorated behind its client proxy, once per contextual instance: (HI DEAR
+    CY,HI DEAR DI,Vector(polite#1 decorates SharedGreeting, shouting cy, polite#1 cy, shouting di, polite#1 di))
+  S §20.2, §20.4, 9.4 ok on an S4 instance the interceptors run first, then the decorator, whose delegate reaches the
+    class's own method: (8,Vector(outer count(3), inner#1 count, doubling 3))
+  S §20.4, Q-C15 ok self-invocation inside the class's own method is intercepted and decorated again: (18,Vector(outer
+    twice(3), inner#1 twice, outer count(3), inner#1 count, doubling 3, outer count(8), inner#1 count, doubling 8))
+  S §20.3.1 ok a decorator applies where its delegate type accepts a bean type: an actual argument only itself, a
+    variable every argument: ([<string a>],<int 1>)
+  S §20.3 ok the delegate's qualifiers select the beans a decorator applies to: (HEY x!,hello y from plain)
+  S 9.4, 12.4 ok the deployment report names each decorated bean's decorators and how they apply: (Vector(),
+    Vector(PlainGreeting decorated by Shouting, Polite through a trait proxy [Greeting], SharedGreeting
+    @ApplicationScoped class proxy [SharedGreeting] decorated by Shouting, Polite through its subclass, TracedCounter
+    intercepted by its subclass decorated by Doubling))
+The four new negative cases, each without a cascade:
+  N C131 ok decorator without a @Delegate injection point (S §20.1.1) bootstrap=[C131] validate=[C131]
+  N C131 ok abstract decorator (ADR-C09) bootstrap=[C131] validate=[C131]
+  N C206 ok decorated method that is final in a class decorated through its intercepted subclass (S §20.3)
+    bootstrap=[C206] validate=[C206]
+  N C304 ok decorator matching an object, which is not decorated, warning (4.1, 9.4) bootstrap=started validate=[C304]
+
+Scripted test cdi/normal-scopes, extended: the library declares `trait Pricer` and the decorator `Discount(@Delegate
+pricer: Pricer)`; the application's `@Singleton class ListPricer extends Pricer` requests no proxy, so it is decorated
+through a delegating proxy over [lib.Pricer], the shape the library's `@Delegate` registered. The report line
+  bean managed bean app.ListPricer [ListPricer, Pricer, Object, Any] decorated by Discount through a trait proxy [lib.Pricer]
+and the output "now=42 calls=1,2 [timed total] total 3 price 19" (10 * 2 - 1). Result: [info] + cdi/normal-scopes.
+
+Link check: `com.anjunar.scalaee.cdi.decorator.Decorator` and `Delegate` added to the annotations it looks up on the
+JVM, Node.js and Scala Native (28 lines before, 30 now).
+
+== 3. Findings ==
+F1  Reflection generates an intercepted subclass (S4) only for a class that requests proxies. A plain decorated
+    `@Dependent` or `@Singleton` class requests none, so it is decorated through the delegating form over its traits
+    (if that combination is registered) or over the delegate types, which `@Delegate` registers in the decorator's
+    module, also across modules. Such a bean cannot be injected through its class (C205), as for interception (9.1).
+    `@Decorator` therefore carries no `@proxied`: a request there would give the decorator class itself proxy forms it
+    never uses (RR-30, E-C28 F4). The architecture document said `@proxied` on `@Decorator`; corrected in 12.3.
+F2  The delegate's call of an S4 instance needs `proceedToTarget`, which only an interceptor has; the gate gets it
+    from the generated override's first interceptor with a thread-local mark, as Reflection's documentation of
+    `proceedToTarget` describes. The mark is set only for members the instance intercepts (`BeanInterception.
+    intercepts`), so it can never outlive the call; a final decorated method on S4 is C206 for the same reason.
+F3  An `export` forwarder of a decorator counts as an implementation and forwards to the next decorator: the result
+    is the one S §20.4 prescribes for a member the decorator does not implement.
+F4  A run of `scripts/verify-ap0.sh` that is stopped while sbt writes its cache leaves that SBT_LOCAL_CACHE unusable
+    (the next load of the build: "ClassNotFoundException: com.anjunar.scalaee.cdi.sbt.ScalaEeCdiPlugin$"); a fresh
+    cache directory loads. Lesson for the handover: never reuse the cache of a stopped run.
+
+== 4. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native (Scala 3.9.0), 276 s:
+   82 lines as expected (conformance program, JVM)
+   summary classes=376 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=138 failed=0 negative=58 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   30 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   197 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+The decorators run in the native image as on the JVM: the test suites' native image prints the same 197 lines, the
+ten decorator checks and the four negative cases among them.
