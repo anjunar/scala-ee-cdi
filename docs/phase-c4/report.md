@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-04 |
 | Phase | C4 of the roadmap (architecture document 18.1), working plan 18.7, milestones M1 to M4 |
-| Commits | None yet: the owner commits (CLAUDE.md); the work is in the working tree on `master` after `19aef36`, together with phases C2 and C3 |
+| Commits | `d839397` on `master` (2026-12-04), together with phases C2 and C3; not pushed |
 | Builds on | Scala EE Reflection 0.1.0-SNAPSHOT `5345ed4` (phase 4, generated proxies, ABI 4), published from a clone into a private Ivy home, as for phases C2 and C3; CI pins `fc08cd7`. Reflection's RR-12 (source positions) is planned for its phase 6a-P and not built at `fc08cd7` |
 | Evidence | E-C35 to E-C38 (`docs/evidence/`), Appendix A of the architecture document |
 | Result | Every deliverable of 18.1 built but source positions of members, which wait for Reflection's RR-12 (section 1); the acceptance criteria of 18.2 met on Windows on the JVM and in a native image, with the exception of section 2 (the Linux CI run). Every budget of 17.6 is met; phase C4 costs the native bootstrap nothing measurable (section 3) |
@@ -68,7 +68,7 @@ Deviations from the working plan (18.7): source positions of members are not bui
 1. **Publish Reflection `5345ed4` or later into the local Ivy repository.** Phases C2 to C4 consume it from a private Ivy home; a build with the owner's Ivy repository, which still holds `f40e476`, does not compile them.
 2. **Q-C16, the native bootstrap budget.** Met (19.7 ms); phase C4 added nothing measurable. The working assumption (keep 20 ms until phase C5's build-time bootstrap) holds.
 3. **The Linux CI run**, for phases C1 to C4: every check is green on Windows; the workflow runs on Linux and Windows when the owner pushes.
-4. **Nothing is committed.** Phases C2 to C4 are in the working tree on `master` after `19aef36`; the owner commits.
+4. **Committed, not pushed.** Phases C2 to C4 are in `d839397` on `master`; the owner pushes.
 5. Upstream, for Reflection (14): RR-12 (source positions for build-time tools, its phase 6a-P) for the positions of members in diagnostics; RR-28 to RR-33 stay open. For sbt (not a requirement of this project): its BSP run and JVM environment take `Compile / fullClasspath` instead of the Runtime class path `run` uses (E-C37 F4); the plugin corrects it for its modules.
 6. Not built and left for later phases: `Interceptor[T]` metadata (S §5.5.8), `getProducerFactory`, `createInjectionPoint` and the invokers of S ch. 10; the build-time bootstrap (phase C5); the runtime on Scala.js and Scala Native (after 1.0, N-C7).
 

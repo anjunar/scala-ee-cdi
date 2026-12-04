@@ -1,0 +1,73 @@
+E-C40, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash and PowerShell
+(native-image). Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08 in the private Ivy home of E-C39; the owner's
+~/.ivy2/local was left unchanged.
+
+What: phase C5 milestone M2 (architecture document 18.8, 10.6): CDI 4.1's method invokers (S ch. 10, 22).
+
+== 1. What was built ==
+API (scala-ee-cdi-api, cdi.spi): Invoker[T, R] with invoke(instance: Option[T], arguments: Seq[Any]): R;
+InvokerBuilder[I] with withInstanceLookup(), withArgumentLookup(position), build();
+ProcessManagedBean.createInvoker(method: AnnotatedMember): InvokerBuilder[Invoker[X, ?]]; AnnotatedType.constructors,
+methods and properties (S §23.5), taken from M3 because createInvoker takes its member from them.
+Runtime: Invokers.scala (InvokerSite, InvokerBuilderImpl, InvokerImpl); Bootstrap.buildInvoker with the checks of the
+target method and bean (C208, C111), the looked-up parameters as injection points of no bean, resolved in validate()
+after the observers' and disposers', and the reference type of an instance lookup decided there for a normal-scoped
+bean or one intercepted through a delegating proxy; the new code C208 (Codes.InvalidInvoker); Sym.Future.
+No code generation: the call is Method.invoke or Property.get of Reflection's dispatcher on the instance.
+
+== 2. Tests ==
+Command: SBT_LOCAL_CACHE=<fresh> sbt --server -batch "tests/run" (first run after the sources were written):
+  T summary conformance=163 failed=0 negative=69 failed=0 testkit=5 failed=0
+All 22 new lines passed on the first run; the difference to expected.txt was exactly them, and expected.txt was
+updated with them. The conformance lines (S ch. 10):
+  S §10.2 ok an invoker calls the target method on the given instance: Hello Ada!
+  S §10.2.1 ok no instance where the invoker looks none up: IllegalArgumentException
+  S §10.2.1 ok fewer arguments than parameters: IllegalArgumentException
+  S §10.2.1 ok more arguments than parameters: the rest is ignored: Hello Ada!
+  S §10.2.1 ok the target method's exception propagates unchanged: IllegalStateException
+  S §10.2.1 ok a Unit method returns (): ((),Vector(Concierge.touch))
+  S §10.3.1 ok instance and argument lookup; their @Dependent instances are destroyed after the call: (ADA!,Vector(Mark destroyed, Concierge destroyed))
+  S §10.3.1 ok a parameterless def is a target method (10.6): (hi,Vector(Concierge destroyed))
+  S §10.3.1 ok a Future result: the looked-up @Dependent instances are destroyed when it completes (10.6): (Vector(),Some(done!),Vector(Mark destroyed, Concierge destroyed))
+  S §10.3.1 ok instance lookup of a normal-scoped final class: its client proxy, through the trait's declaration (10.6): (1,2)
+  S §10.2.1 ok a given client proxy is a permissible instance: 3
+  S §10.2 ok a call through an invoker is a business method invocation: intercepted: inspected(hi ada)
+  S §10.3.1 ok withArgumentLookup outside the parameters: IllegalArgumentException
+  S §10.3.1 ok build() after the deployment was validated (10.6): IllegalStateException
+The negative lines:
+  N C208 ok invoker for a constructor (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.<init>
+  N C208 ok invoker for a val, which is no method (10.6) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.label
+  N C208 ok invoker for equals, a method of Any other than toString (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.equals
+  N C208 ok invoker for a method the bean class neither declares nor inherits (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.elsewhere
+  N C208 ok invoker whose target bean is an interceptor (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.BoundInterceptor.around
+  N C208 ok instance lookup through a client proxy that implements no declaration of the method (10.6) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Hidden.hidden
+  N C201 ok invoker argument lookup without a bean (S §10.3.1) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.needs(missing)
+  N C202 ok invoker argument lookup with two beans (S §10.3.1) bootstrap=[C202] validate=[C202] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.picks(wheel)
+One compiler warning on the first compile (a type ascription after a tuple pattern, which Scala 3.9 no longer supports)
+was removed before the run.
+
+== 3. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, Scala 3.9.0, first run, passed (365 s):
+   82 lines as expected (conformance program, JVM)
+   summary classes=404 forbidden=0 (forbidden-API scan of the runtime: six classes more than E-C39)
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=163 failed=0 negative=69 failed=0 testkit=5 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   238 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+The native image runs the 22 new lines as the JVM does: Reflection's dispatchers need no reachability metadata for an
+invoker, which is the dispatcher's call.
+
+== 4. Findings ==
+F1 An invoker is Reflection's dispatcher with CDI's lookups around it; nothing is generated (ADR-C02). A call on a
+   contextual reference is a business method invocation: the intercepted target's line shows the interceptor's result.
+F2 A client proxy of a final class implements the class's trait, not the class (7.2). The invoker keeps the target
+   method and the declarations it overrides and dispatches through the first whose class the instance is an instance
+   of; an instance lookup asks for a reference of the first declaration the proxy implements, and none is C208 at
+   validation, as C205 is for an injection point.
+F3 Invoker[T, ?]'s T is the bean class; a client proxy of a final class is no T, so a caller that holds one passes it
+   as Option[T] by a cast (the conformance check "a given client proxy is a permissible instance" does so). Java's CDI
+   has the same T and needs no cast, because its client proxy is a subclass.

@@ -1,52 +1,60 @@
-# Handover: Scala EE CDI at the end of phase C4
+# Handover: Scala EE CDI after part one of phase C5
 
 Working notes for the agent that continues this project. Written on 2026-12-03 by the session that built AP0 and phase
-C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4. The binding sources stay `CLAUDE.md`
-(the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.24); this file collects what they do not say: the state of the
-repository, how the build is worked with, and what was learned on the way. Where it repeats a rule, the rule's own
-document wins.
+C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4 and part one of phase C5. The binding
+sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.25); this file collects what they do
+not say: the state of the repository, how the build is worked with, and what was learned on the way. Where it repeats
+a rule, the rule's own document wins.
 
 ## 1. State
 
 | | |
 |---|---|
-| Branch | `master` only, no other branch, worktree or stash. 17 commits ahead of `origin/master`, none pushed: the owner pushes. **Phases C2 to C4 are not committed**: they are in the working tree after `19aef36`; the owner commits |
-| Architecture document | Draft 0.24; the change log (Appendix C) says what each draft changed |
+| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) is in the working tree, not committed: the owner asks for the commit. Nothing is pushed: the owner pushes |
+| Architecture document | Draft 0.25; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
 | Phase C3 | Built, milestones M1 to M4 (18.6, E-C30 to E-C34): resolution stage 2, decorators, `InterceptionFactory`, the budgets re-measured and met. Report: `docs/phase-c3/report.md` |
 | Phase C4 | Built, milestones M1 to M4 (18.7, E-C35 to E-C38): `@SessionScoped` through a web SPI (7.6), `scala-ee-cdi-testkit` (12.1), `cdiValidate` in IDEs and BSP (12.4), the budgets re-measured and met. Source positions of members wait for Reflection's RR-12. Report: `docs/phase-c4/report.md` |
-| Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 and 3.10.1 (E-C38): checks 1 to 15 of AP0, 147 conformance checks, 61 negative cases and 5 test-kit checks on the JVM and in a native image (214 lines), four scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines) |
-| Reflection consumed | 0.1.0-SNAPSHOT from its `master` `5345ed4` (generated proxies, ABI 4, phase 4), **published from a clone into a private Ivy home** in the scratchpad (`-Dsbt.ivy.home=<scratchpad>/ivy`), because this project must not publish into `~/.ivy2/local`. The owner's `~/.ivy2/local` still holds `f40e476`, against which phases C2 to C4 do not compile. Reflection's `master` is now at `fc08cd7` (phase 6a-X: platforms, Scala Next, CI); CI pins `fc08cd7` and builds it on the runner (E-C26) |
-| Phase C5 | Not begun: the bootstrap at image build time needs Reflection's phase 6 (RR-14) and the owner's decision on Q-C11; benchmarks, API freeze and documentation follow (18.1) |
+| Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 (E-C41) and 3.10.1 (E-C43): checks 1 to 15 of AP0, 175 conformance checks, 72 negative cases and 5 test-kit checks on the JVM and in a native image (253 lines), four scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines) |
+| Reflection consumed | 0.1.0-SNAPSHOT from its `master` `a5ecf08` (generated proxies, ABI 4, phase 4, phases 6a-X and 6a-T; since phase C5 M1, E-C39), **published from a clone into a private Ivy home** in the scratchpad (`-Dsbt.ivy.home=<scratchpad>/ivy-a5`; phases C2 to C4 used `5345ed4` in `<scratchpad>/ivy`), because this project must not publish into `~/.ivy2/local`. The owner's `~/.ivy2/local` still holds `f40e476`, against which phases C2 to C5 do not compile. CI pins `a5ecf08` and builds it on the runner (E-C26, E-C39) |
+| Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two, the bootstrap at image build time, the decision on Q-C11, the API freeze and 1.0, waits for Reflection's phase 6b (RR-14) and the owner |
 
 ## 2. Open items
 
 From the phase reports and the architecture document:
 
-1. **The owner publishes Reflection `5345ed4` or later into `~/.ivy2/local`.** Until then a build with his Ivy repository
-   fails to compile the runtime (no `ProxyFactory.classShape`, `interceptable`, `newIntercepted`, no `TypeAlgebra`).
+1. **The owner publishes Reflection `a5ecf08` or later into `~/.ivy2/local`.** Until then a build with his Ivy repository
+   fails to compile the runtime (no `ProxyFactory.classShape`, `interceptable`, `newIntercepted`, no `TypeAlgebra`), and
+   since phase C5 M1 the test suites need RR-20 and RR-32 of `a5ecf08` (E-C39).
 2. **The first CI run**, on Linux and Windows, for Scala 3.9.0 and 3.10.1 (`.github/workflows/ci.yml`). It runs when the
-   owner pushes; phases C1 to C4 count as complete on Linux only after it. If it fails, the uploaded artifact
-   `verify-ap0-<os>-scala-<version>` holds `target/verify-ap0/`.
-3. **Q-C16, the native bootstrap budget.** Met: 19.8 ms after phase C3 (E-C34), 19.7 ms after phase C4, which adds
-   nothing measurable in alternation with phase C3's image (E-C38). Working assumption (a) stays: keep 20 ms until phase
-   C5's build-time bootstrap. The headroom is small: anything that adds per-bean work must be measured (section 4).
+   owner pushes; phases C1 to C4 and part one of phase C5 count as complete on Linux only after it. If it fails, the
+   uploaded artifact `verify-ap0-<os>-scala-<version>` holds `target/verify-ap0/`.
+3. **Q-C16, the native bootstrap budget.** Met after phases C3 and C4 (19.8 and 19.7 ms, E-C34, E-C38); after part
+   one of phase C5 20.1 ms on a quiet machine, 0.1 ms over, and 0.2 to 0.3 ms more than phase C4's image in
+   alternation (E-C43): Reflection `a5ecf08` costs nothing, part one's code the 0.2 to 0.3 ms, in no particular phase
+   of the bootstrap. Working assumption (a) holds with the exception it accepted after phase C2: 20 ms stays the
+   target until part two's build-time bootstrap takes the run-time bootstrap out of the native start. Measure budgets
+   on a quiet machine and alternate with the previous state's image (section 4): other sessions' builds move a
+   series by more than the effect.
 4. **Upstream, for Reflection (section 14):** RR-28 (S4 through an `@Inject` secondary constructor), RR-29 (class
    proxies across modules), RR-30 (interceptor classes request proxies they never use, E-C28 F4), RR-24 (a member-level
-   annotation index, which would shorten the bootstrap), RR-31 (type information of the primitive wrappers), RR-32
-   (dispatchers for members whose type-parameter bounds mention type parameters), RR-33 (the proxy shape of a type
-   argument, for `InterceptionFactory[T]`), RR-12 (source positions, Reflection's 6a-P; until then a diagnostic in an
-   IDE is placed on the line declaring its class, 12.4). RR-25: Reflection's build still skips the publication of its
-   Scala.js and Scala Native rows; CI lifts it with `set every publish / skip := false`. For sbt, not a requirement:
+   annotation index, which would shorten the bootstrap), RR-31 (type information of the primitive wrappers), RR-33
+   (the proxy shape of a type argument, for `InterceptionFactory[T]`), RR-12 (source positions, Reflection's 6a-P;
+   until then a diagnostic in an IDE is placed on the line declaring its class, 12.4), RR-14 (registry
+   initialisation at image build time, Reflection's phase 6b, which phase C5 part two needs). RR-25:
+   Reflection's build still skips the publication of its Scala.js and Scala Native rows; CI lifts it with
+   `set every publish / skip := false`. For sbt, not a requirement:
    its BSP run and JVM environment take `Compile / fullClasspath`, which the plugin corrects for its modules (E-C37 F4).
 5. **Not built, for later phases:** source positions of members in diagnostics (RR-12), the runtime on Scala.js and
-   Scala Native (after 1.0, N-C7), `Interceptor[T]` metadata, bean metadata through `Instance`,
-   `BeanManager.getProducerFactory`, `createInjectionPoint`, the invokers of S ch. 10.
+   Scala Native (after 1.0, N-C7), bean metadata through `Instance` (only as injection points), the
+   `IllegalStateException` of S §23.6 for a container event's methods called after its observer returned (phase C1
+   report, section 6), the bootstrap at image build time (phase C5 part two, RR-14).
 6. **This build's Scala.js and Scala Native rows** (`annotationJS`, `apiJS`, `annotationNative`, `apiNative`) are
    publishable but not published; nothing consumes them yet.
+7. **The commit of part one of phase C5.** It is in the working tree; the owner asks for the commit (on `master`).
 
-## 3. Repository layout at the end of phase C4
+## 3. Repository layout after part one of phase C5
 
 ```text
 scala-ee-cdi/
@@ -76,9 +84,11 @@ scala-ee-cdi/
 ├── ap0/{lib,app,broken,synth,bench,expected}  the AP0 fixture, its expected lines, the bootstrap and per-call
 │                                      measuring modules
 ├── scripts/                           verify-ap0.sh, forbidden-api.sh, measure-synth.sh, measure-bench.sh
-├── spikes/                            experiments: registry-probe (E-C1), lang-facts, select-overload, bsp-probe (E-C37)
-├── .github/workflows/ci.yml           Linux and Windows, Scala 3.9.0 and 3.10.1, Reflection pinned to fc08cd7
-└── docs/                              ARCHITECTURE.md, phase-c{1,2,3,4}/report.md, evidence/E-C*.txt, this file
+├── spikes/                            experiments: registry-probe (E-C1), lang-facts, select-overload, bsp-probe (E-C37),
+│                                      weld-compare (Weld SE beside Scala EE CDI, its own build, compare.sh, E-C42)
+├── .github/workflows/ci.yml           Linux and Windows, Scala 3.9.0 and 3.10.1, Reflection pinned to a5ecf08
+└── docs/                              ARCHITECTURE.md, differences-from-weld.md, phase-c{1,2,3,4,5}/report.md,
+                                       evidence/E-C*.txt, this file
 ```
 
 ## 4. Working with the build (Windows 11, Git Bash)
@@ -86,9 +96,9 @@ scala-ee-cdi/
 * **sbt** from Git Bash: `sbt --server -batch "<command>" ...`, always with a private action cache
   (`export SBT_LOCAL_CACHE=<a fresh directory in the scratchpad>`): sbt 2 replays cached results, failures included,
   and a fresh cache is what makes a verification trustworthy.
-* **Reflection from the private Ivy home** (until the owner publishes `5345ed4`): every sbt call gets
-  `export SBT_OPTS="-Xmx4g -Xss4M -Dsbt.ivy.home=<scratchpad>/ivy"`; `build.sbt` passes `sbt.ivy.home` on to the scripted
-  builds. To recreate it: clone Reflection with `git clone --no-hardlinks` into the scratchpad, check out `5345ed4` and run
+* **Reflection from the private Ivy home** (until the owner publishes `a5ecf08`): every sbt call gets
+  `export SBT_OPTS="-Xmx4g -Xss4M -Dsbt.ivy.home=<scratchpad>/ivy-a5"`; `build.sbt` passes `sbt.ivy.home` on to the scripted
+  builds. To recreate it: clone Reflection with `git clone --no-hardlinks` into the scratchpad, check out `a5ecf08` and run
   its `publishLocal` there with the same `-Dsbt.ivy.home` (its JVM, Scala.js and Scala Native rows); never against
   `~/.ivy2`.
 * **Full verification**: `scripts/verify-ap0.sh --native`, 5 to 6 minutes; logs in `target/verify-ap0/`. Environment:
@@ -106,19 +116,23 @@ scala-ee-cdi/
   row in the table of 12.5, a negative case. C119 is not assigned; codes are never renumbered.
 * **Evidence**: every experiment gets `docs/evidence/E-Cn-<topic>.txt` (setup, command, output, findings), usually a
   `E-Cn-verify-local.txt` with the verification log, a row in Appendix A, a row in the change log, a draft number.
-  E-C38 is the last; evidence files are records of their day and are not edited afterwards.
+  E-C43 is the last; evidence files are records of their day and are not edited afterwards.
 * **Measuring** (17.5, 17.6): `sbt ap0Synth/writeClasspath`; `scripts/measure-synth.sh jvm`; for native
   `native-image.cmd -cp "$(cat target/native/ap0-synth.cp)" -J-Xmx8g --exact-reachability-metadata -o target/native/synth
   synth.Measure` and `scripts/measure-synth.sh native`; phase timings with `-Dcom.anjunar.scalaee.cdi.timings=true`;
   `cdiValidate` with `-Dsbt.task.timings=true`. Check the processor load first (PowerShell:
   `(Get-CimInstance Win32_Processor).LoadPercentage`): with a browser and Creative Cloud busy (30 to 50 %) the native
   numbers moved by about ±3 ms. To compare two versions, keep both executables or JARs and run them alternately (E-C18,
-  E-C19, E-C23); medians of absolute runs on different days are not comparable. For the per-call cost: `sbt ap0Bench/writeClasspath`,
-  `scripts/measure-bench.sh jvm`, the native image `native-image.cmd -cp "$(cat target/native/ap0-bench.cp)"
-  --exact-reachability-metadata -o target/native/bench bench.Bench`, `scripts/measure-bench.sh native`; each form runs in
+  E-C19, E-C23); medians of absolute runs on different days are not comparable. For the per-call cost:
+  `sbt ap0Bench/writeClasspath`, `scripts/measure-bench.sh jvm`, the native image
+  `native-image.cmd -cp "$(cat target/native/ap0-bench.cp)" --exact-reachability-metadata -o target/native/bench
+  bench.Bench`, `scripts/measure-bench.sh native`; each form runs in
   a process of its own, because one JVM's profile of the earlier forms slowed the later ones threefold (E-C29). To
   separate this build's share of a budget from Reflection's, export a commit with `git archive <commit> | tar -x -C
-  <scratchpad dir>` (no branch, no worktree), build it against either Reflection and run the images alternately (E-C29).
+  <scratchpad dir>` (no branch, no worktree), build it against either Reflection and run the images alternately (E-C29,
+  E-C43). Other sessions on this machine build native images and run benchmarks: let a script wait until the load
+  stays below 10 % for three probes and no `native-image` process runs, then measure; such windows came within
+  minutes, while under load a series of 15 rounds moved from 20 to 50 ms (E-C43 F3).
 * **Reflection is read-only** (CLAUDE.md). To look at its build without touching it: `git log`, `git show <commit>:<path>`,
   or a throw-away `git clone --no-hardlinks` into the scratchpad where only read-only sbt commands run (`projects`,
   `show`), never `publishLocal`, and which is deleted afterwards (E-C22).

@@ -85,6 +85,7 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     case Target.ToDelegate =>
       cc.delegate.getOrElse(throw new IllegalStateException("No delegate for " + ip + ": a decorator is created by the container for the instance it decorates (9.4)"))
     case Target.ToInterceptionFactory(product, plan) => InterceptionFactoryImpl[Any](this, product, plan, cc)
+    case Target.ToValue(value)     => value
     case Target.Unresolved         => throw new UnsatisfiedResolutionException("Unresolved injection point " + ip)
 
   // A delegating interception proxy (9.1) is unwrapped: the container calls the class's own methods on the instance.
@@ -576,12 +577,20 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
   def isMatchingEvent(eventType: Type, eventQualifiers: Set[Annotation], observedType: Type, observedQualifiers: Set[Annotation]): Boolean =
     Assignable.any(rt.types.closure(eventType).map(rt.types.observes(_, observedType))).isYes && keysOf(observedQualifiers).subsetOf(rt.eventKeys(keysOf(eventQualifiers)))
 
+  /** An injection point whose dependency was not resolved, one of `createInjectionPoint` (S §23.3.15) or another
+    * implementation's, is resolved here: an unsatisfied or ambiguous dependency fails now.
+    */
   def getInjectableReference(injectionPoint: InjectionPoint, context: CreationalContext[?]): Any = injectionPoint match
-    case ip: InjectionPointImpl => rt.inject(ip, CreationalContextImpl.of(context), rt.emptyInjectionPoint(ip.tpe))
+    case ip: InjectionPointImpl if ip.target != Target.Unresolved => rt.inject(ip, CreationalContextImpl.of(context), rt.emptyInjectionPoint(ip.tpe))
     case other =>
-      rt.resolver.resolve(other.tpe, rt.required(keysOf(other.qualifiers))) match
+      val required = other match
+        case ip: InjectionPointImpl => ip.requiredKeys
+        case _                      => rt.required(keysOf(other.qualifiers))
+      rt.resolver.resolve(other.tpe, required) match
         case Resolution.Resolved(b) => rt.reference(b, CreationalContextImpl.of(context), other)
-        case r                      => throw new UnsatisfiedResolutionException("Cannot inject " + other.tpe.show + ": " + r)
+        case Resolution.Ambiguous(bs) =>
+          throw new AmbiguousResolutionException("Cannot inject " + other.tpe.show + ": ambiguous, " + bs.map(_.toString).mkString(", "))
+        case r => throw new UnsatisfiedResolutionException("Cannot inject " + other.tpe.show + ": " + r)
 
   def validate(injectionPoint: InjectionPoint): Unit =
     rt.resolver.resolve(injectionPoint.tpe, rt.required(keysOf(injectionPoint.qualifiers))) match
@@ -601,34 +610,74 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
     rt.observerResolver.resolve(eventTypes, keys, async = false, runtimeClass) ++
       rt.observerResolver.resolve(eventTypes, keys, async = true, runtimeClass)
 
-  def resolveInterceptors(kind: InterceptionType, bindings: scala.annotation.StaticAnnotation*): Seq[Bean[?]] =
+  def resolveInterceptors(kind: InterceptionType, bindings: scala.annotation.StaticAnnotation*): Seq[Interceptor[?]] =
     if bindings.isEmpty then throw new IllegalArgumentException("resolveInterceptors needs at least one interceptor binding (S §11.3.13)")
     val annotations = bindings.map(rt.meta.annotationOf)
     for a <- annotations if !rt.meta.isInterceptorBinding(a) do
       throw new IllegalArgumentException(a.annotationType.fullName + " is not an interceptor binding")
     val keys = annotations.map(a => rt.meta.key(a)).toSet
-    val interception = kind match
-      case InterceptionType.AroundInvoke    => InterceptionKind.AroundInvoke
-      case InterceptionType.AroundConstruct => InterceptionKind.AroundConstruct
-      case InterceptionType.PostConstruct   => InterceptionKind.PostConstruct
-      case InterceptionType.PreDestroy      => InterceptionKind.PreDestroy
+    val interception = InterceptionKind.of(kind)
     rt.interceptors
       .filter(i => interception.handlerOf(i).isDefined && i.bindings.subsetOf(keys))
       .sortBy(i => (i.priority, i.id))
-      .map(_.bean)
+      .map(_.metadata)
 
-  def resolveDecorators(types: Set[Type], qualifiers: scala.annotation.StaticAnnotation*): Seq[Bean[?]] =
+  def resolveDecorators(types: Set[Type], qualifiers: scala.annotation.StaticAnnotation*): Seq[Decorator[?]] =
     if types.isEmpty then throw new IllegalArgumentException("resolveDecorators needs at least one bean type (S §11.3.12)")
     val keys = rt.qualifiersOf(qualifiers, Set.empty).map(_._1).toSet ++ Set(QualifierKey.AnyKey) ++ (if qualifiers.isEmpty then Set(QualifierKey.Default) else Set.empty)
     rt.decorators
       .filter(i => i.delegate.requiredKeys.subsetOf(keys) && Assignable.any(types.toSeq.map(rt.types.decorates(_, i.delegate.tpe))).isYes)
       .sortBy(i => (i.priority, i.id))
-      .map(_.bean)
+      .map(_.metadata)
 
   def createAnnotatedType[X](descriptor: ClassDescriptor[X]): AnnotatedType[X] =
     AnnotatedTypeImpl(descriptor, rt.types.ofClass(descriptor).toSet, rt.typeLevel(descriptor))
 
   def getInjectionTargetFactory[T](annotatedType: AnnotatedType[T]): InjectionTargetFactory[T] = InjectionTargetFactoryImpl[T](rt, annotatedType)
+
+  /** A producer's declaring bean (S §23.3.14): a managed bean, an object or an extension of this container whose class
+    * has the member; `None` for a member of an object that is a bean, Scala's static member.
+    */
+  def getProducerFactory[X](member: AnnotatedMember, declaringBean: Option[Bean[X]]): ProducerFactory[X] =
+    val m = member.member
+    def declares(d: ClassDescriptor[?]): Boolean = m match
+      case _: Method[?]      => d.methods.exists(_.id == m.id)
+      case _: Property[?, ?] => d.properties.exists(_.id == m.id)
+      case _                 => throw new IllegalArgumentException("A producer is a method or a property, not " + m.name + " (S §23.3.14)")
+    val declaring: BeanImpl[?] = declaringBean match
+      case Some(b: (ManagedBean[?] | ObjectBean[?] | ExtensionBean[?])) if rt.beans.exists(_ eq b) || b.isInstanceOf[ExtensionBean[?]] => b
+      case Some(other) =>
+        throw new IllegalArgumentException("Not a managed bean, object or extension of this container: " + other + " (S §23.3.14)")
+      case None =>
+        rt.beans.collect { case o: ObjectBean[?] if declares(o.beanClass) => o } match
+          case Seq(o) => o
+          case _ =>
+            throw new IllegalArgumentException(
+              m.declaringClass.fullName + "." + m.name + " is no member of an object that is a bean: a member of a class needs its declaring bean (S §23.3.14)"
+            )
+    if !declares(declaring.beanClass) then
+      throw new IllegalArgumentException(declaring.beanClass.fullName + " has no member " + m.name + " (S §23.3.14)")
+    ProducerFactoryImpl[X](rt, member, declaring)
+
+  def createInjectionPoint(field: AnnotatedMember): InjectionPoint = field.member match
+    case p: Property[?, ?] =>
+      Bootstrap(rt, Options(discovery = false), Level.Definitions)
+        .injectionPointOf(p.tpe, field.annotations, p, p, p.declaringClass.fullName + "." + p.name, false, Some(p.name))
+    case other => throw new IllegalArgumentException("An injection point of a field is a property, not " + other.name + " (S §23.3.15)")
+
+  def createInjectionPoint(parameter: AnnotatedParameter): InjectionPoint = parameter.declaringCallable.member match
+    case owner: Executable =>
+      val p = parameter.parameter
+      Bootstrap(rt, Options(discovery = false), Level.Definitions).injectionPointOf(
+        p.tpe,
+        parameter.annotations,
+        owner,
+        p,
+        owner.declaringClass.fullName + "." + owner.name + "(" + p.name + ")",
+        p.isByName,
+        None
+      )
+    case other => throw new IllegalArgumentException("A parameter belongs to a constructor or method, not " + other.name + " (S §23.3.15)")
 
   def createInterceptionFactory[T](context: CreationalContext[T], descriptor: ClassDescriptor[T]): InterceptionFactory[T] =
     InterceptionFactoryImpl[T](rt, descriptor.tpe, rt.proxies.productPlan(descriptor.tpe), CreationalContextImpl.of(context))

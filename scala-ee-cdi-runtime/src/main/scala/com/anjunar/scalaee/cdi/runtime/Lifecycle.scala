@@ -81,11 +81,22 @@ private[runtime] object View:
 
 // ---- annotated types and their configurators (S §11.4, §11.5.6)
 
-private[runtime] final class AnnotatedTypeImpl[X](val descriptor: ClassDescriptor[X], val typeClosure: Set[Type], val annotations: Seq[Annotation])
-    extends AnnotatedType[X]:
+/** `view` reads the members' annotations as extensions left them (10.2). */
+private[runtime] final class AnnotatedTypeImpl[X](
+    val descriptor: ClassDescriptor[X],
+    val typeClosure: Set[Type],
+    val annotations: Seq[Annotation],
+    view: View = View.Plain
+) extends AnnotatedType[X]:
   def baseType: Type = descriptor.tpe
   def isAnnotationPresent[A](using token: TypeToken[A]): Boolean =
     token.tpe.classSymbol.exists(s => annotations.exists(_.annotationType == s))
+
+  def constructors: Seq[AnnotatedMember] = descriptor.constructors.map(annotated)
+  def methods: Seq[AnnotatedMember]      = descriptor.methods.map(annotated)
+  def properties: Seq[AnnotatedMember]   = descriptor.properties.map(annotated)
+
+  private def annotated(m: Member): AnnotatedMember = AnnotatedMemberImpl(m, view.of(m), view)
 
 /** Changes the annotations of one annotated type through the [[Overlay]]. `initial` are the type-level annotations
   * the container would read without the change.
@@ -100,7 +111,7 @@ private[runtime] final class AnnotatedTypeConfiguratorImpl[X](
 
   private def current: Seq[Annotation] = overlay.typeAnnotations(d).getOrElse(initial)
 
-  def annotated: AnnotatedType[X] = AnnotatedTypeImpl(d, closure, current)
+  def annotated: AnnotatedType[X] = AnnotatedTypeImpl(d, closure, current, overlay.view(d))
 
   def add(annotation: StaticAnnotation): AnnotatedTypeConfigurator[X] =
     overlay.setTypeAnnotations(d, current :+ meta.annotationOf(annotation))
@@ -148,6 +159,8 @@ private[runtime] final class AnnotatedParameterConfiguratorImpl(
 ) extends AnnotatedParameterConfigurator:
 
   def annotations: Seq[Annotation] = overlay.parameterAnnotations(d, owner, parameter)
+
+  def declaringCallable: AnnotatedMember = AnnotatedMemberConfiguratorImpl(overlay, meta, d, owner)
 
   def add(annotation: StaticAnnotation): AnnotatedParameterConfigurator =
     overlay.setParameterAnnotations(d, owner, parameter, annotations :+ meta.annotationOf(annotation))
@@ -285,9 +298,15 @@ private[runtime] final class ProcessBeanAttributesImpl[T](bean: BeanImpl[T], met
 // ---- how instances are made: ProcessInjectionTarget, ProcessProducer, InjectionTargetFactory (S §23.2, §23.3.13,
 // §23.6.8, §23.6.11; phase C1 M3b)
 
-private[runtime] final class AnnotatedMemberImpl(val member: Member, val annotations: Seq[Annotation]) extends AnnotatedMember
+/** `view` reads the parameters' annotations as extensions left them (10.2). */
+private[runtime] final class AnnotatedMemberImpl(val member: Member, val annotations: Seq[Annotation], view: View = View.Plain)
+    extends AnnotatedMember:
+  def parameters: Seq[AnnotatedParameter] = member match
+    case e: Executable => e.parameters.map(p => AnnotatedParameterImpl(p, view.of(e, p), this))
+    case _             => Seq.empty
 
-private[runtime] final class AnnotatedParameterImpl(val parameter: Parameter, val annotations: Seq[Annotation]) extends AnnotatedParameter
+private[runtime] final class AnnotatedParameterImpl(val parameter: Parameter, val annotations: Seq[Annotation], val declaringCallable: AnnotatedMember)
+    extends AnnotatedParameter
 
 /** `ProcessInjectionTarget` (S §23.6.8): replaces the bean's injection target in place. */
 private[runtime] final class ProcessInjectionTargetImpl[X](bean: ManagedBean[X], val annotatedType: AnnotatedType[X], problems: Problems)
@@ -379,14 +398,38 @@ private[runtime] final class InjectionTargetFactoryImpl[T](rt: Runtime, annotate
     Bootstrap(rt, Options(discovery = false), Level.Deployment, overlay).injectionTarget(annotatedType.descriptor, bean)
   }
 
+/** `BeanManager.getProducerFactory` (S §23.3.14): the producers of a method or property of `declaring`'s class, built
+  * by a bootstrap of their own over the running container, as `InjectionTargetFactoryImpl` builds injection targets;
+  * the member's and its parameters' annotations are those of `member`, in an overlay.
+  */
+private[runtime] final class ProducerFactoryImpl[X](rt: Runtime, member: AnnotatedMember, declaring: BeanImpl[?]) extends ProducerFactory[X]:
+
+  private val overlay = Overlay()
+  overlay.setMemberAnnotations(declaring.beanClass, member.member, member.annotations)
+  member.member match
+    case e: Executable =>
+      member.parameters.foreach(p => overlay.setParameterAnnotations(declaring.beanClass, e, p.parameter, p.annotations))
+    case _ => ()
+
+  def createProducer[T](bean: Option[Bean[T]]): Producer[T] =
+    Bootstrap(rt, Options(discovery = false), Level.Deployment, overlay).producerOf(declaring, member.member, bean)
+
 // ---- ProcessBean and its subtypes (S §23.6.10)
 
 private[runtime] abstract class ProcessBeanBase[X](val bean: Bean[X], subject: String, problems: Problems) extends ProcessBean[X]:
   def addDefinitionError(t: Throwable): Unit =
     problems.error(Codes.ExtensionDefinition, subject, "added by an extension in ProcessBean: " + Lifecycle.describe(t))
 
-private[runtime] final class ProcessManagedBeanImpl[X](bean: Bean[X], subject: String, problems: Problems, val annotatedBeanClass: AnnotatedType[X])
-    extends ProcessBeanBase[X](bean, subject, problems), ProcessManagedBean[X]
+/** `site` builds the invokers (S §22.2, 10.6): the bootstrap, which resolves their lookups with the deployment. */
+private[runtime] final class ProcessManagedBeanImpl[X](
+    target: BeanImpl[X],
+    subject: String,
+    problems: Problems,
+    val annotatedBeanClass: AnnotatedType[X],
+    site: InvokerSite
+) extends ProcessBeanBase[X](target, subject, problems), ProcessManagedBean[X]:
+
+  def createInvoker(method: AnnotatedMember): InvokerBuilder[Invoker[X, ?]] = InvokerBuilderImpl[X](site, target, method)
 
 private[runtime] final class ProcessProducerMethodImpl[T, X](
     bean: Bean[T],

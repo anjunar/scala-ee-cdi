@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-04 |
 | Phase | C2 of the roadmap (architecture document 18.1), working plan 18.5, milestones M1 to M4 |
-| Commits | None yet: the owner commits (CLAUDE.md); the work is in the working tree on `master` after `19aef36` |
+| Commits | `d839397` on `master` (2026-12-04), together with phases C3 and C4; not pushed |
 | Builds on | Scala EE Reflection 0.1.0-SNAPSHOT: `f40e476` for M1, then `5345ed4` (generated proxies, ABI 4, phase 4), published from a clone into a private Ivy home; CI pins `fc08cd7` (E-C26) |
 | Evidence | E-C25 to E-C29 (`docs/evidence/`), Appendix A of the architecture document |
 | Result | Every deliverable of 18.1 built; the acceptance criteria of 18.2 met on Windows on the JVM and in a native image, with the exceptions of section 2 (Scala.js and Scala Native, which N-C7 puts after 1.0; the Linux CI run). The native bootstrap budget of 17.6 is missed by 0.4 ms (section 3, Q-C16) |
@@ -89,7 +89,7 @@ Deviations from the working plan (18.5): M2 to M4 ran against Reflection `5345ed
 1. **Publish Reflection `5345ed4` or later into the local Ivy repository.** This work consumed Reflection from a private Ivy home (`-Dsbt.ivy.home`), because the rules forbid this project to publish into `~/.ivy2/local`. A build with the owner's Ivy repository, which still holds `f40e476`, fails to compile phase C2 (no `ProxyFactory.classShape`, `interceptable` or `newIntercepted`, E-C25). CI pins `fc08cd7` and builds it on the runner (E-C26).
 2. **Q-C16, the native bootstrap budget.** Phase C2 misses the 20 ms of 17.6 by 0.4 ms (section 3). The work proceeds on option (a): keep 20 ms and let phase C5's build-time bootstrap recover it; options (b) 22 ms now and (c) more optimisation now are in 16.4.
 3. **The Linux CI run**, for phases C1 and C2: every check is green on Windows; the workflow runs on Linux and Windows when the owner pushes.
-4. **Nothing is committed.** The work of phase C2 is in the working tree on `master` after `19aef36`; the owner commits.
+4. **Committed, not pushed.** Phase C2 is in `d839397` on `master`, together with phases C3 and C4; the owner pushes.
 5. Upstream, for Reflection (14): RR-28 (S4 through an `@Inject` secondary constructor), RR-29 (class proxies for classes with a described ancestor of another module) and RR-30 (a class can decline proxies it requests through a meta-annotation; interceptor classes request both forms and use neither, E-C28 F4).
 6. Not built and left for later phases: `InterceptionFactory` and decorators (phase C3); `@SessionScoped` (phase C4); the runtime on Scala.js and Scala Native (after 1.0, N-C7).
 

@@ -20,7 +20,7 @@ private[runtime] object Codes:
   final val ObjectScope             = "C108" // 4.1
   final val InjectionPointScope     = "C109" // S §5.5.7
   final val ByNameParameter         = "C110" // 6.1
-  final val NotInvocable            = "C111" // Reflection could not generate a dispatch case (RR-20 for opaque types)
+  final val NotInvocable            = "C111" // Reflection could not generate a dispatch case (a refinement in a signature, Refl. 16.6)
   final val TwoCallbacks            = "C112" // Interceptors 2.2 §2.7
   final val ObserverParameters      = "C113" // S §9.4
   final val ConditionalDependent    = "C114" // S §9.4.4
@@ -53,6 +53,7 @@ private[runtime] object Codes:
   final val Unproxyable             = "C205" // S §3.10, 7.2: a normal-scoped bean whose client proxy does not implement the required type
   final val NotDecoratable          = "C206" // S §20.3, 9.4: a decorated bean Reflection cannot proxy, or a decorated method its intercepted subclass cannot override
   final val NoProductProxy          = "C207" // S §23.8, 9.6: InterceptionFactory[T] where no registered proxy implements T (RR-33)
+  final val InvalidInvoker          = "C208" // S §10.1, §22.1, 10.6: an invoker whose target method or target bean is not valid
   final val ExtensionDeployment     = "C299" // added by an extension
   // warnings
   final val TraitAnnotation         = "C301" // 4.8: CDI ignores type-level annotations on traits

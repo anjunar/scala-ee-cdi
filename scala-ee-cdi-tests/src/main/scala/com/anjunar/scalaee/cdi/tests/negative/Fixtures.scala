@@ -57,11 +57,9 @@ trait Service
 @Dependent class C110ByName(service: => Service):
   def get: Service = service
 
-// C111: a constructor Reflection cannot dispatch: a parameter of opaque type (E-C8, RR-20)
-object C111Types:
-  opaque type Url = String
-  def url(s: String): Url = s
-@Dependent class C111OpaqueParameter(val url: C111Types.Url)
+// C111: a constructor Reflection cannot dispatch: a parameter of a refinement type, which Reflection leaves unsupported
+// (Refl. 16.6; until its phase 6a-T an opaque-typed parameter, E-C8, RR-20)
+@Dependent class C111RefinedParameter(val named: AnyRef { def name: String })
 
 // C112: two @PostConstruct methods in one class (Interceptors 2.2 §2.7)
 @Dependent class C112TwoPostConstructs:
@@ -256,6 +254,12 @@ final class C131NoDelegate(inner: Decorable) extends Decorable:
 @Decorator @Priority(Interceptor.Priority.Application)
 abstract class C131AbstractDecorator(@Delegate inner: Decorable) extends Decorable
 
+// C131: @Delegate on a method parameter of a decorator, outside its bean constructor (9.4)
+@Decorator @Priority(Interceptor.Priority.Application)
+final class C131DelegateElsewhere(@Delegate inner: Decorable) extends Decorable:
+  def act(): String                            = inner.act()
+  def replace(@Delegate other: Decorable): Unit = ()
+
 // C206: a decorated method that is final in a class decorated through its intercepted subclass (S §20.3)
 @ApplicationScoped class C206FinalDecorated extends Decorable:
   final def act(): String = "final"
@@ -280,3 +284,65 @@ final class PlainUnshaped extends Unshaped:
 
 @Singleton object C207NoShape:
   @Produces def make(factory: InterceptionFactory[Unshaped]): Unshaped = factory.createInterceptedInstance(PlainUnshaped())
+
+// C208, C201, C202: invokers an extension cannot build, or whose looked-up beans do not resolve (S §10.1, §10.3.1,
+// §22.1; 10.6)
+@Dependent class C208Target:
+  def run(): String                        = "run"
+  val label: String                        = "label"
+  override def equals(other: Any): Boolean = super.equals(other)
+  override def hashCode(): Int             = super.hashCode()
+  def needs(missing: C208Missing): String  = "needs"
+  def picks(wheel: Wheel): String          = "picks"
+trait C208Missing
+@Dependent class C208Other:
+  def elsewhere(): String = "elsewhere"
+trait C208Facade:
+  def visible(): String
+@ApplicationScoped final class C208Hidden extends C208Facade:
+  def visible(): String = "visible"
+  def hidden(): String  = "hidden"
+
+/** An extension that builds one invoker; `member` is a member of the bean class as the event lists it. */
+abstract class InvokerExtension extends Extension:
+  protected def member(e: ProcessManagedBean[?], name: String): AnnotatedMember =
+    val t = e.annotatedBeanClass
+    (t.methods ++ t.properties).find(_.member.name == name).getOrElse(throw new IllegalStateException("no member " + name))
+
+final class C208ConstructorExtension extends InvokerExtension:
+  def on(@Observes e: ProcessManagedBean[C208Target]): Unit =
+    val _ = e.createInvoker(e.annotatedBeanClass.constructors.head).build()
+final class C208ValExtension extends InvokerExtension:
+  def on(@Observes e: ProcessManagedBean[C208Target]): Unit =
+    val _ = e.createInvoker(member(e, "label")).build()
+final class C208EqualsExtension extends InvokerExtension:
+  def on(@Observes e: ProcessManagedBean[C208Target]): Unit =
+    val _ = e.createInvoker(member(e, "equals")).build()
+/** A method of another class, which the extension describes itself. */
+final class C208ForeignExtension extends InvokerExtension:
+  def on(@Observes e: ProcessManagedBean[C208Target]): Unit =
+    val elsewhere = com.anjunar.scalaee.reflection.Reflection.registry
+      .find("com.anjunar.scalaee.cdi.tests.negative.C208Other")
+      .flatMap(_.methods.find(_.name == "elsewhere"))
+      .getOrElse(throw new IllegalStateException("C208Other.elsewhere is not described"))
+    val foreign = new AnnotatedMember:
+      def member      = elsewhere
+      def annotations = Seq.empty
+      def parameters  = Seq.empty
+    val _ = e.createInvoker(foreign).build()
+final class C208InterceptorExtension extends InvokerExtension:
+  def on(@Observes e: ProcessManagedBean[BoundInterceptor]): Unit =
+    val _ = e.createInvoker(member(e, "around")).build()
+final class C208HiddenExtension extends InvokerExtension:
+  def on(@Observes e: ProcessManagedBean[C208Hidden]): Unit =
+    val _ = e.createInvoker(member(e, "hidden")).withInstanceLookup().build()
+final class C201LookupExtension extends InvokerExtension:
+  def on(@Observes e: ProcessManagedBean[C208Target]): Unit =
+    val _ = e.createInvoker(member(e, "needs")).withArgumentLookup(0).build()
+final class C202LookupExtension extends InvokerExtension:
+  def on(@Observes e: ProcessManagedBean[C208Target]): Unit =
+    val _ = e.createInvoker(member(e, "picks")).withArgumentLookup(0).build()
+
+// C128: the metadata of an interceptor or a decorator injected into a bean that is neither (S §5.5.8)
+@Dependent class C128InterceptorInBean(val metadata: com.anjunar.scalaee.cdi.spi.Interceptor[C128InterceptorInBean])
+@Dependent class C128DecoratorInBean(val metadata: com.anjunar.scalaee.cdi.spi.Decorator[C128DecoratorInBean])

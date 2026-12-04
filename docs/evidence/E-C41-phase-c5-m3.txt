@@ -1,0 +1,96 @@
+E-C41, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash and PowerShell
+(native-image). Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08 in the private Ivy home of E-C39; the owner's
+~/.ivy2/local was left unchanged.
+
+What: phase C5 milestone M3 (architecture document 18.8, 10.4, 9.4, 4.x): the rest of the SPI.
+
+== 1. What was built ==
+API (scala-ee-cdi-api, cdi.spi):
+  BeanManager.getProducerFactory(member: AnnotatedMember, declaringBean: Option[Bean[X]]): ProducerFactory[X]
+    (S §23.3.14) and ProducerFactory[X].createProducer[T](bean: Option[Bean[T]]): Producer[T];
+  BeanManager.createInjectionPoint(field: AnnotatedMember) and createInjectionPoint(parameter: AnnotatedParameter)
+    (S §23.3.15);
+  AnnotatedMember.parameters and AnnotatedParameter.declaringCallable (Reflection's Parameter has no owner);
+  the traits Interceptor[T] (interceptorBindings, intercepts(kind), intercept(kind, instance, context)) and
+    Decorator[T] (decoratedTypes, delegateType, delegateQualifiers), both Bean[T] (S §23.1.1, §23.1.2), which
+    resolveInterceptors and resolveDecorators return instead of Bean[?].
+Runtime: Metadata.scala (InterceptorMetadata, DecoratorMetadata: one per enabled interceptor or decorator, a view of
+its bean); Bootstrap.producerOf and Bootstrap.injectionPointOf, run by a bootstrap of their own over the running
+container as getInjectionTargetFactory's targets are (E-C19); ProducerFactoryImpl with an overlay that holds the
+AnnotatedMember's and its parameters' annotations; the built-in targets Interceptor[T] and Decorator[T] with @Default
+(S §5.5.8) as a value (Target.ToValue), C128 where they may not be injected; getInjectableReference resolves an
+injection point whose dependency was not resolved, so that an unsatisfied or ambiguous one fails there.
+Changed: the decorator check (C131, 9.4) takes the property of a `val` constructor parameter with @Delegate for the
+parameter (F4).
+
+== 2. Tests ==
+Command: SBT_LOCAL_CACHE=<fresh> sbt --server -batch "tests/run", four runs, each with a fresh cache:
+  Run 1: the program stopped with a DefinitionException:
+    C131 error com.anjunar.scalaee.cdi.tests.conformance.FramingDecorator: @Delegate marks a constructor parameter of
+    a decorator, not paper (9.4)
+  The fixture declares `class FramingDecorator(@Delegate val paper: Paper, ...)`. Fixed in the container (F4), with a
+  new negative case for @Delegate on a method parameter, which keeps that part of C131 covered.
+  Run 2: T summary conformance=173 failed=0 negative=72 failed=0 testkit=5 failed=0; the difference to expected.txt
+  was exactly the new lines.
+  Run 3: the check of a definition error from createInjectionPoint observed only the exception's class; it was made to
+  observe that the message carries C121, so that it cannot pass on another error. Passed.
+  Run 4: two checks of Interceptor.intercept, which no check called yet. Passed:
+  T summary conformance=175 failed=0 negative=72 failed=0 testkit=5 failed=0
+expected.txt was updated with the program's lines; the difference to the state of E-C40 is the 12 conformance lines
+and 3 negative lines below and the summary line. The conformance lines:
+  S §5.5.8 ok an interceptor receives its own metadata, Interceptor[T]: measured by MeasuringInterceptor with Measured: 42
+  S §5.5.8 ok a decorator receives its own metadata, Decorator[T]; its @Delegate a val parameter: [plain by Paper]
+  S §23.1.2 ok resolveInterceptors returns the interceptors' metadata: Vector((MeasuringInterceptor,Set(Measured),true,false))
+  S §23.1.2 ok Interceptor.intercept calls the interceptor method on an instance of the interceptor: measured by MeasuringInterceptor with Measured: 7
+  S §23.1.2 ok Interceptor.intercept for a kind of interceptor method the interceptor has not: IllegalArgumentException
+  S §23.1.1 ok resolveDecorators returns the decorators' metadata: Vector((FramingDecorator,Set(Paper),Paper,Set(Default)))
+  S §23.3.14 ok getProducerFactory: the producer of a method without @Produces, its parameter injected: (emblem with Engine,Set(Engine))
+  S §23.3.14 ok a member of a class needs its declaring bean: IllegalArgumentException
+  S §23.3.15 ok createInjectionPoint for a property: its type and qualifiers, injectable: (String,Set(Named),AB-123)
+  S §23.3.15 ok createInjectionPoint for a parameter, with the parameter's qualifier: (String,accept,AB-123)
+  S §23.3.15 ok a definition error is an IllegalArgumentException: @Named without a value on a parameter, C121: (IllegalArgumentException,true)
+  S §23.3.15 ok an unsatisfied dependency is no definition error: it fails when a reference is obtained: UnsatisfiedResolutionException
+The negative lines:
+  N C128 ok Interceptor[T] injected into a bean that is no interceptor (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InterceptorInBean(metadata)
+  N C128 ok Decorator[T] injected into a bean that is no decorator (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128DecoratorInBean(metadata)
+  N C131 ok @Delegate on a method parameter, outside the bean constructor (9.4) bootstrap=[C131] validate=[C131] subject=com.anjunar.scalaee.cdi.tests.negative.C131DelegateElsewhere
+No compiler warning; Reflection's warnings R101 and R133 are those of the existing negative fixtures.
+
+== 3. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, Scala 3.9.0. A first run was stopped during its
+forbidden-API scan to add the two checks of Interceptor.intercept (run 4 of section 2); the second run, over the final
+sources, passed (452 s):
+   82 lines as expected (conformance program, JVM)
+   summary classes=415 forbidden=0 (forbidden-API scan of the runtime: eleven classes more than E-C40)
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=175 failed=0 negative=72 failed=0 testkit=5 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   253 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+The native image runs the new lines as the JVM does: getProducerFactory's and createInjectionPoint's bootstrap over the
+running container needs no reachability metadata. Another session's benchmarks (Scala EE Reflection) loaded the
+machine during the run; the verification measures nothing.
+
+== 4. Findings ==
+F1 getProducerFactory and createInjectionPoint add no second definition of producers or injection points: the
+   bootstrap that defines the deployment's beans builds them, over the running container, as it builds
+   getInjectionTargetFactory's injection targets (E-C19); an overlay carries the AnnotatedMember's annotations, so a
+   method without @Produces becomes a producer and a parameter keeps the qualifier it has.
+F2 createInjectionPoint runs that bootstrap at the level Definitions: only a definition error is an
+   IllegalArgumentException (S §23.3.15); an unsatisfied or ambiguous dependency is no error there and is reported
+   when getInjectableReference obtains a reference, as UnsatisfiedResolutionException or
+   AmbiguousResolutionException.
+F3 Reflection's Parameter has no owner, so the AnnotatedParameter knows the AnnotatedMember it belongs to
+   (declaringCallable, Jakarta's getDeclaringCallable) and an AnnotatedMember lists its parameters (Jakarta's
+   AnnotatedCallable). No new requirement on Reflection.
+F4 Reflection's view gives a `val` constructor parameter's annotation to its property as well. The decorator check
+   counted `@Delegate val paper` as a @Delegate outside the bean constructor (C131), though a Scala developer writes
+   `val` parameters routinely. The check now takes a property of the decorator's own class whose name is that of a
+   @Delegate parameter of its primary constructor for that parameter; Scala allows no second member of that name, and
+   only a primary constructor has `val` parameters. @Delegate on a method parameter stays C131 (new negative case).
+F5 The metadata of an interceptor or decorator is one object per enabled interceptor or decorator, created with its
+   InterceptorInfo or DecoratorInfo and injected as a value: no instance per injection. Interceptor.intercept calls
+   the interceptor method through the handler the interception chains use.

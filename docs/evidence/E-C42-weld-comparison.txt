@@ -1,0 +1,135 @@
+E-C42, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1, Graal JIT on HotSpot), sbt 2.1.2, Scala 3.9.0,
+Git Bash and PowerShell. Scala EE CDI at the state of E-C41 with Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08
+in the private Ivy home of E-C39; Weld SE 6.0.4.Final (org.jboss.weld.se:weld-se-core, CDI 4.1,
+jakarta.enterprise.cdi-api 4.1.0) from Maven Central, in the spike only. The owner's ~/.ivy2/local was left unchanged.
+
+What: phase C5 milestone M4 (architecture document 18.8): the bootstrap of ap0/synth's 1,000 beans and the per-call
+forms of ap0/bench measured against Weld SE on the JVM, in a spike of its own.
+
+== 1. Setup ==
+The spike spikes/weld-compare is an sbt build of its own (build.sbt, project/WeldSynthGen.scala, src/main), so that Weld
+and its jakarta.* annotations stay out of the main build.
+
+wsynth: project/WeldSynthGen.scala writes the shape of the main build's project/SynthGen.scala with Jakarta's
+annotations: 100 case classes V0 to V99, 10 holders with 10 producer methods each, 1,000 bean classes in 10 packages,
+every tenth @Singleton with three products injected and an observer of SynthEvent, the others @Dependent with three
+singletons injected (3,000 injection points, 100 producers, 100 observers). Two differences, both forced by Weld: the
+holders are @Singleton classes, since Weld has no Scala objects, and every bean class has an @Inject constructor (Scala
+EE CDI takes the primary constructor). wsynth.Measure prints ap0/synth's keys: its registry-ms is the time to list the
+1,010 bean classes as Class objects, which loads them, the part of Weld's work that Scala EE CDI's registry stands for;
+bootstrap-cold-ms is Weld.initialize() over them. Weld runs without class-path scanning (disableDiscovery, the classes
+given), its fastest Java SE form, with the discovery mode all for them, since jakarta.inject.Singleton is no
+bean-defining annotation (S §2.5.1). Scala EE CDI's side is ap0/synth unchanged: SeContainerInitializer().initialize(),
+discovery from Reflection's registry.
+
+wbench: the forms of ap0/bench that Weld has, with their numbers: 1 plain instance, 2 client proxy of an
+@ApplicationScoped class (Weld: a generated subclass; Scala EE CDI: Reflection's class proxy S5), 4 the same for
+@RequestScoped inside one activation of RequestContextController, 5 an intercepted @Dependent class with two
+interceptors that only proceed (Weld: its intercepted subclass; Scala EE CDI: Reflection's S4 subclass), 6 a client
+proxy of an @ApplicationScoped intercepted class. The binding @Two is a Java annotation (Weld reads Java annotations
+only), the interceptors have priorities 2000 and 2010 (Interceptor.Priority.APPLICATION and + 10), as ap0/bench's.
+Forms 3, 7 and 8 (a client proxy over a trait, the delegating interception proxy) have no Weld counterpart: Weld cannot
+proxy a final class. The harness is ap0/bench's: per form 10 warm-up rounds, 15 measured rounds of 2,000,000 calls, the
+median in ns per call, one loop per static receiver type, each form in a fresh process.
+
+Runner: spikes/weld-compare/compare.sh synth|bench <rounds> runs Scala EE CDI's and Weld's program alternately, each in
+a fresh process, and prints the median of every value over the rounds, so that both sides see the same load.
+Commands: in the main build sbt "ap0Synth/writeClasspath" "ap0Bench/writeClasspath"; in the spike sbt "writeClasspath";
+then compare.sh synth <n> and compare.sh bench <n>.
+
+Weld's cold start was checked once by hand (java -cp <spike> wsynth.Measure --warm 2): WELD-000900 6.0.4 (Final),
+1,010 classes listed, 1,128 beans, the bean B999 created. Both containers have the module's 1,110 beans (1,000
+classes, 10 holders, 100 producers); Weld's getBeans also lists its 18 built-in beans, Scala EE CDI's lists none.
+
+== 2. Bootstrap of ap0/synth's 1,000 beans, JVM ==
+Command: spikes/weld-compare/compare.sh synth 9 (06:05, 24.5 s). Machine load before and after: CPU 5 % and 23 %,
+no native-image running (the PowerShell probe of the scratchpad, averaged over 20 s). Nine rounds, Scala EE CDI and
+Weld alternately, each a fresh JVM; medians and sorted runs:
+  registry-ms cdi median=122.8 runs=[120.9 122.2 122.4 122.5 122.8 123.7 125.6 126.8 128.7 ]
+  registry-ms weld median=96.2 runs=[92.5 92.7 94.6 94.9 96.2 96.8 97.1 97.3 163.7 ]
+  bootstrap-cold-ms cdi median=566.1 runs=[544.4 550.0 556.0 565.2 566.1 569.5 575.9 581.0 645.1 ]
+  bootstrap-cold-ms weld median=435.9 runs=[422.7 429.1 430.3 431.0 435.9 440.0 444.6 455.2 1306.3 ]
+  bootstrap-cold-incl-registry-ms cdi median=688.4 runs=[665.3 676.8 678.5 687.6 688.4 695.1 698.7 704.7 773.8 ]
+  bootstrap-cold-incl-registry-ms weld median=533.2 runs=[515.4 523.5 525.9 526.5 533.2 534.6 541.7 550.1 1470.0 ]
+  first-get-ms cdi median=5.1 runs=[4.8 5.0 5.1 5.1 5.1 5.1 5.2 5.3 5.6 ]
+  first-get-ms weld median=6.4 runs=[6.0 6.1 6.2 6.4 6.4 7.1 7.2 7.4 9.7 ]
+  first-event-to-100-observers-ms cdi median=26.6 runs=[25.9 26.4 26.4 26.6 26.6 27.0 27.3 27.3 28.4 ]
+  first-event-to-100-observers-ms weld median=39.7 runs=[38.0 38.2 38.3 38.7 39.7 40.5 41.2 44.1 46.9 ]
+  heap-after-bootstrap-mb cdi median=10.7 runs=[10.7 10.7 10.7 10.7 10.7 10.7 10.7 10.7 10.7 ]
+  heap-after-bootstrap-mb weld median=8.8 runs=[8.8 8.8 8.8 8.8 8.8 8.8 8.8 8.8 8.8 ]
+  bootstrap-warm-median-ms cdi median=14.6 runs=[12.7 13.4 13.9 14.3 14.6 14.7 14.8 15.1 15.8 ]
+  bootstrap-warm-median-ms weld median=45.4 runs=[40.4 42.1 42.9 43.9 45.4 46.7 47.1 47.4 49.2 ]
+  M classes-in-registry=2153 beans=1110 bean=B999
+  M classes-listed=1010 beans=1128 bean=B999
+
+Summary (median, ms unless noted):
+                                         Scala EE CDI   Weld SE 6.0.4   ratio CDI / Weld
+  registry or class listing                   122.8            96.2        1.28
+  bootstrap, cold (after the listing)         566.1           435.9        1.30
+  bootstrap, cold, registry included          688.4           533.2        1.29
+  first get of B999                             5.1             6.4        0.80
+  first event to 100 observers                 26.6            39.7        0.67
+  heap after the bootstrap (MB)                10.7             8.8        1.22
+  bootstrap, warm                              14.6            45.4        0.32
+One Weld round was disturbed by a load peak (1,470.0 ms cold); the medians do not depend on it.
+
+With JDK 25's AOT cache (JEP 483, 514, 515; as E-C13's variant aot): one training run per side
+(java -XX:AOTCacheOutput=<file> ..., 34.2 MB for Scala EE CDI, 34.3 MB for Weld), then seven rounds alternately with
+-XX:AOTCache=<file>. Another session started a native-image build during these rounds (load 14 % before, 51 % after,
+one native-image running): the comparison holds because the sides alternate, the absolute numbers are less reliable.
+  aot registry-ms cdi median=57.2 runs=[53.2 53.9 54.3 57.2 57.9 58.5 63.8]
+  aot registry-ms weld median=9.5 runs=[9.1 9.3 9.4 9.5 10.0 11.0 12.5]
+  aot bootstrap-cold-ms cdi median=332.0 runs=[320.3 320.6 320.8 332.0 337.9 361.1 416.7]
+  aot bootstrap-cold-ms weld median=382.1 runs=[353.6 364.0 376.6 382.1 387.4 398.5 474.8]
+  aot bootstrap-cold-incl-registry-ms cdi median=385.3 runs=[374.2 374.9 378.0 385.3 396.3 419.0 480.5]
+  aot bootstrap-cold-incl-registry-ms weld median=391.3 runs=[363.1 373.5 386.7 391.3 396.6 409.4 487.3]
+  aot bootstrap-warm-median-ms cdi median=15.3 runs=[13.0 14.0 14.6 15.3 15.5 15.6 18.8]
+  aot bootstrap-warm-median-ms weld median=53.5 runs=[47.6 49.7 52.5 53.5 54.3 58.5 60.7]
+
+== 3. ns per call, JVM ==
+Command: spikes/weld-compare/compare.sh bench 3 (right after section 2's synth run, 65.5 s). Three rounds; in each
+round every form runs for Scala EE CDI and then for Weld, each in a fresh JVM; the median of the three medians:
+  form 1 cdi median=0.02 ns runs=[0.02 0.02 0.02 ] (plain instance)
+  form 1 weld median=0.02 ns runs=[0.02 0.02 0.02 ] (plain instance)
+  form 2 cdi median=6.35 ns runs=[6.31 6.35 6.75 ] (client proxy, class (S5))
+  form 2 weld median=17.18 ns runs=[16.97 17.18 17.41 ] (client proxy, class (Weld subclass))
+  form 4 cdi median=8.84 ns runs=[8.79 8.84 9.44 ] (client proxy, class, @RequestScoped)
+  form 4 weld median=36.68 ns runs=[36.25 36.68 37.21 ] (client proxy, class, @RequestScoped)
+  form 5 cdi median=20.16 ns runs=[20.15 20.16 26.01 ] (S4 instance, 2 interceptors)
+  form 5 weld median=50.76 ns runs=[48.18 50.76 141.77 ] (intercepted subclass, 2 interceptors)
+  form 6 cdi median=32.13 ns runs=[31.09 32.13 40.40 ] (client proxy (S5) to S4, 2 interceptors)
+  form 6 weld median=69.84 ns runs=[68.45 69.84 78.92 ] (client proxy to subclass, 2 interceptors)
+
+Summary (ns per call, median):
+  form                                                     Scala EE CDI   Weld SE 6.0.4   ratio Weld / CDI
+  1 plain instance (the loop)                                     0.02            0.02
+  2 client proxy of an @ApplicationScoped class                   6.35           17.18        2.7
+  4 client proxy of a @RequestScoped class, one activation        8.84           36.68        4.1
+  5 intercepted @Dependent class, 2 interceptors                 20.16           50.76        2.5
+  6 client proxy of an intercepted class, 2 interceptors         32.13           69.84        2.2
+Scala EE CDI's forms are Reflection's S5 class proxy (2, 4), its S4 intercepted subclass (5) and both (6); Weld's are
+its generated client-proxy subclass and its intercepted subclass. One Weld round of form 5 was disturbed (141.77 ns).
+Scala EE CDI's numbers agree with E-C29's (form 2: 6.42 ns there).
+
+== 4. Findings ==
+F1 Per call, Scala EE CDI is 2.2 to 4.1 times as fast as Weld SE in every form both have; the request-scoped client
+   proxy differs most (8.8 against 36.7 ns). The reasons in Weld were not examined; the spike measures, it does not
+   profile Weld.
+F2 The warm bootstrap of the same 1,110 beans takes a third of Weld's time (14.6 against 45.4 ms), the first event to
+   100 observers two thirds (26.6 against 39.7 ms), the first get four fifths (5.1 against 6.4 ms).
+F3 The cold JVM bootstrap is Weld's strength: 533 ms against Scala EE CDI's 688 ms, registry or class listing
+   included, a factor of 1.29. Both parts are slower: Reflection's registry (122.8 ms) against loading the 1,010
+   classes (96.2 ms), and the bootstrap proper (566.1 against 435.9 ms), which E-C14 attributed to reading and first
+   decoding every candidate class's members (RR-24 would reduce it). Scala EE CDI's cold JVM budget (750 ms, 17.6) is
+   met; Weld meets it too.
+F4 With JDK 25's AOT cache the two are equal (385.3 against 391.3 ms): the cache helps Scala EE CDI more (factor 1.8,
+   as E-C13 found 1.5 with phase C1's state) than Weld (1.4); why was not examined. Under the load of this run the
+   absolute numbers are less reliable than section 2's.
+F5 Scala EE CDI's native image bootstraps the same deployment in about 20 ms (19.7 ms in E-C38 on a quiet machine,
+   21.0 ms under load in E-C39), with no hand-written metadata. Weld SE has no such counterpart; this spike runs Weld
+   on the JVM only.
+F6 Heap after the bootstrap: Weld 8.8 MB, Scala EE CDI 10.7 MB (1.22 times); the registry's descriptors are part of
+   it.
+F7 Limits of the comparison: forms 3, 7 and 8 have no Weld counterpart; Weld was given its classes, so its class-path
+   scanning (Jandex or reflection) is not measured and would add to its cold start; Weld 7 (CDI 5.0) was not measured;
+   one machine, Windows, Oracle GraalVM 25 with the Graal JIT. Each number is one day's median, as E-C29's.

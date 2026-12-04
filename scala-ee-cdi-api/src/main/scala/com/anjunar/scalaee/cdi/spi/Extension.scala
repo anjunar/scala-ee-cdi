@@ -35,6 +35,15 @@ trait AnnotatedType[X]:
   def annotations: Seq[Annotation]
   def isAnnotationPresent[A](using TypeToken[A]): Boolean
 
+  /** The constructors of the class, with their annotations as extensions left them (S §11.4). */
+  def constructors: Seq[AnnotatedMember]
+
+  /** The methods, declared and inherited, with their annotations. */
+  def methods: Seq[AnnotatedMember]
+
+  /** The properties, CDI's fields (a `val`, `var`, `lazy val` or parameterless `def`), with their annotations. */
+  def properties: Seq[AnnotatedMember]
+
 /** Changes the annotations of a type and its members before the container reads them (S §11.5.6.1, 10.2). The
   * container reads every annotation through this overlay, never from the descriptor directly.
   */
@@ -54,10 +63,16 @@ trait AnnotatedMember:
   def member: Member
   def annotations: Seq[Annotation]
 
+  /** The parameters of a constructor or method, with their annotations; empty for a property. */
+  def parameters: Seq[AnnotatedParameter]
+
 /** A parameter as extensions see it (S §11.4). */
 trait AnnotatedParameter:
   def parameter: Parameter
   def annotations: Seq[Annotation]
+
+  /** The constructor or method that declares the parameter (S §11.4). */
+  def declaringCallable: AnnotatedMember
 
 /** Changes the annotations of a constructor, method or property. */
 trait AnnotatedMemberConfigurator extends AnnotatedMember:
@@ -165,6 +180,17 @@ trait InjectionTargetFactory[T]:
     */
   def configure(): AnnotatedTypeConfigurator[T]
 
+/** Creates container-provided producers for a method or property of a bean class (S §23.3.14), whether or not it
+  * carries `@Produces`, with the annotations of the member it was obtained for.
+  */
+trait ProducerFactory[X]:
+
+  /** A producer of the member; its injection points belong to `bean`, `None` for a non-contextual producer, and are
+    * resolved against the deployment. A definition error or an unsatisfied, ambiguous or undecidable dependency is an
+    * `IllegalArgumentException`, as for `InjectionTargetFactory`.
+    */
+  def createProducer[T](bean: Option[Bean[T]]): Producer[T]
+
 /** Fired for every bean before it is registered (S §11.5.9): its attributes can be changed, or the bean vetoed. */
 trait ProcessBeanAttributes[T]:
   def beanAttributes: BeanAttributes[T]
@@ -193,6 +219,12 @@ trait ProcessBean[X]:
 /** `ProcessBean` for a managed bean, an object or an interceptor (S §23.6.10); `X` is the bean class. */
 trait ProcessManagedBean[X] extends ProcessBean[X]:
   def annotatedBeanClass: AnnotatedType[X]
+
+  /** A builder of an invoker for `method` (S §22.2, 10.6): a method of the bean class as `annotatedBeanClass.methods`
+    * lists it, or a parameterless `def` of `annotatedBeanClass.properties`. A method that is no valid target method, or
+    * a bean that is no valid target bean (an interceptor or a decorator), is a deployment problem (C208, S §10.1).
+    */
+  def createInvoker(method: AnnotatedMember): InvokerBuilder[Invoker[X, ?]]
 
 /** `ProcessBean` for a producer method (S §23.6.10): `T` its result type, `X` the class of the bean that declares it.
   * Unlike Jakarta's `ProcessProducerMethod<T, X> extends ProcessBean<X>`, this event is a `ProcessBean[T]`: its bean is

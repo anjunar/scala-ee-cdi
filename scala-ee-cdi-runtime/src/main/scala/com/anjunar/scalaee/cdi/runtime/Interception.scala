@@ -4,6 +4,7 @@ import scala.collection.concurrent.TrieMap
 
 import com.anjunar.scalaee.cdi.inject.CreationException
 import com.anjunar.scalaee.cdi.interceptor.InvocationContext
+import com.anjunar.scalaee.cdi.spi.InterceptionType
 import com.anjunar.scalaee.reflection.{Annotation, Constructor, Member, Method, Property, SymbolId}
 import com.anjunar.scalaee.reflection.intercept.{Interceptor as ProxyInterceptor, InvocationContext as ProxyInvocation}
 
@@ -19,9 +20,13 @@ private[runtime] final class InterceptorInfo(
     val aroundConstruct: Option[(AnyRef, InvocationContext) => Any],
     val postConstruct: Option[(AnyRef, InvocationContext) => Any],
     val preDestroy: Option[(AnyRef, InvocationContext) => Any],
-    val needsInstance: Boolean = true
+    val needsInstance: Boolean = true,
+    val bindingAnnotations: Set[Annotation] = Set.empty
 ):
   def id: String = bean.id
+
+  /** What `BeanManager.resolveInterceptors` returns and `Interceptor[T]` injects (S §23.1.2). */
+  val metadata: InterceptorMetadata = InterceptorMetadata(this)
 
   override def toString: String = "interceptor " + id
 
@@ -39,6 +44,15 @@ private[runtime] enum InterceptionKind:
     case AroundConstruct => i.aroundConstruct
     case PostConstruct   => i.postConstruct
     case PreDestroy      => i.preDestroy
+
+private[runtime] object InterceptionKind:
+
+  /** The SPI's kind of interception (S §11.3.13, §23.1.2). */
+  def of(kind: InterceptionType): InterceptionKind = kind match
+    case InterceptionType.AroundInvoke    => AroundInvoke
+    case InterceptionType.AroundConstruct => AroundConstruct
+    case InterceptionType.PostConstruct   => PostConstruct
+    case InterceptionType.PreDestroy      => PreDestroy
 
 /** The interceptors of one interception point, in order of priority (Interceptors 2.2 §5.2.1, S §9.5), and the bindings
   * its `InvocationContext` reports.

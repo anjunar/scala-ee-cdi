@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-04 |
 | Phase | C3 of the roadmap (architecture document 18.1), working plan 18.6, milestones M1 to M4 |
-| Commits | None yet: the owner commits (CLAUDE.md); the work is in the working tree on `master` after `19aef36`, together with phase C2 |
+| Commits | `d839397` on `master` (2026-12-04), together with phases C2 and C4; not pushed |
 | Builds on | Scala EE Reflection 0.1.0-SNAPSHOT `5345ed4` (phase 4, generated proxies, ABI 4), published from a clone into a private Ivy home, as for phase C2; CI pins `fc08cd7` |
 | Evidence | E-C30 to E-C34 (`docs/evidence/`), Appendix A of the architecture document |
 | Result | Every deliverable of 18.1 built; the acceptance criteria of 18.2 met on Windows on the JVM and in a native image, with the exceptions of section 2 (the Linux CI run). Every budget of 17.6 is met again, the native bootstrap after one optimisation (19.8 ms against 20 ms; section 3) |
@@ -70,7 +70,7 @@ Deviations from the working plan (18.6): none in content. The check of RR-6 to R
 1. **Publish Reflection `5345ed4` or later into the local Ivy repository.** Phases C2 and C3 consume it from a private Ivy home; a build with the owner's Ivy repository, which still holds `f40e476`, does not compile them.
 2. **Q-C16, the native bootstrap budget.** Still the owner's question, but no longer pressing: after phase C3's optimisation the native bootstrap meets 20 ms again (19.8 ms; 20.1 against phase C1's 20.2 ms in alternation), so the working assumption (keep 20 ms until phase C5's build-time bootstrap) holds without the 0.4 ms it accepted after phase C2. The headroom is 0.2 ms; phase C4's additions will need the same care.
 3. **The Linux CI run**, for phases C1 to C3: every check is green on Windows; the workflow runs on Linux and Windows when the owner pushes.
-4. **Nothing is committed.** Phases C2 and C3 are in the working tree on `master` after `19aef36`; the owner commits.
+4. **Committed, not pushed.** Phases C2 and C3 are in `d839397` on `master`, together with phase C4; the owner pushes.
 5. Upstream, for Reflection (14): RR-31 (type information of the primitive wrappers, P3), RR-32 (dispatchers for constructors and methods whose type parameters have bounds that mention type parameters, P2) and RR-33 (the proxy shape of a type argument, for `InterceptionFactory[T]`, P2); RR-28 to RR-30 from phase C2 stay open.
 6. Not built and left for later phases: `Interceptor[T]` metadata (S §5.5.8), `getProducerFactory`, `createInjectionPoint` and the invokers of S ch. 10; `@SessionScoped` (phase C4); the build-time bootstrap (phase C5); the runtime on Scala.js and Scala Native (after 1.0, N-C7).
 

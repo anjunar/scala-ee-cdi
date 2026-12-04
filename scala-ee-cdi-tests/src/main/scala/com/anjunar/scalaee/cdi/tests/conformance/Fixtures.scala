@@ -3,6 +3,7 @@ package com.anjunar.scalaee.cdi.tests.conformance
 import scala.annotation.StaticAnnotation
 import scala.collection.mutable.ArrayBuffer
 import scala.compiletime.uninitialized
+import scala.concurrent.{ExecutionContext, Future, Promise}
 
 import com.anjunar.scalaee.annotation.{PostConstruct, PreDestroy, Priority}
 import com.anjunar.scalaee.cdi.context.{
@@ -774,6 +775,30 @@ final class Ladders extends Extension:
     val ladder = shape.baseTypes.find(_.classSymbol == Reflection.typeOf[Ladder[?, ?]].classSymbol).get
     e.addBean[Any]().types(ladder).createWith(_ => "ladder")
 
+/** The same bound on a bean class (RR-32): since Reflection's phase 6a-T (`a5ecf08`) a class whose type parameter has a
+  * bound that mentions another type parameter, F-bounded ones included, has an invocable constructor, so it is a managed
+  * bean.
+  */
+trait Rung[A, B]
+@Dependent class RankedRung[A, B <: Ranked[A]] extends Rung[A, B]
+
+/** An opaque type is a bean type of its own, not its underlying type (5.1): since Reflection's phase 6a-T (`a5ecf08`,
+  * RR-20) constructors and methods with an opaque-typed parameter are invocable, so it is injected like any type, and
+  * replaces a qualifier.
+  */
+object Urls:
+  opaque type DatabaseUrl = String
+  def apply(s: String): DatabaseUrl = s
+@Singleton object UrlConfig:
+  @Produces def databaseUrl: Urls.DatabaseUrl = Urls("jdbc:h2:mem:cdi")
+  @Produces def plain: String                 = "not a url"
+@Dependent class UrlClient(val url: Urls.DatabaseUrl):
+  var initialized: String                          = ""
+  @Inject def init(again: Urls.DatabaseUrl): Unit = initialized = again.toString
+final class UrlLabel(val text: String)
+@Singleton object UrlLabels:
+  @Produces def label(url: Urls.DatabaseUrl): UrlLabel = UrlLabel("label of " + url.toString)
+
 /** A variable is bound once (5.3, E-C30 F3 c). */
 trait Couple[A, B]
 @Dependent class Twins[T] extends Couple[T, T]
@@ -998,3 +1023,124 @@ object CartSeq:
   * requests with the cart's client proxy.
   */
 @Dependent class WebStandIn(val sessions: SessionContextController, val cart: Cart, val requests: RequestContextController)
+
+// ---- method invokers (S ch. 10 and 22; phase C5 M2)
+
+/** The target bean of most invokers (S §10.2). */
+@Dependent class Concierge:
+  def hello(name: String): String          = "Hello " + name + "!"
+  def shout(name: String, mark: Mark): String = name.toUpperCase + mark.symbol
+  def fail(): String                       = throw new IllegalStateException("from Concierge.fail")
+  def touch(): Unit                        = Log.add("Concierge.touch")
+  def greeting: String                     = "hi"
+  def later(mark: Mark): Future[String]    = Gate.promise.future.map(_ + mark.symbol)(using ExecutionContext.parasitic)
+  @PreDestroy def bye(): Unit              = Log.add("Concierge destroyed")
+
+/** A looked-up argument (S §10.3.1). */
+@Dependent class Mark:
+  def symbol: String          = "!"
+  @PreDestroy def gone(): Unit = Log.add("Mark destroyed")
+
+/** Completes `Concierge.later`'s future when the check says so. */
+object Gate:
+  @volatile var promise: Promise[String] = Promise[String]()
+
+/** A normal-scoped final class behind its trait: its client proxy implements the trait, so the invoker calls the trait's
+  * declaration of the method (S §10.3.1, 7.2).
+  */
+trait Counts:
+  def next(): Int
+@ApplicationScoped final class Tally extends Counts:
+  private val count = java.util.concurrent.atomic.AtomicInteger()
+  def next(): Int   = count.incrementAndGet()
+
+/** An intercepted target bean: a call through an invoker is a business method invocation (S §10.2). */
+@InterceptorBinding final class Inspected extends StaticAnnotation
+@Interceptor @Inspected @Priority(Interceptor.Priority.Application)
+class InspectionInterceptor:
+  @AroundInvoke def around(ctx: InvocationContext): Any = "inspected(" + ctx.proceed() + ")"
+@Inspected @Dependent class InspectedConcierge:
+  def hello(name: String): String = "hi " + name
+
+/** The framework's extension: it builds its invokers while the container processes the beans (S §22.2). */
+final class Invokers extends Extension:
+  @volatile var hello: Option[Invoker[Concierge, ?]]         = None
+  @volatile var shout: Option[Invoker[Concierge, ?]]         = None
+  @volatile var fail: Option[Invoker[Concierge, ?]]          = None
+  @volatile var touch: Option[Invoker[Concierge, ?]]         = None
+  @volatile var greeting: Option[Invoker[Concierge, ?]]      = None
+  @volatile var later: Option[Invoker[Concierge, ?]]         = None
+  @volatile var tally: Option[Invoker[Tally, ?]]           = None
+  @volatile var traced: Option[Invoker[InspectedConcierge, ?]]  = None
+  @volatile var outOfRange: String                         = ""
+  @volatile var lateBuild: String                          = ""
+  @volatile private var late: Option[InvokerBuilder[Invoker[Concierge, ?]]] = None
+
+  private def method(t: AnnotatedType[?], name: String): AnnotatedMember =
+    (t.methods ++ t.properties).find(_.member.name == name).get
+
+  def onGreeter(@Observes e: ProcessManagedBean[Concierge]): Unit =
+    val t = e.annotatedBeanClass
+    hello = Some(e.createInvoker(method(t, "hello")).build())
+    shout = Some(e.createInvoker(method(t, "shout")).withInstanceLookup().withArgumentLookup(1).build())
+    fail = Some(e.createInvoker(method(t, "fail")).build())
+    touch = Some(e.createInvoker(method(t, "touch")).build())
+    greeting = Some(e.createInvoker(method(t, "greeting")).withInstanceLookup().build())
+    later = Some(e.createInvoker(method(t, "later")).withInstanceLookup().withArgumentLookup(0).build())
+    outOfRange = scala.util.Try(e.createInvoker(method(t, "hello")).withArgumentLookup(1)).fold(_.getClass.getSimpleName, _ => "accepted")
+    late = Some(e.createInvoker(method(t, "hello")))
+
+  def onTally(@Observes e: ProcessManagedBean[Tally]): Unit =
+    tally = Some(e.createInvoker(method(e.annotatedBeanClass, "next")).withInstanceLookup().build())
+
+  def onTraced(@Observes e: ProcessManagedBean[InspectedConcierge]): Unit =
+    traced = Some(e.createInvoker(method(e.annotatedBeanClass, "hello")).build())
+
+  /** After validation the lookups cannot be resolved any more (S §10.3.1). */
+  def validated(@Observes e: AfterDeploymentValidation): Unit =
+    lateBuild = late.map(b => scala.util.Try(b.build()).fold(_.getClass.getSimpleName, _ => "built")).getOrElse("no builder")
+
+// ---- the rest of the SPI (S §5.5.8, §16.4.2, §23.1, §23.3.14, §23.3.15; phase C5 M3)
+
+/** An interceptor that receives its own metadata (S §5.5.8). */
+@InterceptorBinding final class Measured extends StaticAnnotation
+@Interceptor @Measured @Priority(Interceptor.Priority.Application + 20)
+class MeasuringInterceptor(val self: com.anjunar.scalaee.cdi.spi.Interceptor[MeasuringInterceptor]):
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    "measured by " + self.beanClass.name + " with " + self.interceptorBindings.map(_.annotationType.simpleName).mkString(",") + ": " + ctx.proceed()
+@Measured @Dependent class Measurable:
+  def compute(): String = "42"
+
+/** The `InvocationContext` of a framework that calls an interceptor method through the interceptor's metadata (S §23.1.2). */
+final class FixedContext(result: Any) extends InvocationContext:
+  def target: Option[Any]                                        = None
+  def member: Option[com.anjunar.scalaee.reflection.Member]      = None
+  def constructor: Option[com.anjunar.scalaee.reflection.Constructor[?]] = None
+  def parameters: Seq[Any]                                       = Seq.empty
+  def proceed(): Any                                             = result
+  def proceedWith(parameters: Seq[Any]): Any                     = result
+  val contextData: scala.collection.concurrent.Map[String, Any]  = scala.collection.concurrent.TrieMap.empty
+  def interceptorBindings: Set[com.anjunar.scalaee.reflection.Annotation] = Set.empty
+
+/** A decorator that receives its own metadata (S §16.4.2). */
+trait Paper:
+  def text(): String
+@Dependent class PlainPaper extends Paper:
+  def text(): String = "plain"
+@Decorator @Priority(Interceptor.Priority.Application)
+class FramingDecorator(@Delegate val paper: Paper, val self: com.anjunar.scalaee.cdi.spi.Decorator[FramingDecorator]) extends Paper:
+  def text(): String = "[" + paper.text() + " by " + self.delegateType.show + "]"
+
+/** A method without `@Produces` that `BeanManager.getProducerFactory` turns into a producer (S §23.3.14), and a property
+  * and parameters that `createInjectionPoint` makes injection points of (S §23.3.15): `named`'s has a definition error
+  * (C121), `missing`'s no bean.
+  */
+final class Emblem(val label: String)
+@Dependent class Emblems:
+  def make(engine: Engine): Emblem = Emblem("emblem with " + engine.getClass.getSimpleName)
+  @Named("plate") val plate: String = "unused"
+  def accept(@Named("plate") plate: String, engine: Engine): Unit = ()
+  def named(@Named plate: String): Unit           = ()
+  def missing(emblem: Emblem): Unit                 = ()
+@Singleton object Plates:
+  @Produces @Named("plate") def plate: String = "AB-123"

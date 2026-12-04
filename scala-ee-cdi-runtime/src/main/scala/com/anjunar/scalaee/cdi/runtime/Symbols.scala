@@ -112,6 +112,9 @@ private[runtime] object Sym:
   val EventMetadata: SymbolId            = of(Reflection.typeOf[EventMetadata])
   val Bean: SymbolId                     = of(Reflection.typeOf[Bean[?]])
   val InterceptionFactory: SymbolId      = of(Reflection.typeOf[InterceptionFactory[?]])
+  val Future: SymbolId                   = of(Reflection.typeOf[scala.concurrent.Future[?]])
+  val InterceptorMetadata: SymbolId      = of(Reflection.typeOf[com.anjunar.scalaee.cdi.spi.Interceptor[?]])
+  val DecoratorMetadata: SymbolId        = of(Reflection.typeOf[com.anjunar.scalaee.cdi.spi.Decorator[?]])
   val Extension: SymbolId                = of(Reflection.typeOf[Extension])
 
   // ---- container lifecycle events (S §24.2)

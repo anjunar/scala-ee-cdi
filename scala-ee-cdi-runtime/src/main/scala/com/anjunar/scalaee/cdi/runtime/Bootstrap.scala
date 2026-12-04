@@ -4,7 +4,7 @@ import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
 import scala.util.control.NonFatal
 
-import com.anjunar.scalaee.cdi.context.NormalScope
+import com.anjunar.scalaee.cdi.context.{ActivateRequestContext, NormalScope}
 import com.anjunar.scalaee.cdi.decorator.Decorator
 import com.anjunar.scalaee.cdi.inject.{Scope, Stereotype}
 import com.anjunar.scalaee.cdi.interceptor.{Interceptor, InterceptorBinding}
@@ -37,7 +37,7 @@ private[runtime] final case class Options(
 /** `overlay` holds the annotations extensions change in `BeforeBeanDiscovery` and `ProcessAnnotatedType` (10.2), or
   * those an `InjectionTargetFactory` was configured with (S §23.3.13).
   */
-private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Level, overlay: Overlay = Overlay()):
+private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Level, overlay: Overlay = Overlay()) extends InvokerSite:
 
   private val problems = Problems()
   private val meta     = rt.meta
@@ -249,7 +249,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         fire(_ => event, Type.Applied(Type.Class(Sym.ProcessInjectionPoint), Seq(owner.beanClass.tpe, ip.tpe)))
 
   private def annotatedType(d: ClassDescriptor[?]): AnnotatedType[Any] =
-    AnnotatedTypeImpl(d.asInstanceOf[ClassDescriptor[Any]], beanTypes(d).toSet, typeLevel(d))
+    AnnotatedTypeImpl(d.asInstanceOf[ClassDescriptor[Any]], beanTypes(d).toSet, typeLevel(d), view(d))
 
   /** `ProcessInjectionTarget` (S §23.6.8): an extension may wrap or replace how a managed bean's instances are made. */
   private def processInjectionTarget(m: ManagedBean[?]): Unit =
@@ -260,7 +260,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def resultType(p: ProducerBean[?]): Type = p.resultType
 
   private def annotatedMember(p: ProducerBean[?]): AnnotatedMember =
-    AnnotatedMemberImpl(p.member, view(p.declaring.beanClass).of(p.member))
+    val v = view(p.declaring.beanClass)
+    AnnotatedMemberImpl(p.member, v.of(p.member), v)
 
   /** `ProcessProducer` (S §23.6.11): an extension may wrap or replace a producer; one event per notification. */
   private def processProducer(p: ProducerBean[?]): Unit =
@@ -311,7 +312,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           val member   = annotatedMember(p)
           val disposed = p.disposer.map { x =>
             val dp = x.method.parameters(x.disposedIndex)
-            AnnotatedParameterImpl(dp, v.of(x.method, dp))
+            AnnotatedParameterImpl(dp, v.of(x.method, dp), AnnotatedMemberImpl(x.method, v.of(x.method), v))
           }
           val result = resultType(p)
           val args   = Seq(result, p.declaring.beanClass.tpe)
@@ -328,7 +329,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           fire(_ => event, Type.Applied(Type.Class(Sym.ProcessSyntheticBean), Seq(tpe)), also = asProcessBean(tpe))
         case _: ManagedBean[?] | _: ObjectBean[?] =>
           val d     = b.beanClass
-          val event = ProcessManagedBeanImpl[Any](bean, b.id, problems, annotatedType(d))
+          val event = ProcessManagedBeanImpl[Any](b.asInstanceOf[BeanImpl[Any]], b.id, problems, annotatedType(d), this)
           fire(_ => event, Type.Applied(Type.Class(Sym.ProcessManagedBean), Seq(d.tpe)), also = asProcessBean(d.tpe))
         case _ => ()
 
@@ -584,7 +585,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
               InterceptorInfo.handler(aroundInvoke),
               InterceptorInfo.handler(aroundConstruct),
               InterceptorInfo.handler(postConstruct),
-              InterceptorInfo.handler(preDestroy)
+              InterceptorInfo.handler(preDestroy),
+              bindingAnnotations = bindings.toSet
             )
         }
       }
@@ -619,7 +621,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         aroundConstruct = None,
         postConstruct = None,
         preDestroy = None,
-        needsInstance = false
+        needsInstance = false,
+        bindingAnnotations = Set(meta.annotationOf(ActivateRequestContext()))
       )
     }
 
@@ -665,7 +668,11 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     then error("a decorator declares no producer or observer (S §3.2, §9.4)")
     val decorated = beanTypes(d).filter(isTraitType)
     if decorated.isEmpty then error("a decorator implements at least one trait, its decorated types (S §20.1.3)")
-    val elsewhere = d.properties.filter(v.has(_, Sym.Delegate)).map(_.name) ++
+    // A `val` parameter's annotation is also on its property in Reflection's view: that property is the parameter.
+    val delegateNames = d.primaryConstructor.toSeq.flatMap(c => c.parameters.filter(p => v.has(c, p, Sym.Delegate)).map(_.name)).toSet
+    val elsewhere = d.properties
+      .filter(p => v.has(p, Sym.Delegate) && !(p.declaringClass.id == d.id && delegateNames.contains(p.name)))
+      .map(_.name) ++
       d.methods.filter(m => m.parameters.exists(p => v.has(m, p, Sym.Delegate))).map(_.name)
     if elsewhere.nonEmpty then
       error("@Delegate marks a constructor parameter of a decorator, not " + elsewhere.mkString(", ") + " (9.4)")
@@ -1372,12 +1379,172 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
             problems.errors.map(e => e.code + " " + e.subject + ": " + e.message).mkString("; ")
         )
 
+
+  // ---- producers and injection points at run time (S §23.3.14, §23.3.15, phase C5 M3)
+
+  /** `ProducerFactory.createProducer` (S §23.3.14): the producer of a method or property of `declaring`'s class, built
+    * as the bootstrap builds a producer method's or property's bean, with or without `@Produces`, from the annotations
+    * of the overlay; its injection points belong to `bean` and are resolved against the deployment. A producer made
+    * here has no `@AroundInvoke` chain of its own (9.3): its interceptors apply only where the declaring instance is
+    * Reflection's intercepted subclass (9.1).
+    * @throws IllegalArgumentException with every problem found, if there is one
+    */
+  def producerOf[T](declaring: BeanImpl[?], member: Member, bean: Option[Bean[T]]): Producer[T] =
+    val d       = declaring.beanClass
+    val v       = view(d)
+    val subject = declaring.id + "." + member.name
+    val built = member match
+      case m: Method[?] =>
+        if !invocable(subject, m) then None
+        else producer(declaring, m, m.returnType, v.of(m), m.parameters.map(p => parameterIp(v, p, m, subject)), subject, m.name)
+      case p: Property[?, ?] =>
+        if !p.isReadable then
+          problems.error(Codes.NotInvocable, subject, "Reflection generated no getter for the producer property")
+          None
+        else producer(declaring, p, p.tpe, v.of(p), Seq.empty, subject, p.name)
+      case other =>
+        throw new IllegalArgumentException("A producer is a method or a property, not " + other.name + " (S §23.3.14)")
+    built.foreach { p =>
+      bean.foreach(b => p.ips.foreach(_.attach(b)))
+      p.ips.foreach(resolveTarget(_, Some(p)))
+    }
+    built match
+      case Some(p) if !problems.hasErrors => p.producer.asInstanceOf[Producer[T]]
+      case _ =>
+        throw new IllegalArgumentException(
+          "No producer for " + subject + ": " + problems.errors.map(e => e.code + " " + e.subject + ": " + e.message).mkString("; ")
+        )
+
+  /** `BeanManager.createInjectionPoint` (S §23.3.15): an injection point of no bean for a property (CDI's field) or a
+    * parameter of a constructor or method, with the annotations given, resolved against the deployment. Only a
+    * definition error is an `IllegalArgumentException`: an unsatisfied or ambiguous dependency is found when a
+    * reference is obtained for it, as for `Instance` (this bootstrap runs at level `Definitions`).
+    */
+  def injectionPointOf(
+      tpe: Type,
+      anns: Seq[Annotation],
+      member: Member,
+      annotated: AnnotatedElement,
+      subject: String,
+      byName: Boolean,
+      fieldName: Option[String]
+  ): InjectionPoint =
+    val created = ip(tpe, anns, Some(member), Some(annotated), subject, fieldName)
+    if byName then
+      problems.error(Codes.ByNameParameter, subject, "a by-name parameter is not an injection point; use Provider[T] (6.1)")
+      created.invalid = true
+    resolveTarget(created, None)
+    if problems.hasErrors then
+      throw new IllegalArgumentException(
+        "No injection point for " + subject + ": " + problems.errors.map(e => e.code + " " + e.subject + ": " + e.message).mkString("; ")
+      )
+    created
+
+  // ---- method invokers (S ch. 10 and 22, 10.6)
+
+  // The invokers extensions built while the beans were processed; their lookups are resolved by validate().
+  private val invokers = ArrayBuffer.empty[InvokerImpl]
+
+  // Set when validation begins: from then on InvokerBuilder.build() is an IllegalStateException (S §10.3.1).
+  private var invokersClosed = false
+
+  /** `InvokerBuilder.build()` (S §10.2, §22.2): checks the target method and bean (C208, C111) and makes the looked-up
+    * parameters injection points without a bean, which [[validate]] resolves with the deployment's others.
+    */
+  def buildInvoker(bean: BeanImpl[?], target: AnnotatedMember, instanceLookup: Boolean, argumentLookups: Set[Int]): InvokerImpl =
+    if invokersClosed then
+      throw new IllegalStateException(
+        "InvokerBuilder.build() is called while the container processes the beans: the deployment is validated already (S §10.3.1, 10.6)"
+      )
+    val d       = bean.beanClass
+    val member  = target.member
+    val subject = bean.id + "." + member.name
+    val reasons = ArrayBuffer.empty[String]
+    def invalid(reason: String): Unit =
+      reasons += reason
+      problems.error(Codes.InvalidInvoker, subject, "no invoker: " + reason + " (S §10.1, §22.1, 10.6)")
+    def isMember(m: Member): Boolean = m match
+      case _: Method[?]      => d.methods.exists(_.id == m.id)
+      case _: Property[?, ?] => d.properties.exists(_.id == m.id)
+      case _                 => false
+    if isInterceptorClass(d) then invalid("the target bean " + bean.id + " is an interceptor")
+    else if isDecoratorClass(d) then invalid("the target bean " + bean.id + " is a decorator")
+    else
+      member match
+        case _: Constructor[?] => invalid("a constructor is not a target method")
+        case p: Property[?, ?] if p.kind != PropertyKind.Def =>
+          val kind = if p.kind == PropertyKind.LazyVal then "lazy val" else p.kind.toString.toLowerCase
+          invalid("the " + kind + " " + p.name + " is not a method; a parameterless def is")
+        case m if m.visibility != Visibility.Public => invalid("the " + m.visibility.toString.toLowerCase + " member " + m.name + " is not a target method")
+        case m if isObjectMethod(m) => invalid(m.name + " is a method of Any that an invoker does not call; toString is the only one")
+        case m if !isMember(m) => invalid(m.declaringClass.fullName + "." + m.name + " is not a member of the bean class " + d.fullName)
+        case m: Method[?] => if !invocable(subject, m) then reasons += "Reflection generated no dispatch case"
+        case p: Property[?, ?] =>
+          if !p.isReadable then
+            problems.error(Codes.NotInvocable, subject, "Reflection generated no getter for the def")
+            reasons += "Reflection generated no getter"
+        case _ => ()
+    val shape: (Int, Vector[Option[InjectionPointImpl]], Boolean, Vector[Member]) = member match
+      case m: Method[?] if reasons.isEmpty =>
+        val v   = view(d)
+        val ips = m.parameters.map(p => if argumentLookups.contains(p.index) then Some(parameterIp(v, p, m, subject)) else None)
+        (m.parameters.size, ips.toVector, types.key(m.returnType).contains(Sym.Future), (m +: m.overridden).toVector)
+      case p: Property[?, ?] if reasons.isEmpty => (0, Vector.empty, types.key(p.tpe).contains(Sym.Future), p +: overriddenDefs(d, p))
+      case other => (0, Vector.empty, false, Vector(other))
+    val (arity, lookups, futureResult, candidates) = shape
+    val invoker = InvokerImpl(rt, bean, subject, candidates, arity, instanceLookup, lookups, futureResult)
+    if reasons.nonEmpty then invoker.failure = Some(reasons.mkString("; "))
+    else invokers += invoker
+    invoker
+
+  /** `equals` and `hashCode`: the methods of `Any` (Java's `Object`) other than `toString` (S §10.1). */
+  private def isObjectMethod(m: Member): Boolean = m match
+    case x: Method[?]      => (x.name == "equals" && x.parameters.size == 1) || (x.name == "hashCode" && x.parameters.isEmpty)
+    case p: Property[?, ?] => p.name == "hashCode"
+    case _                 => false
+
+  /** The declarations of the parameterless `def` `p` in the described base types of `d`, nearest first: Reflection has
+    * no override chain for properties (8.7), and a client proxy implements the trait's declaration, not the class's.
+    */
+  private def overriddenDefs(d: ClassDescriptor[?], p: Property[?, ?]): Vector[Member] =
+    d.baseTypes
+      .drop(1)
+      .flatMap(types.key)
+      .flatMap(registry.bySymbol)
+      .flatMap(_.declared.properties.find(q => q.name == p.name && q.kind == PropertyKind.Def && q.id != p.id))
+      .toVector
+
+  /** The type of the contextual reference an instance lookup asks for (10.6): a normal-scoped bean's client proxy, or
+    * the delegating interception proxy of a bean intercepted through its traits, implements the bean's traits, so the
+    * reference has the type of the first declaration of the target method that the proxy implements; none is C208.
+    */
+  private def referenceType(invoker: InvokerImpl): Unit =
+    val b = invoker.bean
+    val why: Option[Type => Option[String]] = b match
+      case _ if b.normalScoped                           => Some(t => rt.proxies.unproxyable(b, t))
+      case m: ManagedBean[?] if m.delegatingInterception => Some(t => rt.proxies.wrapperUnproxyable(m, t))
+      case _                                             => None
+    why.foreach { reason =>
+      val declarations = invoker.candidates.map(_.declaringClass.tpe)
+      declarations.find(t => reason(t).isEmpty) match
+        case Some(t) => invoker.referenceType = t
+        case None =>
+          val message = "the instance lookup gets a reference of " + b.id + " through its proxy, which implements no declaration of " +
+            invoker.candidates.head.name + ": " + reason(declarations.head).getOrElse("") + "; declare the method in a trait the bean implements"
+          problems.error(Codes.InvalidInvoker, invoker.subject, "no invoker: " + message + " (S §10.1, 10.6)")
+          invoker.failure = Some(message)
+    }
+
+
   // ---- validation (S §5.2, 6.9, 12.5)
 
   private def validate(beans: Seq[BeanImpl[?]], observers: Seq[ObserverBase], disposers: Seq[Disposer]): Unit =
+    invokersClosed = true
     for b <- beans ++ interceptorBeans ++ decoratorBeans; ip <- b.ips do resolveTarget(ip, Some(b))
     for o <- observers; ip <- o.ips if ip.target == Target.Unresolved do resolveTarget(ip, None)
     for d <- disposers; ip <- d.ips do resolveTarget(ip, None)
+    for i <- invokers; ip <- i.lookups.flatten do resolveTarget(ip, None)
+    if level == Level.Deployment then invokers.filter(_.instanceLookup).foreach(referenceType)
     if level == Level.Deployment then cycles(beans)
 
   private def builtInArgument(ip: InjectionPointImpl, what: String)(found: Type => Target): Unit =
@@ -1431,6 +1598,24 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           if arg.exists(a => types.key(a).exists(declaring.contains)) then ip.target = Target.ToBeanMetadata
           else fail("the type argument of Bean is the class declaring the injection point, " + b.beanClass.name + ", not " + ip.tpe.show)
 
+  /** The built-in `@Dependent` beans `Interceptor[T]` and `Decorator[T]` with `@Default` (S §5.5.8, §23.1): the
+    * metadata of the interceptor or decorator that declares the injection point, `T` its class; anywhere else, or with
+    * another type argument, a definition error (C128).
+    */
+  private def ownMetadata(ip: InjectionPointImpl, owner: Option[BeanImpl[?]], interceptor: Boolean): Unit =
+    val what = if interceptor then "Interceptor" else "Decorator"
+    def fail(message: String): Unit = problems.error(Codes.BeanMetadata, ip.subject, message + " (S §5.5.8)")
+    val found: Option[(BeanImpl[?], AnyRef)] = owner.flatMap { b =>
+      if interceptor then interceptors.find(_.bean eq b).map(i => (b, i.metadata))
+      else decorators.find(_.bean eq b).map(i => (b, i.metadata))
+    }
+    found match
+      case None =>
+        fail(what + "[T] with @Default is injected into " + (if interceptor then "an interceptor" else "a decorator") + " only")
+      case Some((b, metadata)) =>
+        if ip.tpe.typeArguments.headOption.exists(a => types.key(a).contains(b.beanClass.id)) then ip.target = Target.ToValue(metadata)
+        else fail(what + "[T] takes the class of the " + what.toLowerCase + ", " + b.beanClass.name + ", not " + ip.tpe.show)
+
   /** The built-in `@Dependent` bean `InterceptionFactory[T]` with `@Default` (S §23.8, 9.6): into a producer method
     * parameter only, with a class or trait as `T`, else a definition error (C132; S §23.8 leaves another `T`
     * non-portable). In an application `T` needs a registered proxy that implements it (C207): Reflection generates its
@@ -1476,6 +1661,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
             ip.requiredKeys.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) =>
         ip.target = Target.ToSessionContextController
       case Some(s) if s == Sym.Bean && isMetadata(ip) => beanMetadata(ip, owner)
+      case Some(s) if (s == Sym.InterceptorMetadata || s == Sym.DecoratorMetadata) && (ip.keys.isEmpty || ip.keys == Set(QualifierKey.Default)) =>
+        ownMetadata(ip, owner, interceptor = s == Sym.InterceptorMetadata)
       case Some(s) if s == Sym.InterceptionFactory && ip.requiredKeys.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) =>
         interceptionFactory(ip, owner)
       case _ =>

@@ -1,0 +1,92 @@
+E-C39, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash and PowerShell
+(native-image). Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08 ("Merge phase 6a-T: the type system and the
+renderer before the freeze"), published from a clone into a private Ivy home; the owner's ~/.ivy2/local and the
+Reflection repository were left unchanged.
+
+What: phase C5 milestone M1 (architecture document 18.8): this build moves from Reflection 5345ed4 to a5ecf08 (its
+phases 6a-X and 6a-T); RR-8, RR-13, RR-20, RR-23 and RR-32 checked against it (14); the budgets of 17.6 measured
+against phase C4's state.
+
+== 1. Setup ==
+git clone --no-hardlinks of the Reflection repository into the scratchpad (refl-a5), checkout a5ecf08, publishLocal of
+its JVM, Scala.js and Scala Native rows with -Dsbt.ivy.home=<scratchpad>/ivy-a5 (2 min 10 s). Every sbt call of this
+milestone: SBT_LOCAL_CACHE=<fresh directory> SBT_OPTS="-Xmx4g -Xss4M -Dsbt.ivy.home=<scratchpad>/ivy-a5". CI
+(.github/workflows/ci.yml) pins REFLECTION_REF a5ecf0852fd9525bb55a2311abaf92164213c684.
+
+== 2. What changed in this build ==
+- Conformance suite: RR-32, the generic managed bean RankedRung[A, B <: Ranked[A]] (a bound that mentions another type
+  parameter), "S §5.2.4 ok ... (RankedRung,true)"; RR-20, an opaque type Urls.DatabaseUrl produced by a producer method
+  and injected into a constructor, an initializer and a producer method's parameter, "S 5.1 ok ... (jdbc:h2:mem:cdi,
+  jdbc:h2:mem:cdi,label of jdbc:h2:mem:cdi,not a url)". 147 -> 149 checks.
+- Negative suite: C111's case was a constructor with an opaque-typed parameter; at a5ecf08 that constructor is
+  invocable, and the case reported C201 (the opaque type had no bean) instead of C111. It is now a refinement-typed
+  parameter, `C111RefinedParameter(val named: AnyRef { def name: String })`, which Reflection leaves without a dispatch
+  case (Refl. 16.6). 61 cases, unchanged in number.
+- Scripted test cdi/signature-skeletons: its `plain` build relied on the option's old default false; it now passes
+  --signature-skeletons false explicitly, so that the test still shows C129 without skeletons.
+
+== 3. Requirements checked against a5ecf08 ==
+RR-8  met: --signature-skeletons defaults to true (Refl. P1, Q-7); the plugin still passes it, which changes nothing.
+RR-13 not needed (Refl. T13): CDI keeps @Typed with raw classes (4.2).
+RR-20 met: the conformance check of section 2; an opaque-typed argument is validated against the erasure of the
+      underlying type.
+RR-23 met: no R102 in any log of the verification (grep -r R102 target/verify-ap0/: nothing); E-C10 had one for
+      ap0-app's Connection, whose close overrides AutoCloseable.close.
+RR-32 met: the conformance check of section 2.
+
+== 4. Verification ==
+Command: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, Scala 3.9.0. Four runs, each with a fresh cache:
+  a    FAILED: tests/run, a check failed: C111's case reported C201 (section 2; fixed in the fixtures)
+  390  FAILED: test lines differ from scala-ee-cdi-tests/expected.txt: only the two new conformance lines and C111's
+       new line; expected.txt updated with them
+  390b FAILED: sbtScalaEeCdi/scripted, cdi/signature-skeletons "Command succeeded but failure was expected" (section 2)
+  390c passed (452 s):
+   82 lines as expected (conformance program, JVM)
+   summary classes=398 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=149 failed=0 negative=61 failed=0 testkit=5 failed=0
+   4 scripted tests passed
+   samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   216 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+Scala 3.10.1 is verified at the close of the first part (18.8 M5).
+
+== 5. Budgets of 17.6 ==
+Commands as in E-C38: sbt "ap0Synth/writeClasspath"; native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata
+-o target/native/synth synth.Measure (PowerShell, 25.5 s; 10,181 types, 9,887 fields, 46,179 methods reachable; E-C38:
+10,161, 9,838, 46,079; no metadata file; the executable 23.77 MiB as in E-C38); scripts/measure-synth.sh native and jvm:
+  native registry-ms median=2.6                       bootstrap-cold-ms median=18.3 runs=[17.6 17.8 18.3 18.5 19.4]
+  native bootstrap-cold-incl-registry-ms median=21.0  runs=[20.3 20.4 21.0 21.0 22.0]
+  native bootstrap-warm-median-ms median=5.4          heap-after-bootstrap-mb median=6.0
+  jvm    registry-ms median=166.5                     bootstrap-cold-ms median=772.7
+  jvm    bootstrap-cold-incl-registry-ms median=942.1 runs=[860.4 910.4 942.1 944.3 958.5]
+  jvm    bootstrap-warm-median-ms median=17.1         heap-after-bootstrap-mb median=10.6
+Both cold numbers are above the budgets (750 ms, 20 ms) and above E-C38 (676.4 ms, 19.7 ms). The machine was not quiet:
+load 6 to 32 % (Win32_Processor) during the series, and a sample of five seconds found a native-image build and an
+sbt "startupMeasure" of another project running at the same time (14 cores busy). Phase C4's state was therefore
+measured alternately with this one under the same load: its native image of E-C38 (kept in the scratchpad), and its JVM
+class path, built from `git archive d839397` (the commit of phases C2 to C4) in the scratchpad against Reflection
+5345ed4 in the earlier private Ivy home. bootstrap-cold-incl-registry-ms, sorted:
+  JVM, 9 rounds, C4 first:   C4 [668.8 693.8 736.8 737.4 751.5 767.0 963.9 1431.8 2968.2] median=751.5
+                             C5 [671.4 678.9 685.6 704.0 823.4 856.1 1183.4 1429.9 1700.1] median=823.4
+  JVM, 15 rounds, C5 first:  C5 [683.5 690.8 700.3 724.4 747.9 757.5 784.0 793.1 1038.7 ... 3016.2] median=793.1
+                             C4 [685.9 692.7 703.8 727.6 732.7 736.9 746.6 783.5 801.2 ... 2392.5] median=783.5
+     bootstrap-cold-ms, same series: C5 median=623.0, C4 median=624.0; minimum 560.0 and 565.1
+  native, 15 rounds, C4 first: C4 [20.0 20.0 20.1 20.1 20.1 20.2 20.5 21.5 22.7 ... 28.1] median=21.5
+                             C5 [19.9 20.0 20.1 20.6 21.0 21.1 21.5 22.6 23.5 ... 39.2] median=22.6
+  native, 15 rounds, C5 first: medians 28.8 (C5) and 37.3 (C4), minimums 20.7 and 20.2: the load rose during it
+Under the same load the two states do not differ: their minimums and lower halves coincide on the JVM and natively,
+and their medians differ by less than the series differ from each other. Reflection a5ecf08 costs the bootstrap
+nothing measurable. The absolute budgets cannot be confirmed on this machine today; they are measured again at the
+close of the first part (18.8 M5), on a quiet machine.
+
+== 6. Findings ==
+F1 Reflection a5ecf08 meets RR-20, RR-23 and RR-32 and makes RR-8 the default; RR-13 is not needed (section 3). Opaque
+   types are injectable (5.1).
+F2 Two tests depended on Reflection's limits and defaults (C111's construct, the skeleton option's default); both now
+   state what they need explicitly (section 2).
+F3 Budget measurements need a quiet machine: with other builds running, a single series of five cold processes moved
+   by +39 % on the JVM. Alternating with the previous state under the same load separates a regression from the load
+   (section 5); an absolute budget needs the quiet machine.

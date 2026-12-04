@@ -1,0 +1,127 @@
+E-C43, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Git Bash
+and PowerShell (native-image). Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08 in the private Ivy home of
+E-C39; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C5 milestone M5 (architecture document 18.8), the close of the phase's first part: the budgets of 17.6
+re-measured on a quiet machine with the state of M1 to M3, alternated with phase C4's native image; the full
+verification with Scala 3.10.1 (3.9.0: E-C41); the stale statements of the architecture document corrected.
+
+== 1. Bootstrap budgets of 17.6 ==
+Commands as in E-C38: sbt "ap0Synth/writeClasspath"; native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata
+-o target/native/synth synth.Measure (PowerShell, 23.0 s; 10,207 types, 9,929 fields, 46,254 methods reachable;
+E-C38: 10,161, 9,838, 46,079; no metadata file; the executable 23.76 MiB, 24,915,968 bytes; E-C38: 23.77 MiB); then
+scripts/measure-synth.sh native and jvm. A script waited for a quiet machine first (two probes in a row below 15 %
+load, Win32_Processor, and no native-image process; another session's builds had loaded the machine before): load
+4 % before the series, 5 % after it.
+  native registry-ms median=2.6 runs=[2.6 2.6 2.6 2.6 2.9 ]
+  native bootstrap-cold-ms median=17.5 runs=[17.4 17.5 17.5 17.7 18.5 ]
+  native bootstrap-cold-incl-registry-ms median=20.1 runs=[20.0 20.1 20.1 20.7 21.1 ]
+  native first-get-ms median=0.0 runs=[0.0 0.0 0.0 0.0 0.1 ]
+  native first-event-to-100-observers-ms median=20.1 runs=[19.3 19.6 20.1 20.7 21.1 ]
+  native heap-after-bootstrap-mb median=6.0 runs=[6.0 6.0 6.0 6.0 6.0 ]
+  native bootstrap-warm-median-ms median=5.2 runs=[5.1 5.1 5.2 5.2 5.3 ]
+  jvm registry-ms median=124.8 runs=[121.2 123.3 124.8 126.9 135.7 ]
+  jvm bootstrap-cold-ms median=559.1 runs=[552.2 553.9 559.1 573.2 574.1 ]
+  jvm bootstrap-cold-incl-registry-ms median=682.4 runs=[675.0 679.1 682.4 698.0 709.9 ]
+  jvm first-get-ms median=4.8 runs=[4.8 4.8 4.8 5.3 5.6 ]
+  jvm first-event-to-100-observers-ms median=26.2 runs=[25.7 25.8 26.2 27.5 28.1 ]
+  jvm heap-after-bootstrap-mb median=10.7 runs=[10.7 10.7 10.7 10.7 10.8 ]
+  jvm bootstrap-warm-median-ms median=15.1 runs=[13.1 13.7 15.1 16.2 16.9 ]
+Budgets (17.6): cold JVM 750 ms and warm 100 ms met (E-C38: 676.4, 14.1 ms); native 20 ms missed by 0.1 ms (E-C38:
+19.7 ms).
+
+Against phase C4's state: phase C4's native image of E-C38 (kept in the scratchpad, built against Reflection 5345ed4)
+and this one, run alternately 15 times each, load 7 % throughout, bootstrap-cold-incl-registry-ms sorted:
+  C4 [19.7 19.8 19.8 19.9 19.9 19.9 19.9 19.9 20.0 20.0 20.1 20.3 20.9 21.1 21.2 ] median=19.9
+  C5 [19.7 19.7 19.9 19.9 20.0 20.0 20.0 20.1 20.1 20.1 20.2 20.2 20.3 20.7 20.8 ] median=20.1
+     bootstrap-cold-ms, same series: C4 median=17.3, C5 median=17.4; registry-ms 2.6 and 2.6
+A second series, this image first in each pair:
+  C5 [19.7 19.8 19.9 19.9 20.0 20.0 20.1 20.2 20.3 20.3 20.3 20.4 20.7 21.1 21.1 ] median=20.2
+  C4 [19.5 19.6 19.6 19.7 19.9 19.9 19.9 19.9 20.0 20.0 20.0 20.2 20.4 20.8 20.9 ] median=19.9
+     bootstrap-cold-ms, same series: C5 median=17.5, C4 median=17.2; registry-ms 2.6 and 2.6
+Phase C4's image measures 19.9 ms today in both series (19.7 ms in E-C38), this one 0.2 to 0.3 ms more; the
+difference is in the bootstrap proper, not in the registry.
+
+Reflection a5ecf08 or part one's code: phase C4's sources (git archive d839397, kept in the scratchpad) built against
+Reflection a5ecf08 in the private Ivy home (sbt "ap0Synth/writeClasspath", 141 s; the runtime of phase C4 compiles
+against a5ecf08 unchanged) and their native image built as above (21.6 s; 10,181 types, 9,887 fields, 46,179 methods
+reachable; 23.77 MiB). A first attempt ran while another session built native images (load 15 to 66 %) and is not
+used. Then a script waited for three probes in a row below 10 % (load 5 % before, 6 % between and after the series)
+and ran both alternately, 21 rounds each, bootstrap-cold-incl-registry-ms sorted:
+  C4 on a5ecf08 [18.7 19.0 19.0 19.2 19.2 19.3 19.5 19.5 19.5 19.6 19.7 19.9 20.1 20.2 20.5 20.5 20.6 20.8 21.1 21.2 21.7 ] median=19.7
+  C5            [19.1 19.3 19.4 19.6 19.6 19.7 19.7 19.8 19.9 19.9 20.0 20.1 20.2 20.2 20.3 20.3 20.4 20.6 20.8 21.1 21.6 ] median=20.0
+     bootstrap-cold-ms: C4 on a5ecf08 median=17.1, C5 median=17.4; registry-ms 2.6 and 2.6
+A second series, this image first in each pair:
+  C5            [19.1 19.2 19.3 19.4 19.4 19.4 19.5 19.5 19.6 19.7 19.7 19.8 19.8 19.9 19.9 19.9 20.0 20.1 20.3 20.3 20.4 ] median=19.7
+  C4 on a5ecf08 [18.9 18.9 19.0 19.1 19.1 19.2 19.3 19.4 19.5 19.5 19.5 19.5 19.6 19.7 19.7 19.9 19.9 20.1 20.1 20.1 20.4 ] median=19.5
+     bootstrap-cold-ms: C5 median=17.1, C4 on a5ecf08 median=17.0; registry-ms 2.6 and 2.5
+Reflection a5ecf08 costs the native bootstrap nothing (phase C4's code: 19.5 and 19.7 ms on a5ecf08 here, 19.9 ms on
+5345ed4 in the series above, not alternated with each other); part one's code costs 0.2 to 0.3 ms. The same image
+measures 20.1 ms in the five processes of the budget series and 20.0 and 19.7 ms here: the native bootstrap sits at
+the edge of its budget.
+
+Where: the bootstrap's phase timings (-Dcom.anjunar.scalaee.cdi.timings=true; they print to standard error and add
+about 2 ms), both images alternately, 21 rounds, load 11 % before and 7 % after, medians in ms:
+  phase                                    C4 on a5ecf08   C5
+  discovery and ProcessAnnotatedType       6.1             6.2
+  bean definitions and their events        10.0            10.0
+    of which interception wiring           0.2             0.2
+  resolver index                           0.6             0.6
+  validation (injection points, cycles)    1.1             1.1
+  bootstrap-cold-ms                        19.0            18.8
+  bootstrap-cold-incl-registry-ms          21.6            21.4
+No phase grows, and with the timings on the totals do not differ. Part one adds no per-bean work to the bootstrap of
+ap0/synth: invokers, producer factories and injection points are built only when an extension or application asks
+for them; the built-in interceptor of @ActivateRequestContext gains its binding annotation and its metadata object,
+once per bootstrap. The 0.2 to 0.3 ms are in no phase an optimisation could take them from.
+
+== 2. cdiValidate of ap0/synth (budget 4 of 17.6) ==
+Fresh action cache (validate-cold.log): "cdiValidate[ap0-synth]: forked JVM in 791 ms, exit 0", "summary
+level=application beans=1110 errors=0 warnings=0 bootstrap-ms=616" (E-C38: 783 ms, 603). Again with the same cache
+and -Dsbt.task.timings=true (validate-hit.log): "ap0Synth / cdiValidation : 28 ms", "ap0Synth / cdiValidate : 2 ms"
+(E-C38: 36 and 4 ms); the summary line is printed again on the hit, as since E-C37 D5. Load 4 % after both. Budgets
+5 s and 0.5 s: met.
+
+== 3. Verification ==
+Scala 3.9.0: E-C41 section 3 (452 s, the state of M3; M4 added only the spike spikes/weld-compare, a build of its
+own). Scala 3.10.1, after M4: SCALA_EE_SCALA_VERSION=3.10.1 SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native,
+first run, passed (250 s):
+   82 lines as expected (conformance program, JVM)
+   check 11 and check 12
+   summary classes=415 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=175 failed=0 negative=72 failed=0 testkit=5 failed=0
+   left out: the plugin and the published artifacts are built with Scala 3.9.0, not 3.10.1
+   33 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program, no metadata file)
+   253 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+After both runs one source line changed, a comment: the scaladoc of SeContainer showed `select[OrderService]().get`,
+which does not compile against the API (`select[U]` takes a TypeToken given, no argument list); it now shows
+`select[OrderService].get`. No check covers scaladoc.
+
+== 4. Stale statements corrected in the architecture document ==
+Found while reading the document for the report, each corrected in place:
+  9.1    the interceptor example wrote ctx.member.name, but InvocationContext.member is an Option; now
+         ctx.member.map(_.name).getOrElse("-")
+  11.4   the row of Instance.stream() named Iterable as the replacement, which Instance deliberately is not (6.5);
+         now iterator and foreach
+  13.1   the proxies row marked Reflection's generated proxies [A], not built, and named its JDK proxies; now [V],
+         merged at 5345ed4, carrying client proxies and interception in native images since phase C2 (E-C27, E-C28)
+  16.4   "Open: Q-C11 only" left out Q-C16, raised by E-C29; now both
+  ADR-C17 named "case classes behind traits" among the wrapped instances; for interception only a final class, a
+         final case class among them, is wrapped: a case class that is not final is extended by S4 (4.1)
+
+== 5. Findings ==
+F1 The JVM budgets and cdiValidate's are met with the state of part one (682.4 ms cold, 15.1 ms warm; 791 ms and
+   30 ms); the cold JVM is within the spread of phases C1 to C4 (674 to 687 ms).
+F2 The native bootstrap sits at the edge of its budget: 20.1 ms in the budget series, 0.1 ms over, and 20.0 and
+   19.7 ms in two quiet alternations (section 1). Of the 0.2 to 0.3 ms more than phase C4's image, Reflection a5ecf08
+   costs nothing and part one's code all, in no phase of the bootstrap: with the phase timings on, the two are equal.
+   Q-C16's working assumption (a) applies with the exception it accepted after phase C2: part two's bootstrap at
+   image build time takes the run-time bootstrap out of the native start.
+F3 Budgets need a quiet machine and an alternation with the previous state, run in the same minutes (E-C39 F3):
+   another session's builds moved a series of 15 rounds from 20 to 50 ms within this milestone. A script that waits
+   for three probes below 10 % load and no native-image process found such windows within minutes.
+F4 The verification with Scala 3.10.1 passes with part one's state as with 3.9.0 (175, 72 and 5 checks; 253 lines
+   in the native image).

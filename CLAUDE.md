@@ -7,13 +7,15 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-04): architecture draft 0.24; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
+State (2026-12-04): architecture draft 0.25; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
-decorators, `InterceptionFactory`) and phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
-`cdiValidate` in IDEs and BSP) are built and verified on Windows, on the JVM and in a native image (the document's
-status line, `docs/phase-c{1,2,3,4}/report.md`); the first CI run (Linux and Windows) waits for the owner's push.
-Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the sessions that built
-phases C1 to C4 (state, open items, how to verify, measure and add tests, lessons).
+decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
+`cdiValidate` in IDEs and BSP) and part one of phase C5 (Reflection `a5ecf08`, the method invokers of S ch. 10, the
+rest of the SPI, the comparison with Weld SE and `docs/differences-from-weld.md`) are built and verified on Windows,
+on the JVM and in a native image (the document's status line, `docs/phase-c{1,2,3,4,5}/report.md`); the first CI run
+(Linux and Windows) waits for the owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md`
+holds the working notes of the sessions that built phases C1 to C5 part one (state, open items, how to verify,
+measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
 requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
@@ -60,8 +62,9 @@ requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 The open questions of section 16.4 are **not yours to decide**. Where the document proceeds on a recommendation it
 says "working assumption". If your work needs an answer, ask the owner, briefly, with the options and your
 recommendation. Open on 2026-12-04: Q-C11 (phase C5) and Q-C16 (the native bootstrap budget, working assumption: keep
-20 ms until phase C5; met after phases C3 and C4, 19.8 and 19.7 ms, E-C34, E-C38); Q-C1, Q-C4, Q-C9, Q-C14 and
-Q-C15 were decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-owner-decisions.md`.
+20 ms until phase C5's build-time bootstrap; met after phases C3 and C4, 19.8 and 19.7 ms, E-C34, E-C38; 20.1 ms
+after part one of phase C5, E-C43); Q-C1, Q-C4, Q-C9, Q-C14 and Q-C15 were decided on 2026-12-03; the owner's
+answers are recorded in `docs/evidence/E-C7-owner-decisions.md`.
 
 ## Scala EE Reflection: the dependency
 
@@ -76,12 +79,13 @@ Q-C15 were decided on 2026-12-03; the owner's answers are recorded in `docs/evid
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
   here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection and merged at `5345ed4`:
   phases 1, 1b, 2, 3, 4 (conformance, `typeInfo`, `unify`) and the generated proxies (S4 subclass, S5 class proxy,
-  trait proxies, ABI 4) that replaced phase 5's JDK proxies. The owner's local Ivy repository still holds `f40e476`;
-  phase C2 was built against `5345ed4` published from a clone into a private Ivy home (`-Dsbt.ivy.home`, handover);
-  the owner publishes `5345ed4` or later before this build compiles with his Ivy repository.
+  trait proxies, ABI 4) that replaced phase 5's JDK proxies; at `a5ecf08` also phases 6a-X and 6a-T (RR-8, RR-20,
+  RR-23, RR-32 met, E-C39). The owner's local Ivy repository still holds `f40e476`; phases C2 to C4 were built against
+  `5345ed4`, phase C5 against `a5ecf08`, each published from a clone into a private Ivy home (`-Dsbt.ivy.home`,
+  handover); the owner publishes `a5ecf08` or later before this build compiles with his Ivy repository.
 * Measured limits to remember: Reflection's effective annotation view inherits from traits, CDI must not (4.8);
-  members with opaque-typed parameters are not invocable (E-C8, RR-20); under `reflectionScope := Annotated`
-  stereotyped classes are not roots yet (E-C1, RR-5).
+  members with refinement-typed parameters are not invocable (Refl. 16.6; opaque types are since `a5ecf08`, E-C39);
+  under `reflectionScope := Annotated` stereotyped classes are not roots yet (E-C1, RR-5).
 
 ## Conventions
 
@@ -125,8 +129,9 @@ only when the owner asks for it, directly on `master`: never create a branch (th
 
 ## Next step
 
-AP0 (section 17) and phases C1 (18.4) to C4 (18.7) are built; open for all of them is the first CI run on Linux and
-Windows after the owner's push, and for phases C2 to C4 the owner's publication of Reflection `5345ed4` or later into
-`~/.ivy2/local` (`docs/phase-c4/report.md`, section 5). Source positions of members in diagnostics wait for
-Reflection's RR-12 (its phase 6a-P). Next is phase C5 (18.1): the bootstrap at image build time needs Reflection's
-phase 6 (RR-14) and the owner's decision on Q-C11; until then benchmarks and documentation can be prepared.
+AP0 (section 17), phases C1 (18.4) to C4 (18.7) and part one of phase C5 (18.8: M1 to M5) are built; open for all of
+them is the first CI run on Linux and Windows after the owner's push, the owner's publication of Reflection `a5ecf08`
+or later into `~/.ivy2/local` and the commit of part one (`docs/phase-c5/report.md`, section 5). Source positions of
+members in diagnostics wait for Reflection's RR-12 (its phase 6a-P). Next is part two of phase C5 (18.8): the
+bootstrap at image build time needs Reflection's phase 6b (RR-14) and the owner's decision on Q-C11; then the API
+freeze and 1.0.

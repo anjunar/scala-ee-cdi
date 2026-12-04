@@ -4,6 +4,6 @@
 > app/run out.txt
 $ exists out.txt
 > app/checkOut
-# Built without the option, the same producer's supertypes are unknown to Reflection: C129 (5.3).
+# Built with --signature-skeletons false, the same producer's supertypes are unknown to Reflection: C129 (5.3).
 -> plain/cdiValidate
 > plain/checkC129

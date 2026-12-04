@@ -87,16 +87,36 @@ trait BeanManager extends BeanContainer:
   /** The enabled interceptors bound by these interceptor bindings for the kind of interception, in order
     * (S §11.3.13).
     */
-  def resolveInterceptors(kind: InterceptionType, bindings: StaticAnnotation*): Seq[Bean[?]]
+  def resolveInterceptors(kind: InterceptionType, bindings: StaticAnnotation*): Seq[Interceptor[?]]
 
   /** The enabled decorators that apply to a bean with these bean types and qualifiers, in order (S §11.3.12; 9.4). */
-  def resolveDecorators(types: Set[com.anjunar.scalaee.reflection.Type], qualifiers: StaticAnnotation*): Seq[Bean[?]]
+  def resolveDecorators(types: Set[com.anjunar.scalaee.reflection.Type], qualifiers: StaticAnnotation*): Seq[Decorator[?]]
 
   /** The annotated type of a described class, as extensions see it before any configurator changed it (S §11.3.20). */
   def createAnnotatedType[X](descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[X]): AnnotatedType[X]
 
   /** A factory of container-provided injection targets for a described class (S §23.3.13). */
   def getInjectionTargetFactory[T](annotatedType: AnnotatedType[T]): InjectionTargetFactory[T]
+
+  /** A factory of producers for a method or property of `declaringBean`'s class (S §23.3.14), whether or not it
+    * carries `@Produces`, with the annotations `member` has. `declaringBean` is a bean of this container; `None` only
+    * for a member of an object that is a bean, whose bean is then found.
+    * @throws IllegalArgumentException if `declaringBean` is not a bean of this container, or its class has no such
+    *   member
+    */
+  def getProducerFactory[X](member: AnnotatedMember, declaringBean: Option[Bean[X]]): ProducerFactory[X]
+
+  /** An injection point of no bean for a property, CDI's field (S §23.3.15), with the annotations `field` has,
+    * resolved against the deployment: an unsatisfied or ambiguous dependency is no definition error and is reported when
+    * a reference is obtained for it.
+    * @throws IllegalArgumentException if the injection point has a definition error
+    */
+  def createInjectionPoint(field: AnnotatedMember): InjectionPoint
+
+  /** An injection point of no bean for a parameter of a constructor or method (S §23.3.15), as for a property.
+    * @throws IllegalArgumentException if the injection point has a definition error
+    */
+  def createInjectionPoint(parameter: AnnotatedParameter): InjectionPoint
 
   /** An `InterceptionFactory` for a described class or trait (S §23.3.19, 9.6); the interceptor instances it creates
     * become dependent objects of `context`.

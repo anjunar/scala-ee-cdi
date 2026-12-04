@@ -8,7 +8,7 @@ import com.anjunar.scalaee.reflection.ClassDescriptor
   *
   * {{{
   * Using.resource(SeContainerInitializer().initialize()) { container =>
-  *   container.select[OrderService]().get.place(userId, 7)
+  *   container.select[OrderService].get.place(userId, 7)
   * }
   * }}}
   *

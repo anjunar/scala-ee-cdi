@@ -78,6 +78,11 @@ private[runtime] enum Target:
   /** `@Intercepted Bean[?]` in an interceptor: the bean whose instance the interceptor instance belongs to (S §5.5.8). */
   case ToInterceptedBean
 
+  /** A value the bootstrap decided: the metadata `Interceptor[T]` or `Decorator[T]` of the interceptor or decorator
+    * that declares the injection point (S §5.5.8).
+    */
+  case ToValue(value: Any)
+
   /** The `@Delegate` injection point of a decorator: the delegate proxy of the decorated instance (S §20.1.1, 9.4). */
   case ToDelegate
 

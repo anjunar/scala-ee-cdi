@@ -3,7 +3,7 @@ package com.anjunar.scalaee.cdi.tests
 import java.util.concurrent.{CountDownLatch, Executors}
 
 import scala.collection.mutable.ArrayBuffer
-import scala.concurrent.{Await, ExecutionContext, Future}
+import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 import scala.concurrent.duration.*
 import scala.util.Try
 
@@ -20,7 +20,7 @@ import com.anjunar.scalaee.cdi.context.{
 import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Inject, Named, Qualifiers, Singleton, UnsatisfiedResolutionException}
 import com.anjunar.scalaee.cdi.runtime.{Level, Validation}
 import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
-import com.anjunar.scalaee.cdi.spi.{AlterableContext, CDI, Contextual, CreationalContext, Extension, InterceptionType}
+import com.anjunar.scalaee.cdi.spi.{AlterableContext, Bean, CDI, Contextual, CreationalContext, Extension, InterceptionType}
 import com.anjunar.scalaee.cdi.tests.conformance.*
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
 
@@ -799,6 +799,19 @@ object ConformanceSuite:
         (c.select[Ladder[Score, Score]].isResolvable, c.select[Ladder[Unranked, Unranked]].isUnsatisfied), (true, true))
     }
 
+    deploy("RankedRung")() { c =>
+      check("§5.2.4, RR-32", "a generic bean class with an F-bounded variable is a managed bean, its bound checked with the bindings substituted",
+        (attempt(c.select[Rung[Score, Score]].get.getClass.getSimpleName), c.select[Rung[Unranked, Unranked]].isUnsatisfied),
+        ("RankedRung", true))
+    }
+
+    deploy("UrlConfig", "UrlClient", "UrlLabels")() { c =>
+      val client = c.select[UrlClient].get
+      check("5.1, RR-20", "an opaque type is injected into a constructor, an initializer and a producer method; its underlying type is another type",
+        (client.url.toString, client.initialized, attempt(c.select[UrlLabel].get.text), c.select[String].get),
+        ("jdbc:h2:mem:cdi", "jdbc:h2:mem:cdi", "label of jdbc:h2:mem:cdi", "not a url"))
+    }
+
     deploy("Twins")() { c =>
       check("5.3 (E-C30 F3)", "a variable is bound once: Couple[T, T] satisfies Couple[Dog, Dog], not Couple[Dog, Animal]",
         (c.select[Couple[Dog, Dog]].isResolvable, c.select[Couple[Dog, Animal]].isUnsatisfied), (true, true))
@@ -1105,6 +1118,93 @@ object ConformanceSuite:
           "Destroyed(Session F):false"
         )
       )
+    }
+
+    // ---- S ch. 10 and 22: method invokers (phase C5 M2, 10.6)
+
+    val invokers = Invokers()
+    deploy("Concierge", "Mark", "Tally", "InspectionInterceptor", "InspectedConcierge")(invokers) { c =>
+      val greeter = c.select[Concierge].get
+      Log.take()
+      val hello = invokers.hello.get
+      check("§10.2", "an invoker calls the target method on the given instance", attempt(hello.invoke(Some(greeter), Seq("Ada"))), "Hello Ada!")
+      check("§10.2.1", "no instance where the invoker looks none up", attempt(hello.invoke(None, Seq("Ada"))), "IllegalArgumentException")
+      check("§10.2.1", "fewer arguments than parameters", attempt(hello.invoke(Some(greeter), Seq.empty)), "IllegalArgumentException")
+      check("§10.2.1", "more arguments than parameters: the rest is ignored", attempt(hello.invoke(Some(greeter), Seq("Ada", "Bob"))), "Hello Ada!")
+      check("§10.2.1", "the target method's exception propagates unchanged", attempt(invokers.fail.get.invoke(Some(greeter), Seq.empty)), "IllegalStateException")
+      check("§10.2.1", "a Unit method returns ()", (attempt(invokers.touch.get.invoke(Some(greeter), Seq.empty)), Log.take()), ("()", Vector("Concierge.touch")))
+      check("§10.3.1", "instance and argument lookup; their @Dependent instances are destroyed after the call",
+        (attempt(invokers.shout.get.invoke(None, Seq("ada", "ignored"))), Log.take()), ("ADA!", Vector("Mark destroyed", "Concierge destroyed")))
+      check("§10.3.1", "a parameterless def is a target method (10.6)", (attempt(invokers.greeting.get.invoke(None, Seq.empty)), Log.take()),
+        ("hi", Vector("Concierge destroyed")))
+      Gate.promise = Promise[String]()
+      val later  = invokers.later.get.invoke(None, Seq("ignored")).asInstanceOf[Future[String]]
+      val before = Log.take()
+      Gate.promise.success("done")
+      check("§10.3.1", "a Future result: the looked-up @Dependent instances are destroyed when it completes (10.6)",
+        (before, later.value.map(_.get), Log.take()), (Vector(), Some("done!"), Vector("Mark destroyed", "Concierge destroyed")))
+      val tally = invokers.tally.get
+      check("§10.3.1", "instance lookup of a normal-scoped final class: its client proxy, through the trait's declaration (10.6)",
+        (attempt(tally.invoke(None, Seq.empty)), attempt(tally.invoke(None, Seq.empty))), ("1", "2"))
+      check("§10.2.1", "a given client proxy is a permissible instance",
+        attempt(tally.invoke(Some(c.select[Counts].get).asInstanceOf[Option[Tally]], Seq.empty)), "3")
+      check("§10.2", "a call through an invoker is a business method invocation: intercepted",
+        attempt(invokers.traced.get.invoke(Some(c.select[InspectedConcierge].get), Seq("ada"))), "inspected(hi ada)")
+      check("§10.3.1", "withArgumentLookup outside the parameters", invokers.outOfRange, "IllegalArgumentException")
+      check("§10.3.1", "build() after the deployment was validated (10.6)", invokers.lateBuild, "IllegalStateException")
+    }
+
+    // ---- S §5.5.8, §23.1, §23.3.14, §23.3.15: the rest of the SPI (phase C5 M3)
+
+    deploy("MeasuringInterceptor", "Measurable", "PlainPaper", "FramingDecorator", "Emblems", "Plates", "Engine")() { c =>
+      val bm = c.beanManager
+      check("§5.5.8", "an interceptor receives its own metadata, Interceptor[T]", attempt(c.select[Measurable].get.compute()),
+        "measured by MeasuringInterceptor with Measured: 42")
+      check("§5.5.8", "a decorator receives its own metadata, Decorator[T]; its @Delegate a val parameter", attempt(c.select[Paper].get.text()), "[plain by Paper]")
+      val interceptors = bm.resolveInterceptors(InterceptionType.AroundInvoke, Measured())
+      check("§23.1.2", "resolveInterceptors returns the interceptors' metadata",
+        interceptors.map(i =>
+          (i.beanClass.name, i.interceptorBindings.map(_.annotationType.simpleName), i.intercepts(InterceptionType.AroundInvoke),
+            i.intercepts(InterceptionType.PostConstruct))
+        ),
+        Seq(("MeasuringInterceptor", Set("Measured"), true, false)))
+      val measuring = interceptors.head.asInstanceOf[com.anjunar.scalaee.cdi.spi.Interceptor[Any]]
+      def measuringInstance = measuring.create(bm.createCreationalContext(Some(measuring)))
+      check("§23.1.2", "Interceptor.intercept calls the interceptor method on an instance of the interceptor",
+        attempt(measuring.intercept(InterceptionType.AroundInvoke, measuringInstance, FixedContext("7"))), "measured by MeasuringInterceptor with Measured: 7")
+      check("§23.1.2", "Interceptor.intercept for a kind of interceptor method the interceptor has not",
+        attempt(measuring.intercept(InterceptionType.PreDestroy, measuringInstance, FixedContext("7"))), "IllegalArgumentException")
+      check("§23.1.1", "resolveDecorators returns the decorators' metadata",
+        bm.resolveDecorators(Set(Reflection.typeOf[Paper])).map(d =>
+          (d.beanClass.name, d.decoratedTypes.map(_.show), d.delegateType.show, d.delegateQualifiers.map(_.annotationType.simpleName))
+        ),
+        Seq(("FramingDecorator", Set("Paper"), "Paper", Set("Default"))))
+
+      val emblems     = bm.createAnnotatedType(descriptor("Emblems").asInstanceOf[ClassDescriptor[Emblems]])
+      val emblemsBean = bm.getBeans(Reflection.typeOf[Emblems]).head.asInstanceOf[Bean[Emblems]]
+      def method(name: String) = emblems.methods.find(_.member.name == name).get
+      val producer = bm.getProducerFactory(method("make"), Some(emblemsBean)).createProducer[Emblem](None)
+      check("§23.3.14", "getProducerFactory: the producer of a method without @Produces, its parameter injected",
+        (attempt(producer.produce(bm.createCreationalContext[Emblem](None)).label), producer.injectionPoints.map(_.tpe.show)),
+        ("emblem with Engine", Set("Engine")))
+      check("§23.3.14", "a member of a class needs its declaring bean",
+        attempt(bm.getProducerFactory(method("make"), None)), "IllegalArgumentException")
+
+      val field = bm.createInjectionPoint(emblems.properties.find(_.member.name == "plate").get)
+      check("§23.3.15", "createInjectionPoint for a property: its type and qualifiers, injectable",
+        (field.tpe.show, field.qualifiers.map(_.annotationType.simpleName), attempt(bm.getInjectableReference(field, bm.createCreationalContext(None)))),
+        ("String", Set("Named"), "AB-123"))
+      val parameter = bm.createInjectionPoint(method("accept").parameters.head)
+      check("§23.3.15", "createInjectionPoint for a parameter, with the parameter's qualifier",
+        (parameter.tpe.show, method("accept").parameters.head.declaringCallable.member.name,
+          attempt(bm.getInjectableReference(parameter, bm.createCreationalContext(None)))),
+        ("String", "accept", "AB-123"))
+      check("§23.3.15", "a definition error is an IllegalArgumentException: @Named without a value on a parameter, C121",
+        Try(bm.createInjectionPoint(method("named").parameters.head)).fold(e => (e.getClass.getSimpleName, e.getMessage.contains("C121 ")), _ => "none"),
+        ("IllegalArgumentException", true))
+      check("§23.3.15", "an unsatisfied dependency is no definition error: it fails when a reference is obtained",
+        attempt(bm.getInjectableReference(bm.createInjectionPoint(method("missing").parameters.head), bm.createCreationalContext(None))),
+        "UnsatisfiedResolutionException")
     }
 
     results.toVector

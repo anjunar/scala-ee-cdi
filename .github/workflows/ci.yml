@@ -25,9 +25,10 @@ permissions:
   contents: read
 
 env:
-  # Scala EE Reflection master with its generated proxies (ABI 4) and phase 4, merged at 5345ed4, and its phase 6a
-  # platforms (architecture document 3.1, "Builds on"; 14, E-C25, E-C26): phase C2 needs the generated proxies.
-  REFLECTION_REF: fc08cd75e630bf15d8a2b51db9c4451db42594cf
+  # Scala EE Reflection master with its generated proxies (ABI 4) and phase 4, merged at 5345ed4, its phase 6a-X
+  # (platforms) and its phase 6a-T (the type system and the renderer), merged at a5ecf08 (architecture document 3.1,
+  # "Builds on"; 14, 18.8, E-C25, E-C26, E-C39): phase C2 needs the generated proxies, phase C5 RR-20 and RR-32.
+  REFLECTION_REF: a5ecf0852fd9525bb55a2311abaf92164213c684
 
 jobs:
   ap0:

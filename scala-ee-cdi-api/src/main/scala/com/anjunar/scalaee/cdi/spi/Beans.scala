@@ -1,5 +1,6 @@
 package com.anjunar.scalaee.cdi.spi
 
+import com.anjunar.scalaee.cdi.interceptor.InvocationContext
 import com.anjunar.scalaee.reflection.{AnnotatedElement, Annotation, ClassDescriptor, Member, SymbolId, Type}
 
 // The bean metadata of jakarta.enterprise.inject.spi and jakarta.enterprise.context.spi in Scala types (architecture
@@ -102,3 +103,36 @@ trait EventMetadata:
 
   /** The type the event was fired with. */
   def tpe: Type
+
+/** The metadata of an enabled interceptor (S §23.1.2): what `BeanManager.resolveInterceptors` returns, and what an
+  * interceptor receives as `Interceptor[T]` with `@Default` (S §5.5.8), `T` its class. Named as Jakarta's
+  * `jakarta.enterprise.inject.spi.Interceptor`, as the annotation `cdi.interceptor.Interceptor` is as
+  * `jakarta.interceptor.Interceptor`.
+  */
+trait Interceptor[T] extends Bean[T]:
+
+  /** The interceptor bindings the interceptor declares, through stereotypes included. */
+  def interceptorBindings: Set[Annotation]
+
+  /** Whether the interceptor has an interceptor method of this kind. */
+  def intercepts(kind: InterceptionType): Boolean
+
+  /** Calls the interceptor method of this kind on an instance of the interceptor, with `context` as its
+    * `InvocationContext`, and returns its result.
+    * @throws IllegalArgumentException if the interceptor has no interceptor method of this kind
+    */
+  def intercept(kind: InterceptionType, instance: T, context: InvocationContext): Any
+
+/** The metadata of an enabled decorator (S §23.1.1): what `BeanManager.resolveDecorators` returns, and what a
+  * decorator receives as `Decorator[T]` with `@Default` (S §5.5.8), `T` its class.
+  */
+trait Decorator[T] extends Bean[T]:
+
+  /** The decorated types: the decorator's bean types that are traits (S §20.1, 9.4). */
+  def decoratedTypes: Set[Type]
+
+  /** The type of the delegate injection point. */
+  def delegateType: Type
+
+  /** The qualifiers of the delegate injection point. */
+  def delegateQualifiers: Set[Annotation]

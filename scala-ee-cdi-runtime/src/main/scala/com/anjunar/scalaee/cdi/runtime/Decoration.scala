@@ -20,6 +20,9 @@ private[runtime] final class DecoratorInfo(
 ):
   def id: String = bean.id
 
+  /** What `BeanManager.resolveDecorators` returns and `Decorator[T]` injects (S §23.1.1). */
+  val metadata: DecoratorMetadata = DecoratorMetadata(this)
+
   /** The decorator's own member that implements `m`, a member of a decorated type as a proxy reports it (the trait's
     * declaration) or as the bean class declares it.
     */

@@ -118,6 +118,8 @@ S §5.2.4 ok a generic bean: the actual argument within the variable's bound: (t
 S §5.2.4 ok a generic bean against wildcards: the variable's bound assignable to or from the wildcard's, and from its lower bound: (true,true,true,true)
 S §5.2.4 ok two variables: the required one's bound within the bean's; an actual bean argument never satisfies a variable: AnimalCrates
 S §5.2.4, 5.3 ok a bound that mentions another variable, checked with the bindings substituted: (true,true)
+S §5.2.4, RR-32 ok a generic bean class with an F-bounded variable is a managed bean, its bound checked with the bindings substituted: (RankedRung,true)
+S 5.1, RR-20 ok an opaque type is injected into a constructor, an initializer and a producer method; its underlying type is another type: (jdbc:h2:mem:cdi,jdbc:h2:mem:cdi,label of jdbc:h2:mem:cdi,not a url)
 S 5.3 (E-C30 F3) ok a variable is bound once: Couple[T, T] satisfies Couple[Dog, Dog], not Couple[Dog, Animal]: (true,true)
 S 5.1, 5.3 ok an intersection as required type: a bean with a bean type for every member: Duck
 S §3.2.1, RR-8 (18.2) ok a producer of ArrayBuffer[String] satisfies collection.Seq[String] and Iterable[String], not Seq[String]: (true,true,true)
@@ -145,6 +147,32 @@ S P §13.4.3.2, 7.6 ok an invalidation during a request destroys the session at 
 S P §13.4.3.2, 7.6 ok concurrent requests of one session share its instances; the destruction waits for the last of them: (true,Vector(m, t),false,Vector(Initialized(Session D):true, request 1 of D ends, request 2 of D ends, BeforeDestroyed(Session D):true, cart#4 destroyed with [m,t], Destroyed(Session D):false))
 S 7.5, 7.6 ok Contexts.propagating carries the active session into a Future, with a request context or without: (Vector(e),ContextNotActiveException,(true,true),Vector(e))
 S §6.6.2, 7.6 ok SessionContextController is a built-in bean; the sessions still alive are destroyed at shutdown: Vector(Initialized(Session F):true, BeforeDestroyed(Session F):true, cart#6 destroyed with [f], Destroyed(Session F):false)
+S §10.2 ok an invoker calls the target method on the given instance: Hello Ada!
+S §10.2.1 ok no instance where the invoker looks none up: IllegalArgumentException
+S §10.2.1 ok fewer arguments than parameters: IllegalArgumentException
+S §10.2.1 ok more arguments than parameters: the rest is ignored: Hello Ada!
+S §10.2.1 ok the target method's exception propagates unchanged: IllegalStateException
+S §10.2.1 ok a Unit method returns (): ((),Vector(Concierge.touch))
+S §10.3.1 ok instance and argument lookup; their @Dependent instances are destroyed after the call: (ADA!,Vector(Mark destroyed, Concierge destroyed))
+S §10.3.1 ok a parameterless def is a target method (10.6): (hi,Vector(Concierge destroyed))
+S §10.3.1 ok a Future result: the looked-up @Dependent instances are destroyed when it completes (10.6): (Vector(),Some(done!),Vector(Mark destroyed, Concierge destroyed))
+S §10.3.1 ok instance lookup of a normal-scoped final class: its client proxy, through the trait's declaration (10.6): (1,2)
+S §10.2.1 ok a given client proxy is a permissible instance: 3
+S §10.2 ok a call through an invoker is a business method invocation: intercepted: inspected(hi ada)
+S §10.3.1 ok withArgumentLookup outside the parameters: IllegalArgumentException
+S §10.3.1 ok build() after the deployment was validated (10.6): IllegalStateException
+S §5.5.8 ok an interceptor receives its own metadata, Interceptor[T]: measured by MeasuringInterceptor with Measured: 42
+S §5.5.8 ok a decorator receives its own metadata, Decorator[T]; its @Delegate a val parameter: [plain by Paper]
+S §23.1.2 ok resolveInterceptors returns the interceptors' metadata: Vector((MeasuringInterceptor,Set(Measured),true,false))
+S §23.1.2 ok Interceptor.intercept calls the interceptor method on an instance of the interceptor: measured by MeasuringInterceptor with Measured: 7
+S §23.1.2 ok Interceptor.intercept for a kind of interceptor method the interceptor has not: IllegalArgumentException
+S §23.1.1 ok resolveDecorators returns the decorators' metadata: Vector((FramingDecorator,Set(Paper),Paper,Set(Default)))
+S §23.3.14 ok getProducerFactory: the producer of a method without @Produces, its parameter injected: (emblem with Engine,Set(Engine))
+S §23.3.14 ok a member of a class needs its declaring bean: IllegalArgumentException
+S §23.3.15 ok createInjectionPoint for a property: its type and qualifiers, injectable: (String,Set(Named),AB-123)
+S §23.3.15 ok createInjectionPoint for a parameter, with the parameter's qualifier: (String,accept,AB-123)
+S §23.3.15 ok a definition error is an IllegalArgumentException: @Named without a value on a parameter, C121: (IllegalArgumentException,true)
+S §23.3.15 ok an unsatisfied dependency is no definition error: it fails when a reference is obtained: UnsatisfiedResolutionException
 N C101 ok two @Inject constructors (S §3.1.1) bootstrap=[C101] validate=[C101] subject=com.anjunar.scalaee.cdi.tests.negative.C101TwoInjectConstructors
 N C102 ok producer with a wildcard in its result type (S §3.2) bootstrap=[C102] validate=[C102] subject=com.anjunar.scalaee.cdi.tests.negative.C102Factory.anything
 N C103 ok @Inject on a val (S §3.6) bootstrap=[C103] validate=[C103] subject=com.anjunar.scalaee.cdi.tests.negative.C103InjectVal.service
@@ -155,7 +183,7 @@ N C107 ok two scopes on one class (S §2.4.3) bootstrap=[C107] validate=[C107] s
 N C108 ok object with another scope than @Singleton (4.1) bootstrap=[C108] validate=[C108] subject=com.anjunar.scalaee.cdi.tests.negative.C108DependentObject
 N C109 ok InjectionPoint in a bean that is not @Dependent (S §5.5.7) bootstrap=[C109] validate=[C109] subject=com.anjunar.scalaee.cdi.tests.negative.C109SingletonWithInjectionPoint(ip)
 N C110 ok by-name constructor parameter (6.1) bootstrap=[C110] validate=[C110] subject=com.anjunar.scalaee.cdi.tests.negative.C110ByName(service)
-N C111 ok constructor without a dispatch case: opaque-typed parameter (RR-20) bootstrap=[C111] validate=[C111] subject=com.anjunar.scalaee.cdi.tests.negative.C111OpaqueParameter
+N C111 ok constructor without a dispatch case: a refinement-typed parameter (Refl. 16.6) bootstrap=[C111] validate=[C111] subject=com.anjunar.scalaee.cdi.tests.negative.C111RefinedParameter
 N C112 ok two @PostConstruct methods in one class (Interceptors 2.2 §2.7) bootstrap=[C112] validate=[C112] subject=com.anjunar.scalaee.cdi.tests.negative.C112TwoPostConstructs
 N C113 ok observer method with two event parameters (S §9.4) bootstrap=[C113] validate=[C113] subject=com.anjunar.scalaee.cdi.tests.negative.C113TwoEventParameters.on
 N C114 ok conditional observer of a @Dependent bean (S §9.4.4) bootstrap=[C114] validate=[C114] subject=com.anjunar.scalaee.cdi.tests.negative.C114ConditionalDependent.on
@@ -177,9 +205,12 @@ N C127 ok interceptor without a binding (S §9.2) bootstrap=[C127] validate=[C12
 N C128 ok Bean[T] with another type argument than the class declaring the injection point (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128WrongTypeArgument(bean)
 N C128 ok @Intercepted Bean injected into a bean that is no interceptor (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InterceptedInBean(bean)
 N C128 ok bean metadata injected into an observer method (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InObserver.on(bean)
+N C128 ok Interceptor[T] injected into a bean that is no interceptor (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128InterceptorInBean(metadata)
+N C128 ok Decorator[T] injected into a bean that is no decorator (S §5.5.8) bootstrap=[C128] validate=[C128] subject=com.anjunar.scalaee.cdi.tests.negative.C128DecoratorInBean(metadata)
 N C130 ok injection point whose type is a type variable (S §5.2.3) bootstrap=[C130] validate=[C130] subject=com.anjunar.scalaee.cdi.tests.negative.C130Variable(value)
 N C131 ok decorator without a @Delegate injection point (S §20.1.1) bootstrap=[C131] validate=[C131] subject=com.anjunar.scalaee.cdi.tests.negative.C131NoDelegate
 N C131 ok abstract decorator (ADR-C09) bootstrap=[C131] validate=[C131] subject=com.anjunar.scalaee.cdi.tests.negative.C131AbstractDecorator
+N C131 ok @Delegate on a method parameter, outside the bean constructor (9.4) bootstrap=[C131] validate=[C131] subject=com.anjunar.scalaee.cdi.tests.negative.C131DelegateElsewhere
 N C132 ok InterceptionFactory injected into a bean constructor (S §23.8) bootstrap=[C132] validate=[C132] subject=com.anjunar.scalaee.cdi.tests.negative.C132Constructor(factory)
 N C132 ok InterceptionFactory with a wildcard as its type argument (S §23.8) bootstrap=[C132] validate=[C132] subject=com.anjunar.scalaee.cdi.tests.negative.C132Wildcard.make(factory)
 N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validate=[C191] subject=com.anjunar.scalaee.cdi.tests.NegativeSuite$$anon$1
@@ -201,6 +232,14 @@ N C205 ok normal-scoped class with neither a trait nor a class proxy, injected (
 N C205 ok @Dependent final class intercepted through its trait, injected through its class (9.1) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205WrappedClient(w)
 N C206 ok decorated method that is final in a class decorated through its intercepted subclass (S §20.3) bootstrap=[C206] validate=[C206] subject=com.anjunar.scalaee.cdi.tests.negative.C206FinalDecorated
 N C207 ok InterceptionFactory of a trait no module registered a proxy for (9.6, RR-33) bootstrap=[C207] validate=[C207] subject=com.anjunar.scalaee.cdi.tests.negative.C207NoShape.make(factory)
+N C208 ok invoker for a constructor (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.<init>
+N C208 ok invoker for a val, which is no method (10.6) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.label
+N C208 ok invoker for equals, a method of Any other than toString (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.equals
+N C208 ok invoker for a method the bean class neither declares nor inherits (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.elsewhere
+N C208 ok invoker whose target bean is an interceptor (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.BoundInterceptor.around
+N C208 ok instance lookup through a client proxy that implements no declaration of the method (10.6) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Hidden.hidden
+N C201 ok invoker argument lookup without a bean (S §10.3.1) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.needs(missing)
+N C202 ok invoker argument lookup with two beans (S §10.3.1) bootstrap=[C202] validate=[C202] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.picks(wheel)
 N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
 N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
 N C301 ok interceptor binding on a trait method, warning (Q-C9, 4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301TraitMethodBinding.run
@@ -211,4 +250,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=147 failed=0 negative=61 failed=0 testkit=5 failed=0
+T summary conformance=175 failed=0 negative=72 failed=0 testkit=5 failed=0
