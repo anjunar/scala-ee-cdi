@@ -2,23 +2,24 @@
 
 Working notes for the agent that continues this project. Written on 2026-12-03 by the session that built AP0 and phase
 C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4, part one of phase C5, its M6 to
-M9 and the two gaps after it. The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md`
-(draft 0.30); this file collects what they do not say: the state of the repository, how the build is worked with, and
-what was learned on the way. Where it repeats a rule, the rule's own document wins.
+M9 and the two gaps after it, and the owner's decisions on Q-C11 and Q-C16. The binding sources stay `CLAUDE.md` (the
+owner's rules) and `docs/ARCHITECTURE.md` (draft 0.31); this file collects what they do not say: the state of the
+repository, how the build is worked with, and what was learned on the way. Where it repeats a rule, the rule's own
+document wins.
 
 ## 1. State
 
 | | |
 |---|---|
 | Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04). Nothing is pushed: the owner pushes |
-| Architecture document | Draft 0.30; the change log (Appendix C) says what each draft changed |
+| Architecture document | Draft 0.31; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
 | Phase C3 | Built, milestones M1 to M4 (18.6, E-C30 to E-C34): resolution stage 2, decorators, `InterceptionFactory`, the budgets re-measured and met. Report: `docs/phase-c3/report.md` |
 | Phase C4 | Built, milestones M1 to M4 (18.7, E-C35 to E-C38): `@SessionScoped` through a web SPI (7.6), `scala-ee-cdi-testkit` (12.1), `cdiValidate` in IDEs and BSP (12.4), the budgets re-measured and met. Source positions of members wait for Reflection's RR-12. Report: `docs/phase-c4/report.md` |
 | Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 and 3.10.1 (E-C48, after the two gaps closed after M9; E-C47 after part two): checks 1 to 15 of AP0, the AP0 program also as a native image bootstrapped at image build time (ADR-C18), 190 conformance checks, 72 negative cases and 5 test-kit checks on the JVM and in a native image (268 lines), four scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines), the public API against the listings `api.txt` (M7) |
 | Reflection consumed | 0.1.0-SNAPSHOT from its `master` `a5ecf08` (generated proxies, ABI 4, phase 4, phases 6a-X and 6a-T; since phase C5 M1, E-C39), **published from a clone into a private Ivy home** in the scratchpad (`-Dsbt.ivy.home=<scratchpad>/ivy-a5`; phases C2 to C4 used `5345ed4` in `<scratchpad>/ivy`), because this project must not publish into `~/.ivy2/local`. The owner's `~/.ivy2/local` still holds `f40e476`, against which phases C2 to C5 do not compile. CI pins `a5ecf08` and builds it on the runner (E-C26, E-C39) |
-| Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two built (18.8, working plan M6 to M9): M6 built, the bootstrap at image build time as an opt-in of the application (ADR-C18, E-C44: `--initialize-at-build-time=com.anjunar.scalaee,scala,<app packages>`, `ap0/synth` natively 0.4 ms), S §23.3's order of `BeanManager` operations enforced. M7 built, the API freeze (E-C45): the public API of the annotation, API and test-kit modules recorded in `<module>/api.txt` and compared by `verify-ap0.sh`; `Unmanaged` built, `createInstance()` with parentheses. M8 built (E-C46): Q-C11 reviewed against CDI 5.0 and recorded under its working assumption (16.4: stay on CDI 4.1 for 1.0), the README rewritten as the entry for a user, its examples run against the published artifacts. M9 built (E-C47), the close: every budget of 17.6 met on a quiet machine (cold JVM 667.1 ms, warm 14.9 ms, native 19.8 ms, with the opt-in 0.4 ms; `cdiValidate` 775 and 30 ms), the full verification green with Scala 3.9.0 and 3.10.1. Report of part two: `docs/phase-c5/report-part-two.md`. Part two is built. After M9, at the owner's request, the two gaps left for later are built (E-C48): a container lifecycle event's methods throw `IllegalStateException` outside the notification of its observers (S §23.6, 10.1), and bean metadata is found through `Instance` (6.5). What remains is the owner's (section 2) |
+| Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two built (18.8, working plan M6 to M9): M6 built, the bootstrap at image build time as an opt-in of the application (ADR-C18, E-C44: `--initialize-at-build-time=com.anjunar.scalaee,scala,<app packages>`, `ap0/synth` natively 0.4 ms), S §23.3's order of `BeanManager` operations enforced. M7 built, the API freeze (E-C45): the public API of the annotation, API and test-kit modules recorded in `<module>/api.txt` and compared by `verify-ap0.sh`; `Unmanaged` built, `createInstance()` with parentheses. M8 built (E-C46): Q-C11 reviewed against CDI 5.0 and recorded under its working assumption (16.4: stay on CDI 4.1 for 1.0; decided so by the owner on 2026-12-04, E-C7), the README rewritten as the entry for a user, its examples run against the published artifacts. M9 built (E-C47), the close: every budget of 17.6 met on a quiet machine (cold JVM 667.1 ms, warm 14.9 ms, native 19.8 ms, with the opt-in 0.4 ms; `cdiValidate` 775 and 30 ms), the full verification green with Scala 3.9.0 and 3.10.1. Report of part two: `docs/phase-c5/report-part-two.md`. Part two is built. After M9, at the owner's request, the two gaps left for later are built (E-C48): a container lifecycle event's methods throw `IllegalStateException` outside the notification of its observers (S §23.6, 10.1), and bean metadata is found through `Instance` (6.5). What remains is the owner's (section 2) |
 
 ## 2. Open items
 
@@ -35,8 +36,9 @@ From the phase reports and the architecture document:
    alternation (E-C43): Reflection `a5ecf08` costs nothing, part one's code the 0.2 to 0.3 ms, in no particular phase
    of the bootstrap. Working assumption (a) holds with the exception it accepted after phase C2: 20 ms stays the
    target until part two's build-time bootstrap takes the run-time bootstrap out of the native start.
-   After part two (E-C47) met: 19.8 ms, 0.4 ms with the opt-in of ADR-C18; the working assumption in 16.4 keeps 20 ms
-   for the run-time bootstrap as a guard against growth and proposes 1 ms for the opt-in. Measure budgets
+   After part two (E-C47) met: 19.8 ms, 0.4 ms with the opt-in of ADR-C18. **Decided by the owner on 2026-12-04 as
+   recommended (E-C7):** 20 ms stays the budget of the run-time bootstrap, as a guard against growth, and the opt-in
+   has a budget of its own, 1 ms (17.6). Measure budgets
    on a quiet machine and alternate with the previous state's image (section 4): other sessions' builds move a
    series by more than the effect.
 4. **Upstream, for Reflection (section 14):** RR-28 (S4 through an `@Inject` secondary constructor), RR-29 (class
@@ -54,10 +56,10 @@ From the phase reports and the architecture document:
    outside the notification of its observer (10.1).
 6. **This build's Scala.js and Scala Native rows** (`annotationJS`, `apiJS`, `annotationNative`, `apiNative`) are
    publishable but not published; nothing consumes them yet.
-7. **Q-C11 is the owner's.** Reviewed in M8 (E-C46): of CDI 5.0 only `@Reserve`, `@Eager` and `@AutoClose` would be new;
-   the working assumption in 16.4 is to stay on CDI 4.1 for 1.0. If the owner decides otherwise, each of the three is an
-   addition (an annotation class, a member of `BeanAttributes` with the default `false`, one rule), recorded in
-   `scala-ee-cdi-api/api.txt`.
+7. **Q-C11, decided by the owner on 2026-12-04 as recommended (E-C7): 1.0 stays on CDI 4.1.** Reviewed in M8 (E-C46):
+   of CDI 5.0 only `@Reserve`, `@Eager` and `@AutoClose` would be new. Each may follow after 1.0, when a Scala EE module
+   needs one or the owner asks for it, as an addition (an annotation class, a member of `BeanAttributes` with the
+   default `false`, one rule), recorded in `scala-ee-cdi-api/api.txt`.
 
 ## 3. Repository layout after phase C5
 
@@ -253,9 +255,9 @@ Added after phase C5 M9 (E-C48):
 
 * Answer in German; documents and code in English.
 * Decisions that are the owner's (the open questions of 16.4, anything that touches his rules) are asked with options
-  and a recommendation, unless he has told the session to decide by its own recommendation, as for phases C2 to C4 ("nimm bei
-  jeder Entscheidung deine eigene Empfehlung"): then the document records a working assumption (Q-C16) and the report
-  names it. His answers go into `docs/evidence/E-C7-owner-decisions.md`.
+  and a recommendation, unless he has told the session to decide by its own recommendation, as for phases C2 to C4
+  ("nimm bei jeder Entscheidung deine eigene Empfehlung"): then the document records a working assumption (Q-C11 and
+  Q-C16 until 2026-12-04) and the report names it. His answers go into `docs/evidence/E-C7-owner-decisions.md`.
 * Commit only when he asks, directly on `master`, never a branch; never push. He usually asks with "Committe die
   Änderungen im Working Tree mit einer sinnvollen Nachricht".
 * Further agents are nested sessions, never hidden subagents, and at most one or two at a time (the five-hour usage

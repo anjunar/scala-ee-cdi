@@ -431,11 +431,11 @@ What this means for you:
 Not measured: Weld's class-path scanning, which would add to its cold start, and Weld 7.
 
 
-## Open questions that are the owner's
+## The last open questions, decided by the owner
 
-Neither is decided. The document proceeds as follows (§16.4):
+Both were decided by the owner on 2026-12-04, as recommended (§16.4, E-C7):
 
-| Id | Question | Recommendation or working assumption | What it means for you now |
+| Id | Question | Decision | What it means for you now |
 |---|---|---|---|
-| **[Q-C11]** | Adopt CDI 5.0 additions (`@Reserve`, `@Eager`, `@AutoClose`, global application scope) before Jakarta EE 12 is final? | Working assumption since phase C5 M8 (E-C46), not decided: stay on 4.1 for 1.0. Of CDI 5.0's additions only these three annotations would be new; the application scope is already global (one context per container, active on every thread) and an `InjectionPoint` of an `Instance` that is not injected already has no bean, member or annotated (§7.3, §6.6) | The container implements CDI 4.1. Code from Weld 7 that uses the three annotations is written the 4.1 way: `@Eager` as an observer of `Startup` that obtains the bean, `@AutoClose` as a `@PreDestroy` method or a disposer that calls `close()`, `@Reserve` as an ordinary default bean that the application replaces by an `@Alternative` with a `@Priority` |
-| **[Q-C16]** | The native bootstrap budget of 20 ms, once missed by 0.4 ms after phase C2 (E-C29) | Working assumption (a): keep 20 ms until phase C5. Met after phases C3 and C4 (19.8 ms and 19.7 ms, E-C34, E-C38); 20.1 ms after part one of phase C5 (E-C43); 19.8 ms after part two, with the opt-in of ADR-C18 0.4 ms (E-C44, E-C47) | Nothing for application code; it concerns the start-up time of a native image |
+| **Q-C11** [D] | Adopt CDI 5.0 additions (`@Reserve`, `@Eager`, `@AutoClose`, global application scope) before Jakarta EE 12 is final? | 1.0 stays on CDI 4.1; the three annotations may follow after 1.0, each as an addition that breaks no caller (E-C46). Of CDI 5.0's additions only these three annotations would be new; the application scope is already global (one context per container, active on every thread) and an `InjectionPoint` of an `Instance` that is not injected already has no bean, member or annotated (§7.3, §6.6) | The container implements CDI 4.1. Code from Weld 7 that uses the three annotations is written the 4.1 way: `@Eager` as an observer of `Startup` that obtains the bean, `@AutoClose` as a `@PreDestroy` method or a disposer that calls `close()`, `@Reserve` as an ordinary default bean that the application replaces by an `@Alternative` with a `@Priority` |
+| **Q-C16** [D] | The native bootstrap budget of 20 ms, once missed by 0.4 ms after phase C2 (E-C29) | 20 ms for the bootstrap at run time, kept as a guard against growth, and 1 ms with the opt-in of ADR-C18 (§17.6). Met after phases C3 and C4 (19.8 ms and 19.7 ms, E-C34, E-C38); 20.1 ms after part one of phase C5 (E-C43); 19.8 ms after part two, with the opt-in of ADR-C18 0.4 ms (E-C44, E-C47) | Nothing for application code; it concerns the start-up time of a native image |

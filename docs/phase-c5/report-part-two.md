@@ -37,7 +37,7 @@ and 24 lines; the AP0 conformance program as a native image bootstrapped at imag
 | C5 (18.1): the bootstrap at image build time, measured against the run-time bootstrap | Met (M6, M9; section 3) |
 | C5 (18.1): benchmarks | Met in part one (M4, E-C42) |
 | C5 (18.1): the API freeze | Met (M7, E-C45): `<module>/api.txt`, compared by the verification. Binary compatibility against published artifacts follows with the release |
-| C5 (18.1): the decision on Q-C11 | Working assumption recorded (M8, E-C46): stay on CDI 4.1 for 1.0. The decision is the owner's (section 5) |
+| C5 (18.1): the decision on Q-C11 | Met: the working assumption recorded in M8 (E-C46), stay on CDI 4.1 for 1.0, decided so by the owner on 2026-12-04 (E-C7, section 5) |
 | C5 (18.1): documentation, "differences from Weld" among it | Met: `docs/differences-from-weld.md` (part one, M4; brought up to date in M7 and M8) and the README (M8) |
 | C5 (18.1): 1.0 | Not part of part two (18.8 [D]): 1.0.0 follows Reflection's 1.0 and is the owner's publication |
 
@@ -54,7 +54,7 @@ and 24 lines; the AP0 conformance program as a native image bootstrapped at imag
 | JVM bootstrap, warm | 14.1 ms | 15.1 ms | | 14.9 ms | 100 ms |
 | Native bootstrap, cold, registry included, run-time bootstrap | 19.7 ms | 20.1 ms | 20.6 ms | 19.8 ms | 20 ms |
 | The same, alternated 21 times with M6's image (part two / M6), two series | | | | 20.3 / 20.2 ms, 19.7 / 19.6 ms | |
-| Native bootstrap with the opt-in of ADR-C18 | | | 0.4 ms | 0.4 ms | 1 ms (proposed, Q-C16) |
+| Native bootstrap with the opt-in of ADR-C18 | | | 0.4 ms | 0.4 ms | 1 ms (Q-C16, decided 2026-12-04) |
 | The same, alternated 21 times with M6's image | | | | 0.4 / 0.4 ms | |
 | Native bootstrap, warm (without / with the opt-in) | 5.0 ms | 5.2 ms | 5.3 / 5.1 ms | 4.9 / 4.8 ms | |
 | Heap after the bootstrap, JVM / native / native with the opt-in | 10.6 / 6.0 MB | 10.7 / 6.0 MB | – / 6.0 / 0.0 MB | 10.7 / 6.0 / 0.0 MB | |
@@ -91,8 +91,9 @@ asked to be taken without asking (his instruction of 2026-12-04):
 * **The SE initializer offers no per-container enabling** (11.5, E-C45 R3): `enableInterceptors`,
   `enableDecorators`, `selectAlternatives`, `selectAlternativeStereotypes` and `setClassLoader` are not offered;
   `@Priority` enables for the whole deployment, and the test kit selects alternatives per container.
-* **Q-C11's working assumption: stay on CDI 4.1 for 1.0** (16.4, E-C46). The global application scope and the injection
-  point of an `Instance` that is not injected already behave as CDI 5.0 defines them.
+* **Q-C11's working assumption: stay on CDI 4.1 for 1.0** (16.4, E-C46), decided so by the owner on 2026-12-04
+  (E-C7). The global application scope and the injection point of an `Instance` that is not injected already behave
+  as CDI 5.0 defines them.
 * **The README recommends `ReflectTest / reflectionScope := ReflectionScope.Annotated` for tests** (E-C46 F3): a test
   suite that extends a test framework's class otherwise draws Reflection's warnings about the framework's members. The
   plugin does not set it, because under `Annotated` a class whose only annotation is a stereotype is not described yet
@@ -103,13 +104,13 @@ is a published library with a public API; M7's review found and fixed three gaps
 
 ## 5. Open items for the owner
 
-1. **Q-C11, CDI 5.0.** Working assumption: stay on CDI 4.1 for 1.0 (E-C46). If `@Reserve`, `@Eager` or `@AutoClose`
-   is wanted, each is an addition: an annotation class, a member of `BeanAttributes` with the default `false`, a rule,
-   recorded in `scala-ee-cdi-api/api.txt`.
+1. **Q-C11, CDI 5.0. Decided by the owner on 2026-12-04 as recommended (E-C7):** stay on CDI 4.1 for 1.0 (E-C46).
+   If `@Reserve`, `@Eager` or `@AutoClose` is wanted after 1.0, each is an addition: an annotation class, a member of
+   `BeanAttributes` with the default `false`, a rule, recorded in `scala-ee-cdi-api/api.txt`.
 2. **Q-C16, the native bootstrap budget.** Met after part two: 19.8 ms for the run-time bootstrap, 0.4 ms with the
-   opt-in of ADR-C18 (E-C47). The run-time bootstrap has sat within noise of 20 ms since phase C2. Recommendation, the
-   working assumption since M6: 20 ms stays the budget of the run-time bootstrap, as a guard against growth, and the
-   opt-in gets a budget of its own, 1 ms. The decision is the owner's.
+   opt-in of ADR-C18 (E-C47). The run-time bootstrap has sat within noise of 20 ms since phase C2. **Decided by the
+   owner on 2026-12-04 as recommended (E-C7):** 20 ms stays the budget of the run-time bootstrap, as a guard against
+   growth, and the opt-in has a budget of its own, 1 ms (17.6).
 3. **Publish Reflection `a5ecf08` or later into the local Ivy repository.** Part two, like part one, consumes it from a
    private Ivy home; the owner's Ivy repository still holds `f40e476`.
 4. **The Linux CI run**, for phases C1 to C5: every check is green on Windows; the workflow (pinned to Reflection
@@ -129,7 +130,8 @@ is a published library with a public API; M7's review found and fixed three gaps
 
 ## 6. Next
 
-Phase C5 is built as far as it can be before Reflection's 1.0. What remains is the owner's: the decisions on Q-C11 and
-Q-C16, the push with the first CI run on Linux, the publication of Reflection, and 1.0 once Reflection's 1.0 exists.
+Phase C5 is built as far as it can be before Reflection's 1.0. The owner decided Q-C11 and Q-C16 on 2026-12-04 as
+recommended (E-C7). What remains is his: the push with the first CI run on Linux, the publication of Reflection, and
+1.0 once Reflection's 1.0 exists.
 After 1.0 the roadmap (18.1) takes the core to Scala.js and Scala Native, with normal scopes and interception through
 Reflection's generated proxies there. Source positions in diagnostics follow Reflection's RR-12 whenever it lands.

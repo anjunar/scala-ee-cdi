@@ -111,3 +111,19 @@ options and the recommendation of draft 0.13. He chose the recommended option fo
 | Q-C1 | "Q-C1 – Welche CDI-Full-Features gehören in 1.0?" | "(Empfohlen) Decorators ja (Phase C3), @SessionScoped ja über eine Web-SPI ohne Passivation (C4), @ConversationScoped nicht in 1.0" | Decorators in 1.0 (phase C3, ADR-C09); `@SessionScoped` in 1.0 through a web SPI without passivation (phase C4); `@ConversationScoped` and `Conversation` not in 1.0 (11.4) |
 
 Only Q-C11 (CDI 5.0 additions, phase C5) remains open.
+
+## Decisions of 2026-12-04 on Q-C11 and Q-C16 (after phase C5)
+
+Q-C16 was raised after phase C2 by E-C29, after the record above. Phase C5 recorded both open questions under working
+assumptions (Q-C11 in M8, E-C46; Q-C16 since M6, E-C44, and re-measured in M9, E-C47). After the close of phase C5 and
+the two gaps after it (E-C48), the owner asked in German whether anything was left to do. The answer listed his open
+items with a recommendation for each decision ("Q-C11, CDI 5.0. Ich empfehle, für 1.0 bei CDI 4.1 zu bleiben";
+"Q-C16 ... 20 ms für den Bootstrap zur Laufzeit, als Schutz gegen Wachstum ... 1 ms für den Opt-in aus ADR-C18") and
+asked "Q-C11 und Q-C16 nach meinen Empfehlungen festschreiben?". He answered "Ja, festschreiben": both as recommended.
+
+| Id | Decision |
+|---|---|
+| Q-C11 | Scala EE CDI 1.0 stays on CDI 4.1. None of CDI 5.0's additions is in 1.0. `@Reserve`, `@Eager` and `@AutoClose` may be added after 1.0, each as an addition that breaks no caller (an annotation class, a rule of resolution or destruction, a member of `BeanAttributes` with the default `false`), when a Scala EE module needs one or the owner asks for it. The global application scope and the injection point of an `Instance` that is not injected are what the container does already (E-C46) |
+| Q-C16 | Two native budgets for `ap0/synth` (17.6, criterion 3): **20 ms for the bootstrap at run time**, kept as a guard against growth although it has sat within noise of 20 ms since phase C2 (19.8 ms in M9), and **1 ms for the bootstrap with the opt-in of ADR-C18** (0.4 ms in M9, E-C47). An application that needs a faster native start uses the opt-in; the 20 ms are not raised |
+
+No open question of section 16.4 remains.

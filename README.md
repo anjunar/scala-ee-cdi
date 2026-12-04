@@ -39,8 +39,8 @@ scripted tests. The first CI run on Linux and Windows is open; version 1.0 follo
 
 Not offered, by decision: `beans.xml` and discovery mode `all`, `@New`, `@Specializes`, passivation, EL integration,
 `@Interceptors`, EJB timers, annotation literals, abstract decorators and `@ConversationScoped` (section 11.4 of the
-architecture document); build compatible extensions (Q-C7); and, as a working assumption until the owner decides, the
-additions of CDI 5.0 (Q-C11). Only Scala annotations count: `jakarta.*` annotations mean nothing to the container. The
+architecture document); build compatible extensions (Q-C7); and in 1.0 the additions of CDI 5.0, which may follow
+after it (Q-C11). Only Scala annotations count: `jakarta.*` annotations mean nothing to the container. The
 API module also compiles for Scala.js and Scala Native; the container runs on the JVM and in GraalVM native images.
 
 ## Requirements
