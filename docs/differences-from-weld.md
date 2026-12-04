@@ -5,7 +5,7 @@ again, what differs, and why. Each difference carries the place where it is deci
 `docs/ARCHITECTURE.md` (cited "§"; "S §" is the CDI 4.1 specification), an ADR (ADR-Cn), an owner decision (Q-Cn), a
 requirement on Scala EE Reflection (RR-n), evidence (E-Cn) or a diagnostic code (Cnnn, §12.5).
 
-State: 2026-12-04, phases C1 to C4 and phase C5 to milestone M7, the API freeze (§18.8). Not released: the
+State: 2026-12-04, phases C1 to C4 and phase C5 to milestone M8, Q-C11 and the README (§18.8). Not released: the
 artifacts are `0.1.0-SNAPSHOT`, published into a local Ivy repository (§12.4), and the container is verified on
 Windows; the first CI run on Linux is open (§18). "Weld" means Weld 6, which implements CDI 4.1 as Scala EE CDI does;
 Weld 7 implements CDI 5.0 (§3.1, E-C5).
@@ -436,5 +436,5 @@ Neither is decided. The document proceeds as follows (§16.4):
 
 | Id | Question | Recommendation or working assumption | What it means for you now |
 |---|---|---|---|
-| **[Q-C11]** | Adopt CDI 5.0 additions (`@Reserve`, `@Eager`, `@AutoClose`, global application scope) before Jakarta EE 12 is final? | Recommendation, not decided: stay on 4.1; adopt `@Reserve` and `@AutoClose` early if a Scala EE module needs them, as additions that remove no 4.1 concept | The container implements CDI 4.1 and none of these additions; code from Weld 7 that relies on them has no counterpart |
+| **[Q-C11]** | Adopt CDI 5.0 additions (`@Reserve`, `@Eager`, `@AutoClose`, global application scope) before Jakarta EE 12 is final? | Working assumption since phase C5 M8 (E-C46), not decided: stay on 4.1 for 1.0. Of CDI 5.0's additions only these three annotations would be new; the application scope is already global (one context per container, active on every thread) and an `InjectionPoint` of an `Instance` that is not injected already has no bean, member or annotated (§7.3, §6.6) | The container implements CDI 4.1. Code from Weld 7 that uses the three annotations is written the 4.1 way: `@Eager` as an observer of `Startup` that obtains the bean, `@AutoClose` as a `@PreDestroy` method or a disposer that calls `close()`, `@Reserve` as an ordinary default bean that the application replaces by an `@Alternative` with a `@Priority` |
 | **[Q-C16]** | The native bootstrap budget of 20 ms, once missed by 0.4 ms after phase C2 (E-C29) | Working assumption (a): keep 20 ms until phase C5. Met after phases C3 and C4 (19.8 ms and 19.7 ms, E-C34, E-C38); 20.1 ms after part one of phase C5 (E-C43); with the opt-in of ADR-C18 0.4 ms (E-C44) | Nothing for application code; it concerns the start-up time of a native image |

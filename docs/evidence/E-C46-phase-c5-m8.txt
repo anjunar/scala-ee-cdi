@@ -1,0 +1,130 @@
+E-C46, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash and PowerShell.
+Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08 in the private Ivy home of E-C39; the owner's ~/.ivy2/local was
+left unchanged.
+
+What: phase C5 part two, milestone M8 (architecture document 18.8): Q-C11 reviewed against CDI 5.0 and recorded under
+its working assumption for the owner; the README rewritten as the entry for a user, every example in it run in an
+external build against the published artifacts.
+
+== 1. Q-C11: CDI 5.0 against the state of the container ==
+Read on 2026-12-04:
+  - the CDI 5.0 specification, final 2026-08-20 (https://jakarta.ee/specifications/cdi/5.0/jakarta-cdi-spec-5.0.html):
+    its section "Major changes", S5 2.8 Reserves, 2.9 Eager initialization, 2.10 Automatic closing, 5.5.7 Injection
+    point metadata, 6.4 Global scopes, 6.7.2 Application context lifecycle, 26.1 Global scopes in Java SE;
+  - the release record (https://projects.eclipse.org/projects/ee4j.cdi/releases/cdi-5.0): major release, API breakage;
+  - jakarta/enterprise/inject/spi/BeanAttributes.java at the tag 5.0.0 of github.com/jakartaee/cdi.
+
+CDI 5.0's major changes, one by one, and what they are here:
+  @Reserve (S5 2.8): a bean that loses to every non-reserve bean in typesafe resolution, selected for the application
+      by @Priority; a definition error together with @Alternative.          Not here. Today: the library's default is
+      an ordinary bean, the application replaces it by an @Alternative with a @Priority (4.6).
+  @Eager (S5 2.9): an @ApplicationScoped bean created no later than the Startup event, as if an observer of Startup of
+      priority Integer.MIN_VALUE obtained it; a definition error on any other normal scope and on @Dependent.
+      Not here. Today: an observer of Startup that obtains the bean (Startup is built, 8.4).
+  @AutoClose (S5 2.10): close() is called on an AutoCloseable instance when it is destroyed.
+      Not here. Today: a @PreDestroy method, or a disposer of the producer, that calls close().
+  Asynchronous invokers (the AsyncHandler API): handlers are service providers declared in META-INF/services and
+      found by the ServiceLoader.                                             Not here: discovery by class-path
+      resources contradicts the closed world (3.2); the invokers of 10.6 are synchronous; a Scala form would take a
+      Future-returning method, not a service file.
+  SyntheticInjections; programmatic registration of build compatible extensions in SE; @Registration with
+      parameterized types; restricted injection points of synthetic beans of build compatible extensions.
+      Not applicable: build compatible extensions are not supported (Q-C7).
+  The InjectionPoint of a bean obtained through CDI.current() (S5 5.5.7): for an Instance that is not injected,
+      getBean(), getMember() and getAnnotated() return null.                  Already so: bean, member and annotated are
+      None (6.6), which CDI 4.1 left undefined.
+  Global scopes (S5 6.4, 26.1): the application scope is global: one context object, initialized before
+      @Initialized(ApplicationScoped.class), destroyed after @BeforeDestroyed(ApplicationScoped.class), active on all
+      application threads in between; in Java SE one per container.        Already so: ApplicationContext
+      (scala-ee-cdi-runtime, Contexts.scala) is one store per container behind a volatile flag that no thread binds,
+      set before @Initialized is fired and cleared after the store is destroyed, which follows @BeforeDestroyed.
+  Trimming no longer allowed in non-explicit bean archives; the beans.xml 5.0 schema.   Not applicable: beans.xml and
+      bean archives are dropped (11.4).
+  The EL methods of BeanManager removed (deprecated into ELAwareBeanManager in 4.1).   Already so: never offered
+      (10.4, 11.4).
+  The SecurityManager removed.                                               Already so: never used.
+  Java SE 17 as the minimum; new Maven coordinates (jakarta.cdi:jakarta.cdi-api).    Not applicable: JDK 25; the API
+      is this project's own.
+
+What adopting @Reserve, @Eager or @AutoClose would cost, each on its own: an annotation class in cdi.inject (@Reserve)
+or cdi.context (@Eager, @AutoClose, as CDI 5.0 places them); a member of BeanAttributes (isReserve, isEager,
+isAutoClose). CDI 5.0 adds the members as default methods returning false, "to avoid breaking older `Bean`
+implementations" (BeanAttributes.java, 5.0.0); a concrete member with the default false does the same for an
+extension's own Bean in Scala. A rule each: @Reserve in typesafe resolution and ambiguity resolution (5.x) and two
+definition errors; @Eager an observer of Startup at the lowest priority and a definition error on other scopes;
+@AutoClose a step of destruction. None removes or changes a 4.1 concept: an application that does not use them sees no
+difference, and each can be added after 1.0 without breaking a caller (a change of api.txt, E-C45).
+
+Who needs them: no Scala EE module exists yet besides Scala EE Reflection, which does not use CDI. The recommendation
+of 16.4 adopts @Reserve and @AutoClose early only when a Scala EE module needs them.
+
+Working assumption, recorded in 16.4 for the owner: stay on CDI 4.1 for 1.0; adopt nothing of CDI 5.0 until the owner
+decides or a Scala EE module needs it. Recorded at the places that raised it: 3.1, 4.6, 6.6, 7.3, 11.2, R-C9, 16.4,
+and in docs/differences-from-weld.md (open questions).
+
+== 2. The README ==
+README.md was draft 0.1's ("no code yet", "JDK interface proxies only"). Rewritten as the entry for a user: what the
+container is and offers, what it does not offer and why, the requirements, how to get the artifacts, a first
+application (the build, the beans, a run, a deployment problem), libraries and several modules, tests with the test
+kit, the native image with and without the opt-in of ADR-C18, the differences met first by a Weld user with the link to
+docs/differences-from-weld.md, the documentation map, the repository layout and the verification.
+
+Every example was run in an external build, the way a user would: <scratchpad>/m8-readme, with project/plugins.sbt the
+one line of the README, build.sbt as the README composes it (the application module, the test kit and munit 1.3.6 as
+test dependencies, ReflectTest / reflectionScope, the task nativeClasspath), src/main/scala/hello/Hello.scala copied
+from samples/hello, src/test/scala/hello/GreeterTest.scala as in the README. The artifacts were published first into
+the private Ivy home with the README's command, run from this repository:
+  SBT_LOCAL_CACHE=<fresh> sbt --server -batch "annotation/publishLocal; api/publishLocal; runtime/publishLocal;
+    validator/publishLocal; testkit/publishLocal; sbtScalaEeCdi/publishLocal"        exit 0 after 50 s
+
+  sbt run test (fresh cache), exit 0:
+    [info] cdiValidate[hello]: forked JVM in 471 ms, exit 0
+    [info] summary level=application beans=4 errors=0 warnings=0 bootstrap-ms=178
+    Hello, Scala EE CDI!
+    [info] passed: total 1, failed 0, errors 0, passed 1, cached 0
+  sbt run with FriendlyGreeting deleted, exit 1:
+    [info] cdiValidate[hello]: forked JVM in 463 ms, exit 1
+    [error] C201 error hello.Greeter(greeting): unsatisfied dependency: no bean has the type Greeting and the
+            qualifiers @Default
+    [info] summary level=application beans=3 errors=1 warnings=0 bootstrap-ms=174
+    [error] cdiValidate failed for hello:
+  sbt cdiValidate nativeClasspath, exit 0: target/native.cp, 8 entries (the application's jar, scala3-library,
+    scala-library, Reflection's api and runtime, scala-ee-annotation, scala-ee-cdi-api, scala-ee-cdi-runtime).
+  PowerShell, native-image -cp (Get-Content target/native.cp) --exact-reachability-metadata -o target/hello hello.Main:
+    exit 0 after 21 s; target\hello.exe prints "Hello, Scala EE CDI!"; 18.8 MB; image heap 122,690 objects.
+  The same with --initialize-at-build-time=com.anjunar.scalaee,scala,hello -o target/hello-prepared:
+    exit 0 after 21 s; target\hello-prepared.exe prints "Hello, Scala EE CDI!"; 18.6 MB; image heap 123,802 objects
+    (the definitions of the default deployment kept, ADR-C18). Both builds report the same 2 builder warnings, which
+    the plain build reports as well.
+
+The test kit in an ordinary test (first run, without the ReflectTest line):
+    reflectionGenerate[hello_hello_test]: classes=1 written=4 ... warnings=16
+    [warn] [reflection] warning R101 munit/shared/src/main/scala/munit/Assertions.scala:127:7: method
+      munit/Assertions#assertEquals(+1). is not invocable: generic member of an ancestor without descriptor: described,
+      not invoked in phase 1
+    (and 15 more R101 and R109 for munit's Assertions and EventuallyTransforms)
+  Test / reflectionScope := ReflectionScope.Annotated changes nothing (16 warnings): Reflection's plugin reads the scope
+  of its own configuration. ReflectTest / reflectionScope := ReflectionScope.Annotated:
+    reflectionGenerate[hello_hello_test]: classes=0 written=0 ... warnings=0; the test passes, no warning.
+
+The thin client could not print the class path: in PowerShell, sbt --client "export Runtime / fullClasspath" ran and
+printed no class path (12 lines, none with a jar), as `export` prints nothing under --server -batch (CLAUDE.md). The
+README writes the class path with a task instead, as this build's writeClasspath does.
+
+== 3. Findings ==
+F1 Q-C11 leaves three annotations to decide: of CDI 5.0's major changes only @Reserve, @Eager and @AutoClose would be
+   new here; the global application scope and the injection point of an Instance that is not injected are what the
+   container does already; the rest concerns build compatible extensions, beans.xml, EL, the Security Manager, the
+   class-path discovery of async handlers or Maven coordinates, none of which exists here. Each of the three can be
+   added after 1.0 without breaking a caller, so staying on 4.1 for 1.0 closes no door.
+F2 The README's examples work as written against the published artifacts: the one-line plugin, validation before run,
+   the C201 message, the test kit under munit, the native image without metadata and with the opt-in.
+F3 Reflection describes the classes of the test sources by default, so a test suite that extends a test framework's
+   class draws 16 warnings about the framework's members. ReflectTest / reflectionScope := ReflectionScope.Annotated
+   removes them; the README gives that line. Test / reflectionScope does not work, the scope is read in Reflection's
+   hidden configuration. Not a requirement on Reflection: it offers the setting; a CDI plugin default for the test
+   sources is left for later, because under Annotated a class whose only annotation is a stereotype is not described
+   yet (RR-5).
+F4 Not verified here: the README's bash form of the native-image command (verified in PowerShell; verify-ap0.sh runs
+   the same form in Git Bash) and the publication of Scala EE Reflection from a clone (the private Ivy home was
+   published that way in E-C39; Reflection is read-only for this project).

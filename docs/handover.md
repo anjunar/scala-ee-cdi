@@ -1,8 +1,8 @@
 # Handover: Scala EE CDI during part two of phase C5
 
 Working notes for the agent that continues this project. Written on 2026-12-03 by the session that built AP0 and phase
-C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4, part one of phase C5 and its M6 and
-M7. The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.27); this file collects
+C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4, part one of phase C5 and its M6 to
+M8. The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.28); this file collects
 what they do not say: the state of the repository, how the build is worked with, and what was learned on the way.
 Where it repeats a rule, the rule's own document wins.
 
@@ -10,15 +10,15 @@ Where it repeats a rule, the rule's own document wins.
 
 | | |
 |---|---|
-| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04). Nothing is pushed: the owner pushes |
-| Architecture document | Draft 0.27; the change log (Appendix C) says what each draft changed |
+| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04). Nothing is pushed: the owner pushes |
+| Architecture document | Draft 0.28; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
 | Phase C3 | Built, milestones M1 to M4 (18.6, E-C30 to E-C34): resolution stage 2, decorators, `InterceptionFactory`, the budgets re-measured and met. Report: `docs/phase-c3/report.md` |
 | Phase C4 | Built, milestones M1 to M4 (18.7, E-C35 to E-C38): `@SessionScoped` through a web SPI (7.6), `scala-ee-cdi-testkit` (12.1), `cdiValidate` in IDEs and BSP (12.4), the budgets re-measured and met. Source positions of members wait for Reflection's RR-12. Report: `docs/phase-c4/report.md` |
 | Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 (E-C45, after M7) and 3.10.1 (E-C43, part one): checks 1 to 15 of AP0, the AP0 program also as a native image bootstrapped at image build time (ADR-C18), 179 conformance checks, 72 negative cases and 5 test-kit checks on the JVM and in a native image (257 lines), four scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines), the public API against the listings `api.txt` (M7) |
 | Reflection consumed | 0.1.0-SNAPSHOT from its `master` `a5ecf08` (generated proxies, ABI 4, phase 4, phases 6a-X and 6a-T; since phase C5 M1, E-C39), **published from a clone into a private Ivy home** in the scratchpad (`-Dsbt.ivy.home=<scratchpad>/ivy-a5`; phases C2 to C4 used `5345ed4` in `<scratchpad>/ivy`), because this project must not publish into `~/.ivy2/local`. The owner's `~/.ivy2/local` still holds `f40e476`, against which phases C2 to C5 do not compile. CI pins `a5ecf08` and builds it on the runner (E-C26, E-C39) |
-| Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two, the bootstrap at image build time, the decision on Q-C11, the API freeze and 1.0, waits for Reflection's phase 6b (RR-14) and the owner. Part two begun (18.8, working plan M6 to M9): M6 built, the bootstrap at image build time as an opt-in of the application (ADR-C18, E-C44: `--initialize-at-build-time=com.anjunar.scalaee,scala,<app packages>`, `ap0/synth` natively 0.4 ms), S §23.3's order of `BeanManager` operations enforced. M7 built, the API freeze (E-C45): the public API of the annotation, API and test-kit modules recorded in `<module>/api.txt` and compared by `verify-ap0.sh`; `Unmanaged` built, `createInstance()` with parentheses. Next M8: Q-C11 (working assumption: stay on CDI 4.1) and the README |
+| Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two, the bootstrap at image build time, the decision on Q-C11, the API freeze and 1.0, waits for Reflection's phase 6b (RR-14) and the owner. Part two begun (18.8, working plan M6 to M9): M6 built, the bootstrap at image build time as an opt-in of the application (ADR-C18, E-C44: `--initialize-at-build-time=com.anjunar.scalaee,scala,<app packages>`, `ap0/synth` natively 0.4 ms), S §23.3's order of `BeanManager` operations enforced. M7 built, the API freeze (E-C45): the public API of the annotation, API and test-kit modules recorded in `<module>/api.txt` and compared by `verify-ap0.sh`; `Unmanaged` built, `createInstance()` with parentheses. M8 built (E-C46): Q-C11 reviewed against CDI 5.0 and recorded under its working assumption (16.4: stay on CDI 4.1 for 1.0), the README rewritten as the entry for a user, its examples run against the published artifacts. Next M9, the close: the budgets of 17.6 re-measured on a quiet machine, the full verification with Scala 3.9.0 and 3.10.1, the report of part two |
 
 ## 2. Open items
 
@@ -52,12 +52,17 @@ From the phase reports and the architecture document:
    report, section 6).
 6. **This build's Scala.js and Scala Native rows** (`annotationJS`, `apiJS`, `annotationNative`, `apiNative`) are
    publishable but not published; nothing consumes them yet.
+7. **Q-C11 is the owner's.** Reviewed in M8 (E-C46): of CDI 5.0 only `@Reserve`, `@Eager` and `@AutoClose` would be new;
+   the working assumption in 16.4 is to stay on CDI 4.1 for 1.0. If the owner decides otherwise, each of the three is an
+   addition (an annotation class, a member of `BeanAttributes` with the default `false`, one rule), recorded in
+   `scala-ee-cdi-api/api.txt`.
 
-## 3. Repository layout after M7 of phase C5
+## 3. Repository layout after M8 of phase C5
 
 ```text
 scala-ee-cdi/
 ├── CLAUDE.md                          the owner's rules for agents
+├── README.md                          the entry for a user (C5 M8; its examples are checked as E-C46 section 2 says)
 ├── build.sbt, version.sbt             sbt 2.1.2; Scala 3.9.0, or SCALA_EE_SCALA_VERSION
 ├── project/
 │   ├── plugins.sbt                    sbt-scala-ee-reflection, sbt-scalajs, sbt-scala-native; compiles sbt-scala-ee-cdi's
@@ -113,6 +118,10 @@ scala-ee-cdi/
   the build and `scala-ee-annotation/api.txt`, `scala-ee-cdi-api/api.txt` and `scala-ee-cdi-testkit/api.txt`;
   `apiListing/run write` records a deliberate change, whose diff belongs in the same commit and in the report of the
   milestone. Only public definitions are listed: a `private[runtime]` helper or a new runtime class is no API change.
+* **The README's examples** (since M8) are not run by `verify-ap0.sh`: the program is `samples/hello`'s, which it runs;
+  the rest (validation failing with C201, the test kit under munit, both native images) was run once in an external
+  build as E-C46 section 2 records. Run them again that way when the plugin, the test kit, the published module list or
+  the native-image options change.
 * **Adding a conformance check**: a fixture in `scala-ee-cdi-tests/.../conformance/Fixtures.scala`, a
   `deploy(classes*)(extensions*) { c => check("§x", "rule", observed, expected) }` in `ConformanceSuite.scala`, the
   section label naming S §x. **Adding a negative case**: a fixture in `negative/Fixtures.scala` and

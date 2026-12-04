@@ -7,15 +7,15 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-04): architecture draft 0.27; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
+State (2026-12-04): architecture draft 0.28; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
 decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
 `cdiValidate` in IDEs and BSP) and part one of phase C5 (Reflection `a5ecf08`, the method invokers of S ch. 10, the
 rest of the SPI, the comparison with Weld SE and `docs/differences-from-weld.md`) and of part two its M6 (the
-bootstrap at image build time as an opt-in, ADR-C18) and M7 (the API freeze: `<module>/api.txt`, compared by
-`verify-ap0.sh`) are built and verified on Windows, on the JVM and in a native
-image (the document's status line, `docs/phase-c{1,2,3,4,5}/report.md`); the first CI run (Linux and Windows) waits
-for the owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md`
+bootstrap at image build time as an opt-in, ADR-C18), M7 (the API freeze: `<module>/api.txt`, compared by
+`verify-ap0.sh`) and M8 (Q-C11 reviewed against CDI 5.0, the README) are built and verified on Windows, on the JVM
+and in a native image (the document's status line, `docs/phase-c{1,2,3,4,5}/report.md`); the first CI run (Linux and
+Windows) waits for the owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md`
 holds the working notes of the sessions that built phases C1 to C5 part one (state, open items, how to verify,
 measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
@@ -63,9 +63,10 @@ requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
 The open questions of section 16.4 are **not yours to decide**. Where the document proceeds on a recommendation it
 says "working assumption". If your work needs an answer, ask the owner, briefly, with the options and your
-recommendation. Open on 2026-12-04: Q-C11 (phase C5) and Q-C16 (the native bootstrap budget, working assumption: keep
-20 ms until phase C5's build-time bootstrap; met after phases C3 and C4, 19.8 and 19.7 ms, E-C34, E-C38; 20.1 ms
-after part one of phase C5, E-C43; 0.4 ms with the opt-in of ADR-C18, E-C44); Q-C1, Q-C4, Q-C9, Q-C14 and Q-C15
+recommendation. Open on 2026-12-04: Q-C11 (CDI 5.0, working assumption since phase C5 M8: stay on CDI 4.1 for 1.0,
+E-C46) and Q-C16 (the native bootstrap budget, working assumption: keep 20 ms until phase C5's build-time bootstrap;
+met after phases C3 and C4, 19.8 and 19.7 ms, E-C34, E-C38; 20.1 ms after part one of phase C5, E-C43; 0.4 ms with
+the opt-in of ADR-C18, E-C44); Q-C1, Q-C4, Q-C9, Q-C14 and Q-C15
 were decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-owner-decisions.md`.
 
 ## Scala EE Reflection: the dependency
@@ -137,5 +138,6 @@ or later into `~/.ivy2/local` (`docs/phase-c5/report.md`, section 5); part one i
 Source positions of members in diagnostics wait for Reflection's RR-12 (its phase 6a-P). Part two of phase C5 (18.8)
 has begun: M6, the bootstrap at image build time (ADR-C18, E-C44), is built and committed after `7802140`; M7, the
 API freeze (E-C45), is built and committed after `cbdefe4`. A change of the public API is a change of
-`<module>/api.txt` (`sbt "apiListing/run write"`). Next are M8 Q-C11 (working assumption: stay on CDI 4.1) and the
-documentation, M9 the close; 1.0 follows Reflection's 1.0.
+`<module>/api.txt` (`sbt "apiListing/run write"`). M8, Q-C11 under its working assumption and the README as the
+entry for a user (E-C46), is built and committed after `d3f2d1a`. Next is M9, the close: the budgets of 17.6
+re-measured, the full verification with Scala 3.9.0 and 3.10.1, the report of part two; 1.0 follows Reflection's 1.0.

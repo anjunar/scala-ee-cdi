@@ -1,15 +1,313 @@
 # Scala EE CDI
 
-A dependency-injection container for Scala 3 with the concepts of CDI 4.1 (Jakarta EE 11), modelled on Weld, built on
-[Scala EE Reflection](https://github.com/anjunar/scala-ee-reflection): no class-path scanning, no reflective
-invocation, JDK interface proxies only, native image first.
+A dependency-injection container for Scala 3 with the concepts, names and semantics of CDI 4.1, the CDI of Jakarta EE
+11, built the way Weld is built: it bootstraps at run time, fires the container lifecycle events to portable
+extensions and validates the deployment. A Java EE developer finds `@Inject`, `@ApplicationScoped`, `@Produces`,
+`Instance`, `Event`, interceptors, decorators and the `BeanManager` in their usual roles, in Scala types.
 
-Status: architecture draft 0.1, no code yet. Start with [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+It is built on [Scala EE Reflection](https://github.com/anjunar/scala-ee-reflection), which describes the application's
+classes at build time. The container therefore scans no class path, invokes no member reflectively and generates no
+bytecode: it calls application code through Reflection's generated dispatchers, and its proxies are Scala source that
+Reflection generates at build time. The same program runs on the JVM and as a GraalVM native image without
+reachability metadata. The build fails when the deployment is wrong: an unsatisfied dependency is a build error, not a
+start-up error.
 
-* `docs/ARCHITECTURE.md`: the architecture, its decisions, the requirements on Scala EE Reflection, AP0 and the roadmap
-* `docs/evidence/`: the experiments and records the document cites (E-C1 to E-C7)
-* `spikes/registry-probe/`: an sbt build that probes the Reflection registry for what a container needs, on the JVM
-  and in a native image (consumes `sbt-scala-ee-reflection` 0.1.0-SNAPSHOT from the local Ivy repository)
-* `spikes/lang-facts/`: a scala-cli script for two language facts the design relies on
+**Status: not released.** Version `0.1.0-SNAPSHOT`. The container covers CDI 4.1 as this project defines it (legacy
+removed, see below), its public API is frozen, and it is verified on Windows, on the JVM and in native images, by a
+conformance suite organised by CDI section, a suite of negative cases, the test kit's checks and the sbt plugin's
+scripted tests. The first CI run on Linux and Windows is open; version 1.0 follows Scala EE Reflection's 1.0.
 
-Organisation `com.anjunar`, root package `com.anjunar.scalaee.cdi`, artifacts `scala-ee-cdi-*`.
+## What it offers
+
+* **Beans:** managed beans (classes and `object`s), producer methods and fields (`@Produces` also on a `given`),
+  disposers, qualifiers, `@Named`, `@Typed`, alternatives selected by `@Priority`, stereotypes, `@Vetoed`,
+  `@TransientReference`. The primary constructor is the bean constructor, and `using` clauses are injection points.
+* **Scopes:** `@Dependent`, `@Singleton`, `@ApplicationScoped`, `@RequestScoped`, and `@SessionScoped` driven by a web
+  module through an SPI; client proxies for the normal scopes; custom scopes from extensions;
+  `RequestContextController`, `@ActivateRequestContext`, and the propagation of the request context to other threads
+  and `Future`s (`Contexts`).
+* **Events:** `Event[T]`, synchronous and asynchronous observers (`Future`, a Scala `ExecutionContext`), ordering by
+  `@Priority`, `Startup` and `Shutdown`, the context lifecycle events.
+* **Interception:** interceptors (`@AroundInvoke`, `@AroundConstruct`, lifecycle callbacks), decorators,
+  `InterceptionFactory`.
+* **Programmatic access:** `Instance[T]` with `select` and handles, `InjectionPoint`, `CDI.current`, `Unmanaged`, and
+  the Java SE bootstrap `SeContainerInitializer`.
+* **Portable extensions:** the container lifecycle events, the `BeanManager`, synthetic beans, observers and contexts,
+  and the method invokers of CDI 4.1.
+* **Tooling:** an sbt plugin that validates the deployment in the build (`cdiValidate`) and writes a deployment report
+  (`cdiReport`), and shows the problems in an IDE through sbt's build server; a test kit with a container per test.
+
+Not offered, by decision: `beans.xml` and discovery mode `all`, `@New`, `@Specializes`, passivation, EL integration,
+`@Interceptors`, EJB timers, annotation literals, abstract decorators and `@ConversationScoped` (section 11.4 of the
+architecture document); build compatible extensions (Q-C7); and, as a working assumption until the owner decides, the
+additions of CDI 5.0 (Q-C11). Only Scala annotations count: `jakarta.*` annotations mean nothing to the container. The
+API module also compiles for Scala.js and Scala Native; the container runs on the JVM and in GraalVM native images.
+
+## Requirements
+
+* JDK 25; Oracle GraalVM 25 for native images
+* sbt 2.1.2
+* Scala 3.9.0 (LTS) or 3.10.1 (Next)
+
+## Getting the artifacts
+
+Nothing is published to a public repository yet. Publish both projects into your local Ivy repository:
+
+1. Scala EE Reflection 0.1.0-SNAPSHOT, `master` at `a5ecf08` or later: from a clone of
+   [its repository](https://github.com/anjunar/scala-ee-reflection), its sbt plugin, API, runtime and generator with
+   `publishLocal`.
+2. Scala EE CDI, from a clone of this repository:
+
+   ```
+   sbt "annotation/publishLocal; api/publishLocal; runtime/publishLocal; validator/publishLocal; testkit/publishLocal; sbtScalaEeCdi/publishLocal"
+   ```
+
+## A first application
+
+### The build
+
+`project/plugins.sbt`, the one line that adds the container:
+
+```scala
+addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "0.1.0-SNAPSHOT")
+```
+
+`build.sbt`:
+
+```scala
+scalaVersion := "3.9.0"
+
+lazy val hello = project
+  .in(file("."))
+  .enablePlugins(ScalaEeCdiPlugin)
+  .settings(cdiApplication := true)
+```
+
+The plugin enables Scala EE Reflection's plugin, puts `scala-ee-cdi-api` on the compile class path and
+`scala-ee-cdi-runtime` on the run-time class path. `cdiApplication := true` marks the module that assembles the
+deployment: before `run`, `test` and `package` of that module the plugin validates the whole deployment in a forked JVM
+(`cdiValidate`). It does not validate on `compile`, so the edit-compile cycle pays nothing.
+
+### The beans
+
+`src/main/scala/hello/Hello.scala`, as in [`samples/hello`](samples/hello):
+
+```scala
+package hello
+
+import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent}
+import com.anjunar.scalaee.cdi.inject.{Named, Produces, Singleton}
+import com.anjunar.scalaee.cdi.se.SeContainerInitializer
+
+trait Greeting:
+  def text(name: String): String
+
+@ApplicationScoped class FriendlyGreeting extends Greeting:
+  def text(name: String): String = "Hello, " + name + "!"
+
+@Singleton object Settings:
+  @Produces @Named("audience") val audience: String = "Scala EE CDI"
+
+@Dependent class Greeter(greeting: Greeting, @Named("audience") audience: String):
+  def greet(): String = greeting.text(audience)
+
+object Main:
+  def main(args: Array[String]): Unit =
+    val container = SeContainerInitializer().initialize()
+    try println(container.select[Greeter].get.greet())
+    finally container.close()
+```
+
+* `FriendlyGreeting` is application-scoped. What `Greeter` receives is a client proxy, here one that implements the
+  trait `Greeting`; the instance is created at the first call.
+* `Settings` is a bean too, an `object` marked `@Singleton`; its producer field provides the `String` qualified
+  `@Named("audience")`.
+* `Greeter` receives its dependencies through its primary constructor, which needs no `@Inject`.
+* `SeContainerInitializer().initialize()` discovers the beans in Reflection's registry, runs the extensions, validates
+  the deployment and starts the container; `select[Greeter].get` is programmatic lookup, as in CDI SE.
+
+```
+$ sbt run
+[info] cdiValidate[hello]: forked JVM in 471 ms, exit 0
+[info] summary level=application beans=4 errors=0 warnings=0 bootstrap-ms=178
+Hello, Scala EE CDI!
+```
+
+### When the deployment is wrong
+
+Delete `FriendlyGreeting`, and `sbt run` stops before the program starts:
+
+```
+[info] cdiValidate[hello]: forked JVM in 463 ms, exit 1
+[error] C201 error hello.Greeter(greeting): unsatisfied dependency: no bean has the type Greeting and the qualifiers @Default
+[info] summary level=application beans=3 errors=1 warnings=0 bootstrap-ms=174
+[error] cdiValidate failed for hello:
+```
+
+Every problem has a code; section 12.5 of the architecture document lists them with the CDI rule each one enforces. An
+IDE connected to sbt's build server shows them at the class that has them when it runs or tests the application; with
+`cdiValidateOn += "bspCompile"` every compile the IDE requests validates as well.
+
+### Libraries and several modules
+
+Every module that declares beans enables the plugin; only the module that assembles the deployment sets
+`cdiApplication := true`. A library's build checks the definitions of its own beans; whether every dependency is
+satisfied and unambiguous is checked where the whole deployment is known, in the application module.
+
+```scala
+lazy val domain = project.enablePlugins(ScalaEeCdiPlugin)
+
+lazy val app = project
+  .dependsOn(domain)
+  .enablePlugins(ScalaEeCdiPlugin)
+  .settings(cdiApplication := true)
+```
+
+`cdiStrict := true` turns warnings into errors; `sbt cdiReport` writes the deployment report: every bean with its
+types, qualifiers and scope, what each injection point resolves to, the observers, interceptors, decorators and proxies.
+
+## Tests
+
+The test kit comes as a dependency of the tests:
+
+```scala
+libraryDependencies ++= Seq(
+  "com.anjunar"   %% "scala-ee-cdi-testkit" % cdiVersion.value % Test,
+  "org.scalameta" %% "munit"                % "1.3.6"          % Test
+)
+```
+
+```scala
+package hello
+
+import com.anjunar.scalaee.cdi.inject.Named
+import com.anjunar.scalaee.cdi.testkit.CdiTestKit
+import com.anjunar.scalaee.reflection.Reflection
+
+class GreeterTest extends munit.FunSuite:
+  test("the greeter greets its audience"):
+    val text = CdiTestKit
+      .of(Reflection.of[Greeter], Reflection.of[FriendlyGreeting])
+      .mock[String]("tests", Named("audience"))
+      .run(c => c.select[Greeter].get.greet())
+    assertEquals(text, "Hello, tests!")
+```
+
+`CdiTestKit` starts a container with exactly the classes given, as Weld Testing's `WeldInitiator` does. `alternatives`
+selects alternatives for this container only, `mock` replaces the beans of a type and qualifiers by an instance,
+`inRequest` and `inSession` run a body with those contexts active, and `start()` returns the container for a test
+framework's own fixture. It works with any test framework.
+
+Scala EE Reflection's plugin describes every class of the test sources by default. A suite that extends a test
+framework's class then draws Reflection's warnings about the framework's inherited members (R101, R109). This line
+limits the test sources to annotated classes, as bean classes are:
+
+```scala
+ReflectTest / reflectionScope := ReflectionScope.Annotated
+```
+
+In that scope a class whose only annotation is a stereotype is not described yet (Reflection's RR-5).
+
+## Native image
+
+The container needs no reachability metadata. Build the image with GraalVM's `native-image` from the application's
+run-time class path, sbt's `Runtime / fullClasspath`, which this task writes to a file:
+
+```scala
+lazy val nativeClasspath = taskKey[File]("Writes the run-time class path for native-image to target/native.cp.")
+
+// in the settings of the application module:
+nativeClasspath := Def.uncached {
+  val c   = fileConverter.value
+  val cp  = (Runtime / fullClasspath).value.map(a => c.toPath(a.data).toAbsolutePath.toString)
+  val out = baseDirectory.value / "target" / "native.cp"
+  IO.write(out, cp.mkString(java.io.File.pathSeparator))
+  out
+}
+```
+
+```
+sbt cdiValidate nativeClasspath
+native-image -cp "$(cat target/native.cp)" --exact-reachability-metadata -o target/hello hello.Main
+./target/hello
+```
+
+In PowerShell the class path is `(Get-Content target/native.cp)`, and the executable is `target\hello.exe`.
+
+### Bootstrapped at image build time
+
+An application that needs the fastest start opts in with one more option. It names the Scala EE packages, the Scala
+library and the application's own packages:
+
+```
+native-image -cp "$(cat target/native.cp)" --exact-reachability-metadata \
+  --initialize-at-build-time=com.anjunar.scalaee,scala,hello -o target/hello hello.Main
+```
+
+The image builder then runs the definitions of the default deployment, which is `SeContainerInitializer().initialize()`
+without options: discovery, the extensions' definition events and validation. It keeps the result in the image heap,
+so at run time only `AfterDeploymentValidation` and the start remain. For the 1,000 beans of `ap0/synth` the native
+bootstrap falls from about 20 ms to 0.4 ms (E-C44). What changes for the application:
+
+* the extensions' observers of the definition events run in the image builder, so what they read from the environment
+  is the builder's;
+* the application's packages are initialised at build time;
+* for a large deployment the executable grows by the stored definitions.
+
+The opt-in is experimental (ADR-C18).
+
+## Coming from Weld
+
+[`docs/differences-from-weld.md`](docs/differences-from-weld.md) is the guide for a Weld user: what stays the same,
+every difference with the decision behind it, and the measurements against Weld 6. The differences you meet first:
+
+* The annotations are Scala annotations in Scala packages (`com.anjunar.scalaee.cdi.inject.Inject`, ...);
+  `jakarta.*` annotations are not read.
+* There is no `beans.xml`: beans are found in Reflection's registry, and interceptors, decorators and alternatives are
+  enabled by `@Priority`.
+* A normal-scoped class is proxied as a class only where Reflection proves that constructing it has no effects;
+  otherwise it is injected through its traits, as final and case classes always are (Q-C14).
+* A call of an intercepted bean on itself (`this.m()`) is intercepted where its interception proxy is a generated
+  subclass, as in Quarkus ArC, not as in Weld (Q-C15).
+* The deployment is validated in the build; the API has `Option` where CDI has `null`, and `Future` where it has
+  `CompletionStage`.
+
+Measured against Weld 6 SE on the JVM (E-C42), a call through a client proxy or an interceptor chain takes 2.2 to 4.1
+times less time. Weld starts faster on a cold JVM, 533 against 688 ms for 1,000 beans, and equally fast with JDK 25's
+AOT cache. A native image has no Weld counterpart.
+
+## Documentation
+
+* [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the architecture, its decisions (ADR-Cn), the requirements on Scala
+  EE Reflection (RR-n), the owner's open questions (Q-Cn), the phases and the measurements.
+* [`docs/differences-from-weld.md`](docs/differences-from-weld.md): the guide for a Weld user.
+* `docs/phase-c1/report.md` to [`docs/phase-c5/report.md`](docs/phase-c5/report.md): what each phase built and how it
+  was verified.
+* [`docs/evidence/`](docs/evidence): the experiments and measurements the documents cite (E-Cn).
+* [`docs/handover.md`](docs/handover.md): the working notes for whoever continues the work: the state, the open items,
+  how to verify, measure and add tests.
+* `scala-ee-annotation/api.txt`, `scala-ee-cdi-api/api.txt`, `scala-ee-cdi-testkit/api.txt`: the public API,
+  signature by signature. A deliberate change of the API is recorded with `sbt "apiListing/run write"`.
+
+## This repository
+
+| Directory | Content |
+|---|---|
+| `scala-ee-annotation` | `@Priority`, `@PostConstruct`, `@PreDestroy`: the Jakarta Annotations of the Scala EE family |
+| `scala-ee-cdi-api` | The CDI 4.1 API in Scala types, also for Scala.js and Scala Native |
+| `scala-ee-cdi-runtime` | The container |
+| `scala-ee-cdi-validator` | The validation that `cdiValidate` runs in a forked JVM |
+| `scala-ee-cdi-testkit` | A container per test |
+| `sbt-scala-ee-cdi` | The sbt plugin and its scripted tests |
+| `scala-ee-cdi-tests` | The conformance suite by CDI section and the negative suite |
+| `ap0` | The proof of concept's fixture, its broken deployment, and the 1,000 beans the budgets are measured on |
+| `samples/hello` | An external build that uses the published plugin |
+| `platforms/link-check` | The API linked and run on the JVM, Node.js and Scala Native |
+| `spikes` | Experiments, among them the comparison with Weld SE (`spikes/weld-compare`) |
+| `tools/api-listing` | Writes and checks the listings of the public API |
+| `scripts/verify-ap0.sh` | The full verification: the suites, the plugin, the sample, the link check, the API listings |
+
+`scripts/verify-ap0.sh` verifies on the JVM; `scripts/verify-ap0.sh --native` adds the native images. It runs in Git
+Bash on Windows and needs Node.js, LLVM's clang (for the Scala Native link check) and GraalVM's `native-image`.
+
+Organisation `com.anjunar`, root package `com.anjunar.scalaee.cdi`.
