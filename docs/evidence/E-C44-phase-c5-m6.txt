@@ -1,0 +1,119 @@
+E-C44, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash and PowerShell
+(native-image). Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08 in the private Ivy home of E-C39; the owner's
+~/.ivy2/local was left unchanged. Reflection's repository was only read (git log, git show).
+
+What: phase C5 part two, milestone M6 (architecture document 18.8): the container's bootstrap at image build time
+(ADR-C18), the order of BeanManager operations of S §23.3, the measurements with and without the opt-in.
+
+== 1. Reflection's state ==
+Reflection's master is at 2be76c8 (architecture draft 0.9, revision 12, after a5ecf08; no code change). Its phase 6b is
+on the branch claude/phase6b-performance-d8816b (07499af, cut from a5ecf08, not merged). Its report
+docs/phase6/performance.md, section 5, and docs/phase6/evidence/performance/build-time-init.txt (read with git show):
+  - --initialize-at-build-time=com.anjunar.scalaee.reflection alone: the image builder rejects the image (a
+    scala.collection.immutable.Vector1 in the image heap, reached from the registry's module list);
+  - with ",scala" added: every program tried builds and runs with its lines unchanged; registry bootstrap 0 instead of
+    0.97 to 1.93 ms; "No runtime change was needed";
+  - decision there: an opt-in of the application, verified in CI, not the default (it initialises the Scala library at
+    build time).
+So RR-14 is met at a5ecf08 by an option line; the container's part does not wait for 6b's merge.
+
+== 2. What was built ==
+  Bootstrap.run() split into define() (extensions, BeforeBeanDiscovery to AfterBeanDiscovery, synthetic beans,
+    resolver index, validation) and afterDeploymentValidation(); run() calls both, as before.
+  Prepared (runtime, Provider.scala): an object whose initialiser runs define() of the default deployment when the
+    system property org.graalvm.nativeimage.imagecode is "buildtime", and keeps the runtime unless it has errors.
+    SeContainerInitializerImpl.initialize() takes it once, for the default options only; otherwise it bootstraps as
+    before. Then afterDeploymentValidation(), the warnings, the errors, Container, start() as before.
+  Runtime: the executor of asynchronous events is created at the first asynchronous event (before: in the constructor of
+    every run-mode runtime); after shutdown none is created.
+  BeanManager (S §23.3): getBeans (both), resolve, validate, resolveObserverMethods, resolveInterceptors and
+    resolveDecorators throw IllegalStateException before AfterBeanDiscovery is fired; createInstance, getReference and
+    getInjectableReference before AfterDeploymentValidation. Observers of AfterBeanDiscovery get an index of the beans
+    and observers discovered so far, built only when an extension observes the event (before: an empty index).
+  Conformance check (S §23.3), extension Phases: getBeans in BeforeBeanDiscovery IllegalStateException; in
+    AfterBeanDiscovery getBeans 1, getReference and createInstance IllegalStateException; in AfterDeploymentValidation
+    getReference creates the bean.
+  scripts/verify-ap0.sh --native: a step that builds the AP0 conformance program with the opt-in and compares its lines
+    with the JVM's. scripts/measure-synth.sh: variant "prepared" (target/native/synth-prepared.exe).
+
+== 3. The spike: options needed ==
+ap0/synth, sbt "ap0Synth/writeClasspath", then native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata
+[options] -o <out> synth.Measure:
+  --initialize-at-build-time=com.anjunar.scalaee.reflection,com.anjunar.scalaee.cdi,scala
+    fails after 6.0 s: "An object of type 'synth.p5.B531$$Reflection' was found in the image heap. This type, however,
+    is marked for initialization at image run time", reached through Loaded.metadata of the ClassDescriptorImpl of
+    synth.p5.B531 in Registry.descriptors. The bootstrap decodes descriptors; a decoded descriptor holds its class's
+    generated metadata object, whose class lives in the application's package.
+  the same plus ",synth": builds (24.9 s) and runs.
+The AP0 conformance program (com.acme.app.Conformance, with the extension com.acme.lib.Ap0Extension) built with
+--initialize-at-build-time=com.anjunar.scalaee.reflection,com.anjunar.scalaee.cdi,scala,com.acme (25.8 s): 82 lines,
+identical to ap0/expected/conformance.txt (the JVM run of the spike, without -Dstdout.encoding=UTF-8, differed only in
+the encoding of one "§"). The lines the extension records during the definitions (object Trace, initialised at build
+time) are in the image heap and printed at run time in the same place.
+After the S §23.3 changes the first run of verify-ap0.sh --native (308 s) failed at the new step: an object of type
+com.anjunar.scalaee.annotation.Priority$$Reflection in the image heap (the module scala-ee-annotation; the spike's
+image had not reached it). The option line is therefore --initialize-at-build-time=com.anjunar.scalaee,scala,<app>:
+all of Scala EE, the Scala library, the application.
+
+== 4. Verification ==
+SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, Scala 3.9.0, second run, passed (298 s):
+   82 lines as expected (conformance program, JVM)
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=176 failed=0 negative=72 failed=0 testkit=5 failed=0
+   4 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   82 lines identical to the JVM's (native image of the conformance program)
+   82 lines identical to the JVM's (bootstrapped at image build time)
+   254 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+The broken application (com.acme.broken.Broken) built with --initialize-at-build-time=com.anjunar.scalaee,scala,com.acme:
+the build passes (the deployment has errors, so nothing is kept), the run prints the six problems of
+ap0/expected/broken.txt in its order (DeploymentException at run time, as without the opt-in).
+
+== 5. Measurements, ap0/synth (1,110 beans) ==
+Images from the verified state: synth.exe without, synth-prepared.exe with
+--initialize-at-build-time=com.anjunar.scalaee,scala,synth (24.6 and 24.2 s):
+                                  without          with the opt-in
+  reachable types/fields/methods  10,136/9,829/45,874   10,047/9,465/43,784
+  code area                       11.20 MiB        11.14 MiB
+  image heap                      11.81 MiB, 159,516 objects   18.25 MiB, 391,127 objects
+  executable                      24,813,568 bytes  31,498,240 bytes (+6.4 MiB)
+A script waited for three probes in a row below 10 % load and no native-image process (3 probes; load 2 % before,
+6 % between, 9 % after). scripts/measure-synth.sh native and prepared, five processes each, medians:
+  native   registry-ms 2.6, bootstrap-cold-ms 17.9, bootstrap-cold-incl-registry-ms 20.6 [20.0 20.2 20.6 20.6 21.1],
+           first-get-ms 0.1, first-event-to-100-observers-ms 20.7, heap-after-bootstrap-mb 6.0, warm 5.3
+  prepared registry-ms 0.0, bootstrap-cold-ms 0.4, bootstrap-cold-incl-registry-ms 0.4 [0.4 0.4 0.4 0.5 0.6],
+           first-get-ms 0.1, first-event-to-100-observers-ms 1.0, heap-after-bootstrap-mb 0.0, warm 5.1
+Alternately, 21 rounds each, bootstrap-cold-incl-registry-ms sorted:
+  without [19.2 19.3 19.3 19.3 19.4 19.4 19.4 19.5 19.5 19.5 19.6 19.6 19.7 19.7 19.8 19.9 19.9 20.1 20.1 20.4 20.7] median=19.6
+  with    [0.4 (20 times) 0.5] median=0.4
+  second series, the prepared image first: with median=0.4 (0.4 to 0.5), without median=19.3 (19.0 to 20.3)
+Part one's image of E-C43 (kept in the scratchpad) against this run-time image, alternately, 21 rounds each, load 5 %
+before and 3 % after:
+  part one [19.0 .. 20.3, one outlier 57.6] median=19.5   part two median=19.5 (19.1 to 20.6)
+  second series: part two median=19.4 (18.9 to 20.2), part one median=19.7 (19.0 to 20.5)
+  bootstrap-cold-ms of the second series: part two 16.8, part one 17.1
+
+== 6. Findings ==
+F1 With the opt-in the native cold bootstrap of ap0/synth, registry included, falls from 19.3 to 19.6 ms (alternations;
+   20.6 ms in the budget series) to 0.4 ms. What remains at run time is AfterDeploymentValidation, the application
+   context and Startup. The executable grows by 6.4 MiB: the decoded descriptors and the container's definitions in the
+   image heap (2.5 times the objects) replace no code (the code area is 0.06 MiB smaller).
+F2 The run-time bootstrap, without the opt-in, costs what part one's did (19.5 against 19.5 ms, 19.4 against 19.7 ms):
+   neither the split, the S §23.3 checks nor the lazily created executor is measurable. The budget series' 20.6 ms
+   and the alternations' 19.3 to 19.6 ms of the same image show again that a series of five sits at the edge of 20 ms
+   by noise (E-C43 F2).
+F3 Not only the container and Reflection but the application's packages must be initialised at build time: Reflection
+   keeps each class's generated metadata object ($$Reflection) in the class's own package, and the bootstrap's decoded
+   descriptors hold them. With them the application's own objects are initialised while the image is built (in AP0 the
+   object Trace, whose lines then come from the image heap). Requirement RR-34 asks Reflection to make its generated
+   classes initialisable at build time without the rest of the package.
+F4 The opt-in changes no line of the AP0 conformance program, which has an extension that observes every definition
+   event, nor of the broken application, whose errors are found again at run time.
+F5 first-event-to-100-observers-ms falls from 20.7 to 1.0 ms with the opt-in, although the event is fired at run time
+   either way: Measure takes the heap figure (System.gc()) between t3 and t4, so the number contains a full collection.
+   With the deployment in the image heap there is almost nothing to collect (heap-after-bootstrap 0.0 MB) [A: the
+   explanation]. The metric is kept as defined since E-C13, for comparability; it is not the event's cost.
+F6 S §23.3 was not enforced before: getBeans in BeforeBeanDiscovery answered from an empty index, getReference in
+   AfterBeanDiscovery created an instance. The order is now checked, and it is what keeps references out of the image
+   build.

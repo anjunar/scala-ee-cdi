@@ -69,7 +69,16 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       System.err.println("[scala-ee-cdi] timing " + name + " " + ((now - last) / 100000) / 10.0 + " ms")
       last = now
 
+  /** The whole bootstrap: the definitions, then `AfterDeploymentValidation`. */
   def run(): Problems =
+    define()
+    afterDeploymentValidation()
+
+  /** Everything before `AfterDeploymentValidation`: the extensions, discovery, the definitions and their events,
+    * `AfterBeanDiscovery`, validation. It creates no contextual instance and starts no context, so it may run while a
+    * native image is built (Prepared, 13.1).
+    */
+  def define(): Problems =
     val extensions = discoverExtensions()
     rt.extensions = extensions
     phase("extensions")
@@ -129,6 +138,12 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val configurators      = ArrayBuffer.empty[BeanConfiguratorImpl[?]]
     val syntheticObservers = ArrayBuffer.empty[SyntheticObserver]
     val contexts           = ArrayBuffer.empty[(ExtensionBean[?], Context)]
+    // S §23.3: from AfterBeanDiscovery on, BeanManager resolves; its observers see the beans and observers discovered
+    // so far, those they add not yet. The index is built for them only when an extension observes the event.
+    if observes(Sym.AfterBeanDiscovery) then
+      rt.resolver = Resolver(types, (beans ++ extensions).toVector)
+      rt.observerResolver = ObserverResolver(types, observers.toVector)
+    rt.afterBeanDiscoveryFired = true
     fire(e => AfterBeanDiscoveryImpl(e, meta, problems, configurators, syntheticObservers, contexts), Type.Class(Sym.AfterBeanDiscovery))
     val synthetic = configurators.toVector.zipWithIndex.flatMap((c, i) => synthesize(c, i))
     synthetic.foreach(processBean)
@@ -154,7 +169,15 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       )
     }
 
-    // S §11.5.4: fired only after validation found no problem.
+    rt.diagnostics = problems.all
+    problems
+
+  /** `AfterDeploymentValidation` (S §11.5.4), fired only after validation found no problem; its observers may create
+    * contextual instances, so it runs where the container starts, never at image build time.
+    */
+  def afterDeploymentValidation(): Problems =
+    last = System.nanoTime() // the definitions may have run in another process (Prepared)
+    rt.afterDeploymentValidationFired = !problems.hasErrors
     if !problems.hasErrors then fire(e => AfterDeploymentValidationImpl(e, problems), Type.Class(Sym.AfterDeploymentValidation))
     phase("AfterDeploymentValidation")
     rt.diagnostics = problems.all

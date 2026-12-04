@@ -56,12 +56,38 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
   /** The enabled decorators, for `BeanManager.resolveDecorators` (S §11.3.12). */
   @volatile var decorators: Seq[DecoratorInfo] = Seq.empty
 
+  /** Where the bootstrap stands, for the operations S §23.3 refuses before `AfterBeanDiscovery` or before
+    * `AfterDeploymentValidation` is fired. No reference is created before `AfterDeploymentValidation`, which is what
+    * lets the definitions run while a native image is built (Prepared, ADR-C18).
+    */
+  @volatile var afterBeanDiscoveryFired: Boolean         = false
+  @volatile var afterDeploymentValidationFired: Boolean = false
+
+  def requireAfterBeanDiscovery(operation: String): Unit =
+    if !afterBeanDiscoveryFired then
+      throw new IllegalStateException("BeanManager." + operation + " is called before AfterBeanDiscovery is fired (S §23.3)")
+
+  def requireAfterDeploymentValidation(operation: String): Unit =
+    if !afterDeploymentValidationFired then
+      throw new IllegalStateException("BeanManager." + operation + " is called before AfterDeploymentValidation is fired (S §23.3)")
+
   val beanManager: BeanManagerImpl = BeanManagerImpl(this)
 
-  // Asynchronous observers run on virtual threads unless the caller passes an ExecutionContext (8.3).
-  private val asyncExecutor: Option[ExecutorService] =
-    if mode == BootstrapMode.Run then Some(Executors.newVirtualThreadPerTaskExecutor()) else None
-  private val defaultAsync: Option[ExecutionContext] = asyncExecutor.map(ExecutionContext.fromExecutorService)
+  // Asynchronous observers run on virtual threads unless the caller passes an ExecutionContext (8.3). The executor is
+  // created on the first asynchronous event, never while the bootstrap runs: a runtime prepared at image build time
+  // (Prepared) must hold no executor in the image heap.
+  @volatile private var asyncExecutor: Option[(ExecutorService, ExecutionContext)] = None
+  @volatile private var asyncClosed: Boolean                                        = false
+
+  private def defaultAsync: Option[ExecutionContext] =
+    if mode == BootstrapMode.Validate then None
+    else
+      asyncExecutor.orElse(synchronized {
+        if asyncExecutor.isEmpty && !asyncClosed then
+          val executor = Executors.newVirtualThreadPerTaskExecutor()
+          asyncExecutor = Some((executor, ExecutionContext.fromExecutorService(executor)))
+        asyncExecutor
+      }).map(_._2)
 
   def requireRun(what: String): Unit =
     if mode == BootstrapMode.Validate then
@@ -369,7 +395,10 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
             lifecycleResolver
               .resolve(Seq(Type.Class(Sym.BeforeShutdown), Sym.AnyType), Set(QualifierKey.AnyKey, QualifierKey.Default), async = false, None)
               .foreach(o => o.notify(event, EventMetadataImpl(Set(meta.anyAnnotation), None, Type.Class(Sym.BeforeShutdown))))
-            asyncExecutor.foreach(_.shutdown())
+            synchronized {
+              asyncClosed = true
+              asyncExecutor
+            }.foreach(_._1.shutdown())
 
 private[runtime] object Runtime:
   val Noop: () => Unit           = () => ()
@@ -537,18 +566,23 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
   private def keysOf(qualifiers: Set[Annotation]): Set[QualifierKey] = qualifiers.map(a => rt.meta.key(a))
 
   def getBeans(tpe: Type, qualifiers: scala.annotation.StaticAnnotation*): Set[Bean[?]] =
+    rt.requireAfterBeanDiscovery("getBeans")
     val keys = rt.qualifiersOf(qualifiers, Set.empty).map(_._1).toSet
     rt.resolver.matching(tpe, rt.required(keys)).beans.toSet
 
-  def getBeans(name: String): Set[Bean[?]] = rt.resolver.byName(name).toSet
+  def getBeans(name: String): Set[Bean[?]] =
+    rt.requireAfterBeanDiscovery("getBeans")
+    rt.resolver.byName(name).toSet
 
   def resolve[X](beans: Set[Bean[? <: X]]): Option[Bean[? <: X]] =
+    rt.requireAfterBeanDiscovery("resolve")
     rt.resolver.select(beans.toSeq.map(impl).sortBy(_.id)) match
       case Resolution.Resolved(b)   => Some(b.asInstanceOf[Bean[? <: X]])
       case Resolution.Ambiguous(bs) => throw new AmbiguousResolutionException("Ambiguous: " + bs.map(_.toString).mkString(", "))
       case _                        => None
 
   def getReference(bean: Bean[?], beanType: Type, context: CreationalContext[?]): Any =
+    rt.requireAfterDeploymentValidation("getReference")
     rt.reference(impl(bean), CreationalContextImpl.of(context), rt.emptyInjectionPoint(beanType))
 
   def createCreationalContext[T](contextual: Option[Contextual[T]]): CreationalContext[T] = CreationalContextImpl[T](contextual)
@@ -562,7 +596,9 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
 
   def getEvent: com.anjunar.scalaee.cdi.event.Event[Any] = EventImpl[Any](rt, Sym.AnyType, Set.empty, Seq.empty, None)
 
-  def createInstance: Instance[Any] = InstanceImpl[Any](rt, Sym.AnyType, Set.empty, Seq.empty, rt.rootContext, None)
+  def createInstance: Instance[Any] =
+    rt.requireAfterDeploymentValidation("createInstance")
+    InstanceImpl[Any](rt, Sym.AnyType, Set.empty, Seq.empty, rt.rootContext, None)
 
   def isQualifier(annotationType: SymbolId): Boolean          = rt.meta.isQualifier(annotationType)
   def isScope(annotationType: SymbolId): Boolean              = rt.meta.isPseudoScope(annotationType)
@@ -580,19 +616,22 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
   /** An injection point whose dependency was not resolved, one of `createInjectionPoint` (S §23.3.15) or another
     * implementation's, is resolved here: an unsatisfied or ambiguous dependency fails now.
     */
-  def getInjectableReference(injectionPoint: InjectionPoint, context: CreationalContext[?]): Any = injectionPoint match
-    case ip: InjectionPointImpl if ip.target != Target.Unresolved => rt.inject(ip, CreationalContextImpl.of(context), rt.emptyInjectionPoint(ip.tpe))
-    case other =>
-      val required = other match
-        case ip: InjectionPointImpl => ip.requiredKeys
-        case _                      => rt.required(keysOf(other.qualifiers))
-      rt.resolver.resolve(other.tpe, required) match
-        case Resolution.Resolved(b) => rt.reference(b, CreationalContextImpl.of(context), other)
-        case Resolution.Ambiguous(bs) =>
-          throw new AmbiguousResolutionException("Cannot inject " + other.tpe.show + ": ambiguous, " + bs.map(_.toString).mkString(", "))
-        case r => throw new UnsatisfiedResolutionException("Cannot inject " + other.tpe.show + ": " + r)
+  def getInjectableReference(injectionPoint: InjectionPoint, context: CreationalContext[?]): Any =
+    rt.requireAfterDeploymentValidation("getInjectableReference")
+    injectionPoint match
+      case ip: InjectionPointImpl if ip.target != Target.Unresolved => rt.inject(ip, CreationalContextImpl.of(context), rt.emptyInjectionPoint(ip.tpe))
+      case other =>
+        val required = other match
+          case ip: InjectionPointImpl => ip.requiredKeys
+          case _                      => rt.required(keysOf(other.qualifiers))
+        rt.resolver.resolve(other.tpe, required) match
+          case Resolution.Resolved(b) => rt.reference(b, CreationalContextImpl.of(context), other)
+          case Resolution.Ambiguous(bs) =>
+            throw new AmbiguousResolutionException("Cannot inject " + other.tpe.show + ": ambiguous, " + bs.map(_.toString).mkString(", "))
+          case r => throw new UnsatisfiedResolutionException("Cannot inject " + other.tpe.show + ": " + r)
 
   def validate(injectionPoint: InjectionPoint): Unit =
+    rt.requireAfterBeanDiscovery("validate")
     rt.resolver.resolve(injectionPoint.tpe, rt.required(keysOf(injectionPoint.qualifiers))) match
       case Resolution.Resolved(_) => ()
       case r =>
@@ -605,12 +644,14 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
       .getOrElse(throw new IllegalArgumentException("No extension " + token.tpe.show + " in this container"))
 
   def resolveObserverMethods(event: Any, qualifiers: scala.annotation.StaticAnnotation*): Seq[ObserverMethod[?]] =
+    rt.requireAfterBeanDiscovery("resolveObserverMethods")
     val keys                       = rt.eventKeys(rt.qualifiersOf(qualifiers, Set.empty).map(_._1).toSet)
     val (eventTypes, runtimeClass) = rt.eventTypes(event, Sym.AnyType)
     rt.observerResolver.resolve(eventTypes, keys, async = false, runtimeClass) ++
       rt.observerResolver.resolve(eventTypes, keys, async = true, runtimeClass)
 
   def resolveInterceptors(kind: InterceptionType, bindings: scala.annotation.StaticAnnotation*): Seq[Interceptor[?]] =
+    rt.requireAfterBeanDiscovery("resolveInterceptors")
     if bindings.isEmpty then throw new IllegalArgumentException("resolveInterceptors needs at least one interceptor binding (S §11.3.13)")
     val annotations = bindings.map(rt.meta.annotationOf)
     for a <- annotations if !rt.meta.isInterceptorBinding(a) do
@@ -623,6 +664,7 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
       .map(_.metadata)
 
   def resolveDecorators(types: Set[Type], qualifiers: scala.annotation.StaticAnnotation*): Seq[Decorator[?]] =
+    rt.requireAfterBeanDiscovery("resolveDecorators")
     if types.isEmpty then throw new IllegalArgumentException("resolveDecorators needs at least one bean type (S §11.3.12)")
     val keys = rt.qualifiersOf(qualifiers, Set.empty).map(_._1).toSet ++ Set(QualifierKey.AnyKey) ++ (if qualifiers.isEmpty then Set(QualifierKey.Default) else Set.empty)
     rt.decorators

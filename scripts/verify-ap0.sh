@@ -7,6 +7,8 @@
 #   check 12            cdiValidate passes ap0-lib (library level) and ap0-app, and fails ap0-broken with the same problems
 #   check 14            the forbidden-API scan (scripts/forbidden-api.sh); with --native also the agent trace
 #   check 15            cdiReport twice, byte for byte; with --native the native image's lines equal the JVM's
+#   phase C5            with --native also the conformance program as a native image whose container is bootstrapped
+#                       at image build time (ADR-C18): its lines equal the JVM's
 #   phase C1 suites     scala-ee-cdi-tests (conformance by CDI section, negative suite): its lines equal
 #                       scala-ee-cdi-tests/expected.txt, with --native also as a native image
 #   phase C1 plugin     the scripted tests of sbt-scala-ee-cdi and the external build samples/hello, which consume the
@@ -119,6 +121,19 @@ if $native; then
   lines '^C[0-9]' "$out/native-run.log" > "$out/native-lines.txt"
   diff "$out/jvm-lines.txt" "$out/native-lines.txt" || fail "native lines differ from the JVM's"
   echo "   $(wc -l < "$out/native-lines.txt") lines identical to the JVM's"
+
+  step "native image of the conformance program, its container bootstrapped at image build time (ADR-C18)"
+  # The opt-in of ADR-C18: Scala EE (Reflection, the annotations, the container), the Scala library and the
+  # application initialised at build time.
+  "$tool" -cp "$cp" -J-Xmx6g --exact-reachability-metadata -H:+ReportExceptionStackTraces \
+    --initialize-at-build-time=com.anjunar.scalaee,scala,com.acme \
+    -o target/native/ap0-prepared com.acme.app.Conformance > "$out/native-prepared-build.log" 2>&1 \
+    || { tail -40 "$out/native-prepared-build.log"; fail "native-image (bootstrapped at build time)"; }
+  exe="target/native/ap0-prepared"; [ -f "$exe.exe" ] && exe="$exe.exe"
+  "$exe" > "$out/native-prepared-run.log" 2> "$out/native-prepared-run.err" || fail "the native image (bootstrapped at build time) failed"
+  lines '^C[0-9]' "$out/native-prepared-run.log" > "$out/native-prepared-lines.txt"
+  diff "$out/jvm-lines.txt" "$out/native-prepared-lines.txt" || fail "native lines (bootstrapped at build time) differ from the JVM's"
+  echo "   $(wc -l < "$out/native-prepared-lines.txt") lines identical to the JVM's (bootstrapped at image build time)"
 
   step "check 14: agent trace of the JVM run"
   rm -rf target/agent

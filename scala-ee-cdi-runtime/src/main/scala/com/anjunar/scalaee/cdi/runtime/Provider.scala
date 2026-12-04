@@ -56,8 +56,13 @@ private[runtime] final class SeContainerInitializerImpl extends SeContainerIniti
     this
 
   def initialize(): SeContainer =
-    val rt       = Runtime(Reflection.registry, BootstrapMode.Run)
-    val problems = Bootstrap(rt, options, Level.Deployment).run()
+    val (rt, bootstrap) = Prepared.take(options).getOrElse {
+      val rt        = Runtime(Reflection.registry, BootstrapMode.Run)
+      val bootstrap = Bootstrap(rt, options, Level.Deployment)
+      bootstrap.define()
+      (rt, bootstrap)
+    }
+    val problems = bootstrap.afterDeploymentValidation()
     problems.warnings.foreach(w => System.err.println("[scala-ee-cdi] " + w.render))
     Validation.throwIfErrors(problems.all)
     val container = Container(rt)
@@ -127,3 +132,24 @@ object Validation:
     val errors = diagnostics.filter(_.severity == Severity.Error)
     if errors.exists(_.code.startsWith("C2")) then throw new DeploymentException(errors)
     else if errors.nonEmpty then throw new DefinitionException(errors)
+
+/** The bootstrap at image build time (13.1, phase C5 part two). When the native-image builder initialises this object
+  * (the application's opt-in: its classes initialised at build time), it runs the definitions of the default deployment,
+  * `SeContainerInitializer().initialize()` without options, and keeps the runtime in the image heap; the first such
+  * `initialize()` of the process takes it and only fires `AfterDeploymentValidation` and starts the contexts. Anywhere
+  * else, on the JVM and in an image initialised at run time, it holds nothing. A deployment with errors is not kept:
+  * the run-time bootstrap finds and reports them again.
+  */
+private[runtime] object Prepared:
+
+  private val slot: AtomicReference[Option[(Runtime, Bootstrap)]] =
+    new AtomicReference(if System.getProperty("org.graalvm.nativeimage.imagecode") == "buildtime" then prepare() else None)
+
+  private def prepare(): Option[(Runtime, Bootstrap)] =
+    val rt        = Runtime(Reflection.registry, BootstrapMode.Run)
+    val bootstrap = Bootstrap(rt, Options(), Level.Deployment)
+    if bootstrap.define().hasErrors then None else Some((rt, bootstrap))
+
+  /** The prepared deployment, once, for the default options only. */
+  def take(options: Options): Option[(Runtime, Bootstrap)] =
+    if options == Options() then slot.getAndSet(None) else None

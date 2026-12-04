@@ -225,6 +225,15 @@ object ConformanceSuite:
     check("§9.6.2, §11.5.5", "Shutdown, then the contexts, then BeforeShutdown", Log.take(),
       Vector("Shutdown event", "singleton destroyed", "BeforeShutdown"))
 
+    val phases = Phases()
+    deploy("Kept")(phases) { _ =>
+      check("§23.3", "BeanManager resolves from AfterBeanDiscovery on and creates references from AfterDeploymentValidation on",
+        phases.seen.toVector,
+        Vector("BeforeBeanDiscovery getBeans IllegalStateException", "AfterBeanDiscovery getBeans 1",
+          "AfterBeanDiscovery getReference IllegalStateException", "AfterBeanDiscovery createInstance IllegalStateException",
+          "AfterDeploymentValidation getReference Kept"))
+    }
+
     deploy("Kept")() { c =>
       check("§25.1 (Weld SE)", "with discovery disabled no extension is discovered (E-C16)",
         Try(c.beanManager.getExtension[Recorder]).failed.toOption.map(_.getClass.getSimpleName), Some("IllegalArgumentException"))

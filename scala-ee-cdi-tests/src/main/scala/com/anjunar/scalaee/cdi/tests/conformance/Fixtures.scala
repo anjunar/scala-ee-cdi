@@ -183,6 +183,21 @@ final class Recorder extends Extension:
     seen += "BeforeShutdown"
     Log.add("BeforeShutdown")
 
+/** S §23.3: what `BeanManager` answers in each phase of the bootstrap. */
+final class Phases extends Extension:
+  val seen = ArrayBuffer.empty[String]
+  private def outcome(body: => Any): String = scala.util.Try(body).fold(_.getClass.getSimpleName, String.valueOf)
+  def bbd(@Observes e: BeforeBeanDiscovery, bm: BeanManager): Unit =
+    seen += "BeforeBeanDiscovery getBeans " + outcome(bm.getBeans(Reflection.typeOf[Kept]).size)
+  def abd(@Observes e: AfterBeanDiscovery, bm: BeanManager): Unit =
+    val kept = bm.getBeans(Reflection.typeOf[Kept])
+    seen += "AfterBeanDiscovery getBeans " + kept.size
+    seen += "AfterBeanDiscovery getReference " + outcome(bm.getReference(kept.head, Reflection.typeOf[Kept], bm.createCreationalContext(None)))
+    seen += "AfterBeanDiscovery createInstance " + outcome(bm.createInstance)
+  def adv(@Observes e: AfterDeploymentValidation, bm: BeanManager): Unit =
+    val kept = bm.getBeans(Reflection.typeOf[Kept]).head
+    seen += "AfterDeploymentValidation getReference " + outcome(bm.getReference(kept, Reflection.typeOf[Kept], bm.createCreationalContext(None)).getClass.getSimpleName)
+
 @Dependent class Vetoed
 @Dependent class Kept
 

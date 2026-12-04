@@ -49,6 +49,7 @@ S §11.5.3 ok a synthetic bean: made by an extension
 S §11.3.1 ok getExtension returns the instance given: true
 S §11.3.1 ok CDI.current is the running container: true
 S §9.6.2, §11.5.5 ok Shutdown, then the contexts, then BeforeShutdown: Vector(Shutdown event, singleton destroyed, BeforeShutdown)
+S §23.3 ok BeanManager resolves from AfterBeanDiscovery on and creates references from AfterDeploymentValidation on: Vector(BeforeBeanDiscovery getBeans IllegalStateException, AfterBeanDiscovery getBeans 1, AfterBeanDiscovery getReference IllegalStateException, AfterBeanDiscovery createInstance IllegalStateException, AfterDeploymentValidation getReference Kept)
 S §25.1 (Weld SE) ok with discovery disabled no extension is discovered (E-C16): Some(IllegalArgumentException)
 S §11.5.6.1 ok a qualifier added to the type: true
 S §11.5.6.1 ok @Inject added to a property: true
@@ -250,4 +251,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=175 failed=0 negative=72 failed=0 testkit=5 failed=0
+T summary conformance=176 failed=0 negative=72 failed=0 testkit=5 failed=0

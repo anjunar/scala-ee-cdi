@@ -5,10 +5,10 @@ again, what differs, and why. Each difference carries the place where it is deci
 `docs/ARCHITECTURE.md` (cited "§"; "S §" is the CDI 4.1 specification), an ADR (ADR-Cn), an owner decision (Q-Cn), a
 requirement on Scala EE Reflection (RR-n), evidence (E-Cn) or a diagnostic code (Cnnn, §12.5).
 
-State: 2026-12-04, phases C1 to C4 and part one of phase C5, milestones M1 to M5 (§18.8). Not released: the
-artifacts are `0.1.0-SNAPSHOT`, published into a local Ivy repository (§12.4), and the container is verified on
-Windows; the first CI run on Linux is open (§18). "Weld" means Weld 6, which implements CDI 4.1 as Scala EE CDI
-does; Weld 7 implements CDI 5.0 (§3.1, E-C5).
+State: 2026-12-04, phases C1 to C4 and phase C5 to milestone M6, the bootstrap at image build time (§18.8). Not
+released: the artifacts are `0.1.0-SNAPSHOT`, published into a local Ivy repository (§12.4), and the container is
+verified on Windows; the first CI run on Linux is open (§18). "Weld" means Weld 6, which implements CDI 4.1 as Scala EE
+CDI does; Weld 7 implements CDI 5.0 (§3.1, E-C5).
 
 Markers, as in the architecture document: **[V]** verified with evidence, **[D]** decision, **[A]** assumption,
 **[Q-Cn]** open question of the owner, **[U]** explicitly unsupported.
@@ -385,7 +385,7 @@ Kept although old: `@Named`, `InjectionPoint`, `BeanManager`, `CDI.current`, por
 |---|---|---|---|---|
 | Native image | Not officially supported (Helidon runs Weld natively with its own substitutions) | A design goal: only the class path, no hand-written metadata, no agent run, no `beans.xml` **[V]** | Closed world, no run-time reflection | §2.1, §13.1, §13.2, E-C3, E-C39 |
 | Native size | | With Reflection's default scope, every bean and every class its signatures reach stays reachable. `reflectionScope := Annotated` is to be recommended only once Reflection also finds stereotyped classes as roots | A known gap | §12.3, §16.1 R-C6, RR-5, E-C1 |
-| Start-up | Run-time bootstrap | The same run-time bootstrap, validating again. Bootstrapping while the image is built, which would remove it, is experimental and **not built**: it needs Reflection's phase 6 **[A]** | | §13.1, RR-14, A-C4 |
+| Start-up | Run-time bootstrap | The same run-time bootstrap by default, validating again. **With an opt-in** (one option line of the image build, `--initialize-at-build-time=com.anjunar.scalaee,scala,<your packages>`) the image builder runs the definitions and keeps them in the image; at run time `AfterDeploymentValidation` and the start remain **[V]**, experimental. Your extensions' observers of the definition events then run in the image builder, and your packages are initialised while the image is built | A native start without a bootstrap, without generated code | §13.1, ADR-C18, E-C44 |
 | Scala.js, Scala Native | No | The API compiles and links; **the container is JVM and native image only**. The core on both is after 1.0 | | §13.3, N-C7 |
 
 ## Measured against Weld SE
@@ -417,8 +417,8 @@ What this means for you:
 * **A cold JVM start is slower** than Weld's by about 150 ms for this deployment, within the budget of 750 ms (§17.6);
   with the AOT cache the two are equal. E-C14 found the first reading of the registry's class descriptions to
   dominate Scala EE CDI's cold start; Reflection's RR-24 would shorten it.
-* **A native image starts the same deployment in about 20 ms** (E-C38, E-C43), with no hand-written metadata; Weld has no
-  counterpart here (3.14).
+* **A native image starts the same deployment in about 20 ms** (E-C38, E-C43), with no hand-written metadata, and in
+  0.4 ms when the container is bootstrapped at image build time (E-C44); Weld has no counterpart here (3.14).
 
 Not measured: Weld's class-path scanning, which would add to its cold start, and Weld 7.
 
@@ -430,4 +430,4 @@ Neither is decided. The document proceeds as follows (§16.4):
 | Id | Question | Recommendation or working assumption | What it means for you now |
 |---|---|---|---|
 | **[Q-C11]** | Adopt CDI 5.0 additions (`@Reserve`, `@Eager`, `@AutoClose`, global application scope) before Jakarta EE 12 is final? | Recommendation, not decided: stay on 4.1; adopt `@Reserve` and `@AutoClose` early if a Scala EE module needs them, as additions that remove no 4.1 concept | The container implements CDI 4.1 and none of these additions; code from Weld 7 that relies on them has no counterpart |
-| **[Q-C16]** | The native bootstrap budget of 20 ms, once missed by 0.4 ms after phase C2 (E-C29) | Working assumption (a): keep 20 ms until phase C5. Met after phases C3 and C4 (19.8 ms and 19.7 ms, E-C34, E-C38); 20.1 ms after part one of phase C5 (E-C43) | Nothing for application code; it concerns the start-up time of a native image |
+| **[Q-C16]** | The native bootstrap budget of 20 ms, once missed by 0.4 ms after phase C2 (E-C29) | Working assumption (a): keep 20 ms until phase C5. Met after phases C3 and C4 (19.8 ms and 19.7 ms, E-C34, E-C38); 20.1 ms after part one of phase C5 (E-C43); with the opt-in of ADR-C18 0.4 ms (E-C44) | Nothing for application code; it concerns the start-up time of a native image |

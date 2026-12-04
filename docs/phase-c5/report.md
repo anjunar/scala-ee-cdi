@@ -121,7 +121,7 @@ architecture document's stale statements found in the close were corrected (E-C4
    `a5ecf08`'s (E-C43). Working assumption (a) holds with the exception it accepted after phase C2: 20 ms stays the
    target until part two's bootstrap at image build time takes the run-time bootstrap out of the native start. The
    decision stays the owner's.
-3. **Q-C11**, the build-time bootstrap's form, is part two's decision; part one did not need it.
+3. **Q-C11**, the CDI 5.0 additions (`@Reserve`, `@Eager`, `@AutoClose`), is part two's decision; part one did not need it.
 4. **The Linux CI run**, for phases C1 to C4 and part one of phase C5: every check is green on Windows; the workflow
    (pinned to Reflection `a5ecf08`) runs on Linux and Windows when the owner pushes.
 5. **The push.** Part one is committed in `870161f` on `master`; nothing is pushed: the owner pushes.

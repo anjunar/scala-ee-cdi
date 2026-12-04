@@ -1,24 +1,24 @@
-# Handover: Scala EE CDI after part one of phase C5
+# Handover: Scala EE CDI during part two of phase C5
 
 Working notes for the agent that continues this project. Written on 2026-12-03 by the session that built AP0 and phase
-C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4 and part one of phase C5. The binding
-sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.25); this file collects what they do
-not say: the state of the repository, how the build is worked with, and what was learned on the way. Where it repeats
-a rule, the rule's own document wins.
+C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4, part one of phase C5 and its M6.
+The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.26); this file collects
+what they do not say: the state of the repository, how the build is worked with, and what was learned on the way.
+Where it repeats a rule, the rule's own document wins.
 
 ## 1. State
 
 | | |
 |---|---|
-| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`. Nothing is pushed: the owner pushes |
-| Architecture document | Draft 0.25; the change log (Appendix C) says what each draft changed |
+| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04). Nothing is pushed: the owner pushes |
+| Architecture document | Draft 0.26; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
 | Phase C3 | Built, milestones M1 to M4 (18.6, E-C30 to E-C34): resolution stage 2, decorators, `InterceptionFactory`, the budgets re-measured and met. Report: `docs/phase-c3/report.md` |
 | Phase C4 | Built, milestones M1 to M4 (18.7, E-C35 to E-C38): `@SessionScoped` through a web SPI (7.6), `scala-ee-cdi-testkit` (12.1), `cdiValidate` in IDEs and BSP (12.4), the budgets re-measured and met. Source positions of members wait for Reflection's RR-12. Report: `docs/phase-c4/report.md` |
-| Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 (E-C41) and 3.10.1 (E-C43): checks 1 to 15 of AP0, 175 conformance checks, 72 negative cases and 5 test-kit checks on the JVM and in a native image (253 lines), four scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines) |
+| Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 (E-C44, after M6) and 3.10.1 (E-C43, part one): checks 1 to 15 of AP0, the AP0 program also as a native image bootstrapped at image build time (ADR-C18), 176 conformance checks, 72 negative cases and 5 test-kit checks on the JVM and in a native image (254 lines), four scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines) |
 | Reflection consumed | 0.1.0-SNAPSHOT from its `master` `a5ecf08` (generated proxies, ABI 4, phase 4, phases 6a-X and 6a-T; since phase C5 M1, E-C39), **published from a clone into a private Ivy home** in the scratchpad (`-Dsbt.ivy.home=<scratchpad>/ivy-a5`; phases C2 to C4 used `5345ed4` in `<scratchpad>/ivy`), because this project must not publish into `~/.ivy2/local`. The owner's `~/.ivy2/local` still holds `f40e476`, against which phases C2 to C5 do not compile. CI pins `a5ecf08` and builds it on the runner (E-C26, E-C39) |
-| Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two, the bootstrap at image build time, the decision on Q-C11, the API freeze and 1.0, waits for Reflection's phase 6b (RR-14) and the owner |
+| Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two, the bootstrap at image build time, the decision on Q-C11, the API freeze and 1.0, waits for Reflection's phase 6b (RR-14) and the owner. Part two begun (18.8, working plan M6 to M9): M6 built, the bootstrap at image build time as an opt-in of the application (ADR-C18, E-C44: `--initialize-at-build-time=com.anjunar.scalaee,scala,<app packages>`, `ap0/synth` natively 0.4 ms), S §23.3's order of `BeanManager` operations enforced; next M7 the API freeze |
 
 ## 2. Open items
 
@@ -41,15 +41,15 @@ From the phase reports and the architecture document:
    proxies across modules), RR-30 (interceptor classes request proxies they never use, E-C28 F4), RR-24 (a member-level
    annotation index, which would shorten the bootstrap), RR-31 (type information of the primitive wrappers), RR-33
    (the proxy shape of a type argument, for `InterceptionFactory[T]`), RR-12 (source positions, Reflection's 6a-P;
-   until then a diagnostic in an IDE is placed on the line declaring its class, 12.4), RR-14 (registry
-   initialisation at image build time, Reflection's phase 6b, which phase C5 part two needs). RR-25:
+   until then a diagnostic in an IDE is placed on the line declaring its class, 12.4), RR-34 (the
+   per-class metadata classes initialisable at build time without the application's packages, ADR-C18). RR-25:
    Reflection's build still skips the publication of its Scala.js and Scala Native rows; CI lifts it with
    `set every publish / skip := false`. For sbt, not a requirement:
    its BSP run and JVM environment take `Compile / fullClasspath`, which the plugin corrects for its modules (E-C37 F4).
 5. **Not built, for later phases:** source positions of members in diagnostics (RR-12), the runtime on Scala.js and
    Scala Native (after 1.0, N-C7), bean metadata through `Instance` (only as injection points), the
    `IllegalStateException` of S §23.6 for a container event's methods called after its observer returned (phase C1
-   report, section 6), the bootstrap at image build time (phase C5 part two, RR-14).
+   report, section 6).
 6. **This build's Scala.js and Scala Native rows** (`annotationJS`, `apiJS`, `annotationNative`, `apiNative`) are
    publishable but not published; nothing consumes them yet.
 
@@ -132,6 +132,12 @@ scala-ee-cdi/
   E-C43). Other sessions on this machine build native images and run benchmarks: let a script wait until the load
   stays below 10 % for three probes and no `native-image` process runs, then measure; such windows came within
   minutes, while under load a series of 15 rounds moved from 20 to 50 ms (E-C43 F3).
+  The image bootstrapped at image build time (ADR-C18): `native-image.cmd -cp "$(cat target/native/ap0-synth.cp)"
+  -J-Xmx8g --exact-reachability-metadata --initialize-at-build-time=com.anjunar.scalaee,scala,synth -o
+  target/native/synth-prepared synth.Measure`, then `scripts/measure-synth.sh prepared`. A package missing from the
+  option line fails the image build with "An object of type '...$$Reflection' was found in the image heap": add the
+  package, never single classes (E-C44 section 3). `first-event-to-100-observers-ms` contains the `System.gc()` of the
+  heap figure, so it is not the event's cost (E-C44 F5).
 * **Reflection is read-only** (CLAUDE.md). To look at its build without touching it: `git log`, `git show <commit>:<path>`,
   or a throw-away `git clone --no-hardlinks` into the scratchpad where only read-only sbt commands run (`projects`,
   `show`), never `publishLocal`, and which is deleted afterwards (E-C22).
