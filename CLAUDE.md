@@ -7,12 +7,13 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-04): architecture draft 0.26; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
+State (2026-12-04): architecture draft 0.27; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
 decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
 `cdiValidate` in IDEs and BSP) and part one of phase C5 (Reflection `a5ecf08`, the method invokers of S ch. 10, the
 rest of the SPI, the comparison with Weld SE and `docs/differences-from-weld.md`) and of part two its M6 (the
-bootstrap at image build time as an opt-in, ADR-C18) are built and verified on Windows, on the JVM and in a native
+bootstrap at image build time as an opt-in, ADR-C18) and M7 (the API freeze: `<module>/api.txt`, compared by
+`verify-ap0.sh`) are built and verified on Windows, on the JVM and in a native
 image (the document's status line, `docs/phase-c{1,2,3,4,5}/report.md`); the first CI run (Linux and Windows) waits
 for the owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md`
 holds the working notes of the sessions that built phases C1 to C5 part one (state, open items, how to verify,
@@ -134,6 +135,7 @@ AP0 (section 17), phases C1 (18.4) to C4 (18.7) and part one of phase C5 (18.8: 
 them is the first CI run on Linux and Windows after the owner's push, the owner's publication of Reflection `a5ecf08`
 or later into `~/.ivy2/local` (`docs/phase-c5/report.md`, section 5); part one is committed in `870161f`, not pushed.
 Source positions of members in diagnostics wait for Reflection's RR-12 (its phase 6a-P). Part two of phase C5 (18.8)
-has begun: M6, the bootstrap at image build time (ADR-C18, E-C44), is built and committed after `7802140`. Next are
-M7 the API freeze, M8 Q-C11 (working assumption: stay on CDI 4.1) and the documentation, M9 the close; 1.0 follows
-Reflection's 1.0.
+has begun: M6, the bootstrap at image build time (ADR-C18, E-C44), is built and committed after `7802140`; M7, the
+API freeze (E-C45), is built and committed after `cbdefe4`. A change of the public API is a change of
+`<module>/api.txt` (`sbt "apiListing/run write"`). Next are M8 Q-C11 (working assumption: stay on CDI 4.1) and the
+documentation, M9 the close; 1.0 follows Reflection's 1.0.

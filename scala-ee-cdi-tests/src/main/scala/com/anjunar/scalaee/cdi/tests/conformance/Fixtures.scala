@@ -193,7 +193,7 @@ final class Phases extends Extension:
     val kept = bm.getBeans(Reflection.typeOf[Kept])
     seen += "AfterBeanDiscovery getBeans " + kept.size
     seen += "AfterBeanDiscovery getReference " + outcome(bm.getReference(kept.head, Reflection.typeOf[Kept], bm.createCreationalContext(None)))
-    seen += "AfterBeanDiscovery createInstance " + outcome(bm.createInstance)
+    seen += "AfterBeanDiscovery createInstance " + outcome(bm.createInstance())
   def adv(@Observes e: AfterDeploymentValidation, bm: BeanManager): Unit =
     val kept = bm.getBeans(Reflection.typeOf[Kept]).head
     seen += "AfterDeploymentValidation getReference " + outcome(bm.getReference(kept, Reflection.typeOf[Kept], bm.createCreationalContext(None)).getClass.getSimpleName)
@@ -458,6 +458,14 @@ class NonContextual:
 trait Missing
 class NeedsMissing:
   @Inject var missing: Missing = uninitialized
+
+// Unmanaged (6.5, phase C5 M7): a class that is no bean, created, injected and destroyed by `Unmanaged`.
+@Dependent class Part:
+  @PreDestroy def gone(): Unit = Log.add("Part destroyed")
+class Assembly(val part: Part):
+  @Inject var engine: Engine = uninitialized
+  @PostConstruct def init(): Unit = Log.add("Assembly.init engine=" + (engine != null))
+  @PreDestroy def gone(): Unit    = Log.add("Assembly.gone")
 
 // ---- Rules of sections 4 and 6 that had no test before the audit of phase C1 M6 (E-C23) ----------------------------
 

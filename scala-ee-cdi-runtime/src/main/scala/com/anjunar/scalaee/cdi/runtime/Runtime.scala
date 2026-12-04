@@ -596,7 +596,7 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
 
   def getEvent: com.anjunar.scalaee.cdi.event.Event[Any] = EventImpl[Any](rt, Sym.AnyType, Set.empty, Seq.empty, None)
 
-  def createInstance: Instance[Any] =
+  def createInstance(): Instance[Any] =
     rt.requireAfterDeploymentValidation("createInstance")
     InstanceImpl[Any](rt, Sym.AnyType, Set.empty, Seq.empty, rt.rootContext, None)
 
@@ -729,7 +729,7 @@ private[runtime] final class BeanManagerImpl(rt: Runtime) extends BeanManager:
 /** The running container (S §25.2, 11.5): `SeContainer` and `CDI.current`. */
 private[runtime] final class Container(val rt: Runtime) extends SeContainer, CDI:
 
-  private val root: Instance[Any] = rt.beanManager.createInstance
+  private val root: Instance[Any] = rt.beanManager.createInstance()
 
   def get: Any                                                                                          = root.get
   def select(qualifiers: scala.annotation.StaticAnnotation*): Instance[Any]                                  = root.select(qualifiers*)

@@ -1,0 +1,125 @@
+E-C45, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Git Bash. Scala EE
+Reflection 0.1.0-SNAPSHOT from master a5ecf08 in the private Ivy home of E-C39; the owner's ~/.ivy2/local was left
+unchanged.
+
+What: phase C5 part two, milestone M7 (architecture document 18.8): the API freeze. The public API of
+scala-ee-annotation, scala-ee-cdi-api and scala-ee-cdi-testkit reviewed against the owner's rules and CDI 4.1, the
+findings fixed, the API recorded in a listing per module that a step of the verification compares.
+
+== 1. The review ==
+Read: every public definition of the three modules (scala-ee-annotation/src, scala-ee-cdi-api/src incl. the platform
+sources of ProviderDiscovery, which is private[spi], scala-ee-cdi-testkit/src), against
+  - the owner's rules (CLAUDE.md): Scala types only, no java.lang.reflect, CompletionStage, java.util.stream or null in
+    the API; CDI 4.1 names in the same roles; the legacy of 11.4 dropped; only Scala annotations;
+  - the architecture document's description of the API: 6.5, 10.4, 11.1 to 11.6;
+  - CDI 4.1: jakarta.enterprise.inject.spi.Unmanaged read at the tag 4.1.0 of github.com/jakartaee/cdi
+    (api/src/main/java/jakarta/enterprise/inject/spi/Unmanaged.java).
+The listings of section 3 make the review checkable: grep over them finds the Java types of the API
+  java.lang.Class            10 lines: the classOf arguments of @Initialized, @BeforeDestroyed, @Destroyed, @Typed and
+                             @WithAnnotations (Reflection's argument subset, 11.1)
+  java.lang.AutoCloseable     3: Instance.Handle, SeContainer, TestContainer (scala.util.Using)
+  java.lang.RuntimeException  5: the parent of the exception classes
+and no java.lang.reflect, java.util, CompletionStage or Null. Every type there is available on the JVM, Scala.js and
+Scala Native.
+
+Findings:
+  R1 Unmanaged (CDI's jakarta.enterprise.inject.spi.Unmanaged) is kept by 6.5 and 11.4 and named in
+     docs/differences-from-weld.md, but was not built. Fixed: cdi.spi.Unmanaged[T] and Unmanaged.UnmanagedInstance[T]
+     in the API module, over BeanManager.createAnnotatedType, getInjectionTargetFactory and createCreationalContext, as
+     CDI's class is built over its BeanManager. CDI's checks kept (produce once; inject, postConstruct, preDestroy,
+     dispose only after produce and before dispose); get throws IllegalStateException before produce where CDI's
+     returns null [D]. Three conformance checks (S §23.3.13 (Unmanaged)), 179 in all.
+  R2 BeanContainer.createInstance took no parentheses, although it creates an object; every other creating method of
+     the API takes them (createCreationalContext, newInstance, newSeContainerInitializer, captureContexts). Fixed:
+     createInstance(). getEvent stays without, as an accessor.
+  R3 11.5 kept the initializer options that select "interceptors and alternatives" (S §25.1); the API never had them.
+     Settled [D]: enableInterceptors, enableDecorators, selectAlternatives, selectAlternativeStereotypes and
+     setClassLoader (read in SeContainerInitializer.java at the tag 4.1.0) are not offered: @Priority enables for the
+     whole deployment what they enable per synthetic archive (beans.xml is dropped, 11.4); CdiTestKit selects
+     alternatives per container.
+  R4 Documentation comments out of date: BeanContainer and BeanManager "the AP0 subset" (now: what they offer and,
+     for BeanManager, what not: createBeanAttributes, createBean, getInterceptorBindingDefinition,
+     getStereotypeDefinition, the equivalence and hash-code methods); SeContainerInitializer.initialize and
+     CdiTestKit.start named only DeploymentException (Validation.throwIfErrors throws DefinitionException when there
+     are only definition errors); Extension did not say that its observers of the definition events run in the image
+     builder under ADR-C18; BeanManager wrote three types with their full names although imported.
+  R5 Consistent with the rules, recorded, no change: Nonbinding lives in cdi.interceptor (11.2), the context SPI
+     (Context, Contextual, CreationalContext) in cdi.spi, ActivateRequestContext and RequestContextController in
+     cdi.context: the packages merge where Jakarta's split is historical (ADR-C11). NotificationOptions and Diagnostic
+     are case classes, whose synthetic members bind their fields; Diagnostic may gain a source position with
+     Reflection's RR-12, a deliberate change before 1.0. Configurators lack some of CDI's convenience forms
+     (addQualifiers, addTypes on BeanAttributesConfigurator, ObserverMethodConfigurator.transactionPhase); each can be
+     added without breaking a caller, since only the runtime implements them.
+
+== 2. The tool ==
+tools/api-listing (sbt project apiListing: not aggregated, not published; scala3-tasty-inspector of the build's Scala
+version). `sbt "apiListing/run check"` and `sbt "apiListing/run write"`. For each module it finds the module's jar on
+its class path (sbt 2 exports jars), copies the jar's TASTy files outside the jar and inspects them with the rest of the
+class path as dependencies. First attempt, the jar itself handed to the inspector, failed:
+  Loading Scala 3 binary from ...scala-ee-annotation_3-0.1.0-SNAPSHOT.jar(com/anjunar/scalaee/annotation/
+  PostConstruct$$Reflection.class). It should have been loaded from `.tasty` file. This `.tasty` file is missing.
+  3 errors found
+The classes Scala EE Reflection generates have no TASTy; the copy leaves out com/anjunar/scalaee/reflection/.
+Listed: every public class, trait, object and enum, with its modifiers, type parameters (with variance), parents and
+annotations (with arguments), and its public members: constructors, defs, vals, vars, givens and type members with
+their parameter lists, using clauses, default arguments (the expression) and result types; enum cases with their enum.
+Types are printed by the tool itself with full names (no compiler printer), so that the listing does not depend on how
+a compiler version renders types; the package object of a file's top-level definitions is left out of a name
+(com.anjunar.scalaee.reflection.SymbolId, not ...SymbolId$package.SymbolId). Abstract members are marked `abstract`.
+Not listed: private, private[x] and private[this] definitions; members the compiler synthesises (those of case
+classes and enums, default getters); Reflection's generated code; bodies.
+`check` prints, per module, "<n> lines as recorded" or the lines only in the listing (-) and only in the build (+), and
+exits 1 on a difference.
+
+== 3. The listings ==
+scala-ee-annotation/api.txt    3 types,   4 members (3 annotation classes)
+scala-ee-cdi-api/api.txt     130 types, 351 members (55 classes, 36 of them annotation classes; 60 traits; 10 objects;
+                                                     5 enums)
+scala-ee-cdi-testkit/api.txt   4 types,  20 members
+The check, run after R1 and R2 against the listing written before them (sbt "apiListing/run check"), failed with:
+  scala-ee-annotation: 7 lines as recorded
+  scala-ee-cdi-api: the public API differs from scala-ee-cdi-api\api.txt (- recorded, + built):
+    -   abstract def createInstance: com.anjunar.scalaee.cdi.inject.Instance[scala.Any]
+    +   abstract def createInstance(): com.anjunar.scalaee.cdi.inject.Instance[scala.Any]
+    + final class com.anjunar.scalaee.cdi.spi.Unmanaged[T]
+    +   def newInstance(): com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
+    ... (the members of Unmanaged and UnmanagedInstance)
+  scala-ee-cdi-testkit: 24 lines as recorded
+  A deliberate change of the API is recorded with: sbt "apiListing/run write"
+  [error] (apiListing / Compile / run) nonzero exit code returned from runner: 1
+After `write` the check passes: 7, 481 and 24 lines as recorded.
+
+== 4. Verification ==
+SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, Scala 3.9.0, passed (417 s; M6: 298 s, the new step and the
+scripted tests' publication included):
+   82 lines as expected (conformance program, JVM)
+   summary classes=420 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=179 failed=0 negative=72 failed=0 testkit=5 failed=0
+   4 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   scala-ee-annotation: 7 lines as recorded
+   scala-ee-cdi-api: 481 lines as recorded
+   scala-ee-cdi-testkit: 24 lines as recorded
+   82 lines identical to the JVM's (native image of the conformance program)
+   82 lines identical to the JVM's (bootstrapped at image build time)
+   257 lines as expected (native image of the test suites, the three checks of Unmanaged included)
+   verify-ap0: every check passed (with the native image)
+SCALA_EE_SCALA_VERSION=3.10.1, SBT_LOCAL_CACHE=<fresh>, sbt "apiListing/run check" (the modules compiled with
+3.10.1, the inspector of 3.10.1):
+   scala-ee-annotation: 7 lines as recorded
+   scala-ee-cdi-api: 481 lines as recorded
+   scala-ee-cdi-testkit: 24 lines as recorded
+
+== 5. Findings ==
+F1 The API keeps the owner's rules: Java types appear only where every platform has them (section 1), no signature
+   has null, every CDI 4.1 name the architecture document keeps is there, in its role, and nothing of 11.4.
+F2 The review found one missing class the documents promised (Unmanaged), one method against Scala's convention
+   (createInstance) and one promise of the documents the API never kept (11.5); none of them needed a decision of the
+   owner's, each follows a recorded decision (6.5, 11.4, 4.6).
+F3 The freeze is a listing, not binary compatibility: it catches every change of a public signature, a parent, an
+   annotation or a default argument at the source level. Binary compatibility against published 1.0 artifacts
+   (MiMa, TASTy-MiMa) needs a published baseline and follows with the release.
+F4 The listing is the same for Scala 3.10.1's TASTy, read with 3.10.1's inspector (section 4): the tool's own type
+   printer keeps it independent of the compiler version, so CI's 3.10.1 run compares against the same files. The full
+   verification with 3.10.1 follows in M9.

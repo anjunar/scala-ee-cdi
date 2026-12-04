@@ -34,7 +34,9 @@ abstract class SeContainerInitializer:
   def disableDiscovery(): SeContainerInitializer
 
   /** Bootstraps the container.
-    * @throws com.anjunar.scalaee.cdi.spi.DeploymentException with every definition error and deployment problem found
+    * @throws com.anjunar.scalaee.cdi.spi.DeploymentException with every problem found, if a deployment problem is among
+    *   them
+    * @throws com.anjunar.scalaee.cdi.spi.DefinitionException with every definition error found, if there are only those
     */
   def initialize(): SeContainer
 

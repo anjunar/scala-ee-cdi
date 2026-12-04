@@ -76,6 +76,9 @@ S §24.4.4, §23.6.10 ok events per bean in the order of S §24.4.4, with the su
 S §23.3.13 ok a non-contextual instance: injected, as configured, with its callbacks: Vector(NonContextual.init engine=true greeting=hi)
 S §23.3.13 ok configure() after createInjectionTarget; an unsatisfied injection point: (Vector(NonContextual.gone),IllegalStateException,IllegalArgumentException)
 S §11.1.12 ok getContexts: the context of @Singleton, none for a scope without one: (1,0)
+S §23.3.13 (Unmanaged) ok produce, inject, postConstruct: an instance of a class that is no bean, injected, with its callback: ((IllegalStateException,IllegalStateException),true,Vector(Engine created, Assembly.init engine=true))
+S §23.3.13 (Unmanaged) ok preDestroy, dispose: the callback, its dependents destroyed; no second produce or dispose: (Vector(Assembly.gone, Part destroyed),IllegalStateException,IllegalStateException)
+S §23.3.13 (Unmanaged) ok of the running container; an unsatisfied injection point fails when it is created: (true,IllegalArgumentException)
 S §3.2 (Q-C8) ok a given is a bean only with @Produces: (true,true)
 S §5.2.4 (Q-C2) ok invariant resolution: Source[Dog] satisfies Source[Dog], not Source[Animal]: (true,true)
 S §5.1.1, §5.2.2 ok an alternative producer method with @Priority wins: test producer
@@ -251,4 +254,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=176 failed=0 negative=72 failed=0 testkit=5 failed=0
+T summary conformance=179 failed=0 negative=72 failed=0 testkit=5 failed=0

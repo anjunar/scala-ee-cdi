@@ -16,6 +16,8 @@
 #                       repository first, never an artifact of Scala EE Reflection (E-C7)
 #   phase C1 platforms  the link check of scala-ee-annotation and scala-ee-cdi-api: one program linked for Scala.js and
 #                       Scala Native, its lines equal on the JVM, Node.js and natively (18.4 M5; needs node and clang)
+#   phase C5 API        the public API of scala-ee-annotation, scala-ee-cdi-api and scala-ee-cdi-testkit equals the
+#                       listings <module>/api.txt (tools/api-listing, 18.8 M7)
 #
 # Usage: scripts/verify-ap0.sh [--native]
 # Environment: SBT (default "sbt --server -batch"); NATIVE_IMAGE (default: native-image, else native-image.cmd).
@@ -107,6 +109,10 @@ command -v node > /dev/null || fail "Node.js not found (the link check runs the 
 sbtrun "$out/link-check.log" linkCheck || fail "linkCheck (see $out/link-check.log)"
 grep -q "lines identical on the JVM, Node.js and natively" "$out/link-check.log" || fail "the link check found differences"
 echo "   $(grep -o '[0-9]* lines identical on the JVM, Node.js and natively' "$out/link-check.log" | head -1)"
+
+step "phase C5 API freeze: the public API equals the recorded listings (18.8 M7)"
+sbtrun "$out/api-check.log" "apiListing/run check" || fail "the public API differs from <module>/api.txt (see $out/api-check.log)"
+lines ': [0-9]+ lines as recorded' "$out/api-check.log" | sed 's/^/   /'
 
 if $native; then
   step "native image of the conformance program (no metadata file)"

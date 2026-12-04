@@ -5,10 +5,10 @@ again, what differs, and why. Each difference carries the place where it is deci
 `docs/ARCHITECTURE.md` (cited "§"; "S §" is the CDI 4.1 specification), an ADR (ADR-Cn), an owner decision (Q-Cn), a
 requirement on Scala EE Reflection (RR-n), evidence (E-Cn) or a diagnostic code (Cnnn, §12.5).
 
-State: 2026-12-04, phases C1 to C4 and phase C5 to milestone M6, the bootstrap at image build time (§18.8). Not
-released: the artifacts are `0.1.0-SNAPSHOT`, published into a local Ivy repository (§12.4), and the container is
-verified on Windows; the first CI run on Linux is open (§18). "Weld" means Weld 6, which implements CDI 4.1 as Scala EE
-CDI does; Weld 7 implements CDI 5.0 (§3.1, E-C5).
+State: 2026-12-04, phases C1 to C4 and phase C5 to milestone M7, the API freeze (§18.8). Not released: the
+artifacts are `0.1.0-SNAPSHOT`, published into a local Ivy repository (§12.4), and the container is verified on
+Windows; the first CI run on Linux is open (§18). "Weld" means Weld 6, which implements CDI 4.1 as Scala EE CDI does;
+Weld 7 implements CDI 5.0 (§3.1, E-C5).
 
 Markers, as in the architecture document: **[V]** verified with evidence, **[D]** decision, **[A]** assumption,
 **[Q-Cn]** open question of the owner, **[U]** explicitly unsupported.
@@ -110,6 +110,7 @@ An empty "In Weld" cell means that there is no counterpart or that this guide ma
 | Bean archives | An archive graph with visibility rules per archive | One flat deployment per container, as Weld SE with archive isolation off | Archives are deployment units of application servers | §3.6, §11.4 |
 | Which classes can be beans | Any class on the class path that discovery reaches | Classes Reflection describes. Not: library classes compiled without the plugin (unless adopted), Java classes by annotation, inner classes of instances, local and anonymous classes. Use a producer or an extension | The build must know every bean class | §16.6, G-C4 |
 | Selecting classes by hand | `new Weld().disableDiscovery().beanClasses(...)` | `SeContainerInitializer().disableDiscovery().addBeanClasses(...)` with Reflection's class descriptors. The options narrow what the registry offers; they never add an undescribed class | Closed world | §11.5 |
+| Enabling per container | `enableInterceptors`, `enableDecorators`, `selectAlternatives` and `selectAlternativeStereotypes` of `SeContainerInitializer` (Weld SE's `Weld` implements it), `beans.xml` | Not offered: `@Priority` enables interceptors, decorators and alternatives for the whole deployment; `scala-ee-cdi-testkit` selects alternatives for one test container | `beans.xml` is dropped, and with it enabling per archive | §11.5, §11.4, §12.1 |
 | Extensions with discovery disabled | `ServiceLoader` extensions are not loaded | The same: only the extensions given to the initializer **[V]** | Follows Weld SE | §10.1, E-C16 |
 
 ### 3.2 Build-time validation and diagnostics
@@ -132,7 +133,8 @@ runs in (§10.1, §12.5, **[D]**).
 
 ### 3.3 The API in Scala types
 
-The API takes Scala types only, so that it also compiles for Scala.js and Scala Native (§11, §13.3, ADR-C01).
+The API takes Scala types only, so that it also compiles for Scala.js and Scala Native (§11, §13.3, ADR-C01). It is
+frozen: every public signature is recorded in `scala-ee-cdi-api/api.txt`, which the verification compares (§18.8).
 
 | Topic | In Weld (Jakarta API) | In Scala EE CDI | Why | Id |
 |---|---|---|---|---|
@@ -150,6 +152,8 @@ The API takes Scala types only, so that it also compiles for Scala.js and Scala 
 | `InjectionPoint.isTransient`, `InvocationContext.getTimer` | Present | Dropped | Passivation and EJB timers are gone | §6.6, §11.4 |
 | `InvocationContext.getMethod` | A `Method` | `member: Option[Member]`, `constructor` for `@AroundConstruct`, `target: Option[Any]` | No `java.lang.reflect`, no `null` | §9.2, §11.3 |
 | `setParameters` then `proceed` | Two calls | `proceedWith(parameters)`; `parameters` is a `Seq[Any]` | | §9.2, §11.3 |
+| `Unmanaged` | `UnmanagedInstance.get()` returns `null` before `produce()` | `get` throws `IllegalStateException` before `produce()`; otherwise the same lifecycle checks | No `null` in the API | §6.5, E-C45 |
+| Methods that create | `createInstance()`, `getEvent()` | `createInstance()`; `getEvent` without parentheses, as an accessor | Scala's convention: a method that creates something takes `()` | §10.4 |
 
 ### 3.4 Annotations
 
@@ -345,6 +349,9 @@ and the rest) with Scala types (§10.4). Two things to know:
   error but reports an unsatisfied or ambiguous dependency only from `getInjectableReference` (§10.4, E-C41).
 * For an event whose class has no descriptor, `resolveObserverMethods` finds declared observers of a type without
   arguments but not synthetic ones; firing it through `Event[T]` finds both (§10.4).
+* Not offered: `createBeanAttributes`, `createBean`, `getInterceptorBindingDefinition`, `getStereotypeDefinition` and
+  the equivalence and hash-code methods of qualifiers and interceptor bindings, which no Scala EE module needs yet
+  (§10.4).
 
 **Method invokers** (CDI 4.1, S ch. 10 and 22) are Reflection's dispatchers with CDI's lookups around them
 (§10.6, E-C40). `Invoker[T, R].invoke(instance: Option[T], arguments: Seq[Any]): R`; `createInvoker(method)` on

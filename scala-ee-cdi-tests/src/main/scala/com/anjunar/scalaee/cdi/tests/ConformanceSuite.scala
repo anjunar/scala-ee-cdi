@@ -20,7 +20,7 @@ import com.anjunar.scalaee.cdi.context.{
 import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Inject, Named, Qualifiers, Singleton, UnsatisfiedResolutionException}
 import com.anjunar.scalaee.cdi.runtime.{Level, Validation}
 import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
-import com.anjunar.scalaee.cdi.spi.{AlterableContext, Bean, CDI, Contextual, CreationalContext, Extension, InterceptionType}
+import com.anjunar.scalaee.cdi.spi.{AlterableContext, Bean, CDI, Contextual, CreationalContext, Extension, InterceptionType, Unmanaged}
 import com.anjunar.scalaee.cdi.tests.conformance.*
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
 
@@ -357,6 +357,22 @@ object ConformanceSuite:
       check("§11.1.12", "getContexts: the context of @Singleton, none for a scope without one",
         (bm.getContexts(Reflection.typeOf[Singleton].classSymbol.get).size, bm.getContexts(Reflection.typeOf[Conversation].classSymbol.get).size),
         (1, 0))
+    }
+
+    deploy("Engine", "Part")() { c =>
+      val instance = Unmanaged(c.beanManager, Reflection.of[Assembly]).newInstance()
+      val early    = (attempt(instance.get), attempt(instance.inject()))
+      instance.produce().inject().postConstruct()
+      check("§23.3.13 (Unmanaged)", "produce, inject, postConstruct: an instance of a class that is no bean, injected, with its callback",
+        (early, instance.get.part != null, Log.take()),
+        (("IllegalStateException", "IllegalStateException"), true, Vector("Engine created", "Assembly.init engine=true")))
+      instance.preDestroy().dispose()
+      check("§23.3.13 (Unmanaged)", "preDestroy, dispose: the callback, its dependents destroyed; no second produce or dispose",
+        (Log.take(), attempt(instance.dispose()), attempt(instance.produce())),
+        (Vector("Assembly.gone", "Part destroyed"), "IllegalStateException", "IllegalStateException"))
+      check("§23.3.13 (Unmanaged)", "of the running container; an unsatisfied injection point fails when it is created",
+        (Unmanaged(Reflection.of[Assembly]).newInstance().produce().get.part != null, attempt(Unmanaged(Reflection.of[NeedsMissing]))),
+        (true, "IllegalArgumentException"))
     }
 
     // ---- rules of sections 4 and 6 that had no test before the audit of M6 (E-C23)

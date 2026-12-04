@@ -4,7 +4,7 @@ import scala.annotation.StaticAnnotation
 
 import com.anjunar.scalaee.cdi.event.Event
 import com.anjunar.scalaee.cdi.inject.Instance
-import com.anjunar.scalaee.reflection.{Annotation, SymbolId, Type, TypeToken}
+import com.anjunar.scalaee.reflection.{Annotation, ClassDescriptor, SymbolId, Type, TypeToken}
 
 /** How the container was bootstrapped (architecture document 12.5). In `Validate` no contextual instance is created, no
   * context is activated, no `Startup` event is fired, and `getReference`, `getInjectableReference` and `Instance.get`
@@ -13,8 +13,9 @@ import com.anjunar.scalaee.reflection.{Annotation, SymbolId, Type, TypeToken}
 enum BootstrapMode:
   case Run, Validate
 
-/** CDI Lite's `BeanContainer` (S §11.1, 10.4), the AP0 subset, in Scala types. Qualifier arguments are Scala annotation
-  * instances (`Named("orders")`); qualifiers in metadata are Reflection's structural [[Annotation]]s.
+/** CDI Lite's `BeanContainer` (S §11.1, 10.4) in Scala types. Qualifier arguments are Scala annotation instances
+  * (`Named("orders")`); qualifiers in metadata are Reflection's structural [[Annotation]]s. Resolution is available
+  * from `AfterBeanDiscovery` on, references and instances from `AfterDeploymentValidation` on (S §23.3).
   */
 trait BeanContainer:
 
@@ -45,7 +46,8 @@ trait BeanContainer:
 
   def getEvent: Event[Any]
 
-  def createInstance: Instance[Any]
+  /** A new `Instance` for programmatic lookup outside any bean (S §11.3); its dependents live until `destroy`. */
+  def createInstance(): Instance[Any]
 
   def isQualifier(annotationType: SymbolId): Boolean
 
@@ -65,7 +67,10 @@ trait BeanContainer:
     */
   def isMatchingEvent(eventType: Type, eventQualifiers: Set[Annotation], observedType: Type, observedQualifiers: Set[Annotation]): Boolean
 
-/** CDI Full's `BeanManager` (S §23.3, 10.4), the AP0 subset. */
+/** CDI Full's `BeanManager` (S §23.3, 10.4) in Scala types. Not offered: what passivation and Expression Language need
+  * (11.4), and `createBeanAttributes`, `createBean`, `getInterceptorBindingDefinition`, `getStereotypeDefinition` and
+  * the equivalence and hash-code methods of qualifiers and interceptor bindings, which no Scala EE module needs yet.
+  */
 trait BeanManager extends BeanContainer:
 
   /** The injectable reference for an injection point (S §11.3.3). */
@@ -90,10 +95,10 @@ trait BeanManager extends BeanContainer:
   def resolveInterceptors(kind: InterceptionType, bindings: StaticAnnotation*): Seq[Interceptor[?]]
 
   /** The enabled decorators that apply to a bean with these bean types and qualifiers, in order (S §11.3.12; 9.4). */
-  def resolveDecorators(types: Set[com.anjunar.scalaee.reflection.Type], qualifiers: StaticAnnotation*): Seq[Decorator[?]]
+  def resolveDecorators(types: Set[Type], qualifiers: StaticAnnotation*): Seq[Decorator[?]]
 
   /** The annotated type of a described class, as extensions see it before any configurator changed it (S §11.3.20). */
-  def createAnnotatedType[X](descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[X]): AnnotatedType[X]
+  def createAnnotatedType[X](descriptor: ClassDescriptor[X]): AnnotatedType[X]
 
   /** A factory of container-provided injection targets for a described class (S §23.3.13). */
   def getInjectionTargetFactory[T](annotatedType: AnnotatedType[T]): InjectionTargetFactory[T]
@@ -121,6 +126,6 @@ trait BeanManager extends BeanContainer:
   /** An `InterceptionFactory` for a described class or trait (S §23.3.19, 9.6); the interceptor instances it creates
     * become dependent objects of `context`.
     */
-  def createInterceptionFactory[T](context: CreationalContext[T], descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[T]): InterceptionFactory[T]
+  def createInterceptionFactory[T](context: CreationalContext[T], descriptor: ClassDescriptor[T]): InterceptionFactory[T]
 
   def bootstrapMode: BootstrapMode

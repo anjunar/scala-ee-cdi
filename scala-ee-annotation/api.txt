@@ -1,0 +1,10 @@
+# The public API of scala-ee-annotation (architecture document 18.8, phase C5 M7), written by tools/api-listing.
+# A change of this file is a change of the API: record it with sbt "apiListing/run write" and say why.
+
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.annotation.PostConstruct extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.annotation.PreDestroy extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.annotation.Priority extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(value: scala.Int)
+  val value: scala.Int

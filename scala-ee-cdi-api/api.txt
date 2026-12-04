@@ -1,0 +1,484 @@
+# The public API of scala-ee-cdi-api (architecture document 18.8, phase C5 M7), written by tools/api-listing.
+# A change of this file is a change of the API: record it with sbt "apiListing/run write" and say why.
+
+@com.anjunar.scalaee.cdi.inject.Inherited @com.anjunar.scalaee.cdi.interceptor.InterceptorBinding @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.ActivateRequestContext extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.cdi.context.NormalScope @com.anjunar.scalaee.cdi.inject.Inherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.ApplicationScoped extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.BeforeDestroyed extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(value: java.lang.Class[?])
+  val value: java.lang.Class[?]
+class com.anjunar.scalaee.cdi.context.ContextException extends java.lang.RuntimeException
+  def this(message: String)
+final class com.anjunar.scalaee.cdi.context.ContextNotActiveException extends com.anjunar.scalaee.cdi.context.ContextException
+  def this(message: String)
+object com.anjunar.scalaee.cdi.context.Contexts
+  def propagating(ec: scala.concurrent.ExecutionContext): scala.concurrent.ExecutionContext
+  def snapshot(): com.anjunar.scalaee.cdi.context.Contexts.Snapshot
+trait com.anjunar.scalaee.cdi.context.Contexts.Snapshot
+  abstract def run[T](body: => T): T
+@com.anjunar.scalaee.cdi.inject.Inherited @com.anjunar.scalaee.cdi.inject.Scope @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.Dependent extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.Destroyed extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(value: java.lang.Class[?])
+  val value: java.lang.Class[?]
+@com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.Initialized extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(value: java.lang.Class[?])
+  val value: java.lang.Class[?]
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.proxied(optional = true) @com.anjunar.scalaee.reflection.annotation.proxiedResult @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.NormalScope extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+trait com.anjunar.scalaee.cdi.context.RequestContextController
+  abstract def activate(): scala.Boolean
+  abstract def deactivate(): scala.Unit
+@com.anjunar.scalaee.cdi.context.NormalScope @com.anjunar.scalaee.cdi.inject.Inherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.RequestScoped extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+trait com.anjunar.scalaee.cdi.context.SessionContextController
+  abstract def begin(id: String): com.anjunar.scalaee.cdi.context.SessionState
+  abstract def invalidate(session: com.anjunar.scalaee.cdi.context.SessionState): scala.Unit
+  abstract def run[T](session: com.anjunar.scalaee.cdi.context.SessionState)(body: => T): T
+@com.anjunar.scalaee.cdi.context.NormalScope @com.anjunar.scalaee.cdi.inject.Inherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.SessionScoped extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+trait com.anjunar.scalaee.cdi.context.SessionState
+  abstract def id: String
+  abstract def isAlive: scala.Boolean
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.decorator.Decorator extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.proxiedParameter @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.decorator.Delegate extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+trait com.anjunar.scalaee.cdi.event.Event[T]
+  abstract def fire(event: T): scala.Unit
+  abstract def fireAsync[U <: T](event: U, options: com.anjunar.scalaee.cdi.event.NotificationOptions = com.anjunar.scalaee.cdi.event.NotificationOptions.Default): scala.concurrent.Future[U]
+  abstract def select(qualifiers: scala.annotation.StaticAnnotation*): com.anjunar.scalaee.cdi.event.Event[T]
+  abstract def select[U <: T](using com.anjunar.scalaee.reflection.TypeToken[U]): com.anjunar.scalaee.cdi.event.Event[U]
+final case class com.anjunar.scalaee.cdi.event.NotificationOptions extends scala.Product, scala.Serializable
+  def get(key: String): scala.Option[scala.Any]
+  def this(executionContext: scala.Option[scala.concurrent.ExecutionContext], options: scala.collection.immutable.Map[String, scala.Any])
+  val executionContext: scala.Option[scala.concurrent.ExecutionContext]
+  val options: scala.collection.immutable.Map[String, scala.Any]
+object com.anjunar.scalaee.cdi.event.NotificationOptions extends scala.deriving.Mirror.Product
+  def of(key: String, value: scala.Any): com.anjunar.scalaee.cdi.event.NotificationOptions
+  def ofExecutionContext(ec: scala.concurrent.ExecutionContext): com.anjunar.scalaee.cdi.event.NotificationOptions
+  val Default: com.anjunar.scalaee.cdi.event.NotificationOptions
+final class com.anjunar.scalaee.cdi.event.ObserverException extends java.lang.RuntimeException
+  def this(message: String)
+  def this(message: String, cause: scala.Throwable)
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.event.Observes extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(notifyObserver: com.anjunar.scalaee.cdi.event.Reception = com.anjunar.scalaee.cdi.event.Reception.Always, during: com.anjunar.scalaee.cdi.event.TransactionPhase = com.anjunar.scalaee.cdi.event.TransactionPhase.InProgress)
+  val during: com.anjunar.scalaee.cdi.event.TransactionPhase
+  val notifyObserver: com.anjunar.scalaee.cdi.event.Reception
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.event.ObservesAsync extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(notifyObserver: com.anjunar.scalaee.cdi.event.Reception = com.anjunar.scalaee.cdi.event.Reception.Always)
+  val notifyObserver: com.anjunar.scalaee.cdi.event.Reception
+enum com.anjunar.scalaee.cdi.event.Reception extends scala.reflect.Enum
+  case Always
+  case IfExists
+final class com.anjunar.scalaee.cdi.event.Shutdown
+  def this()
+final class com.anjunar.scalaee.cdi.event.Startup
+  def this()
+enum com.anjunar.scalaee.cdi.event.TransactionPhase extends scala.reflect.Enum
+  case AfterCompletion
+  case AfterFailure
+  case AfterSuccess
+  case BeforeCompletion
+  case InProgress
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Alternative extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+final class com.anjunar.scalaee.cdi.inject.AmbiguousResolutionException extends com.anjunar.scalaee.cdi.inject.ResolutionException
+  def this(message: String)
+final class com.anjunar.scalaee.cdi.inject.CreationException extends com.anjunar.scalaee.cdi.inject.InjectionException
+  def this(message: String)
+  def this(message: String, cause: scala.Throwable)
+@com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Decorated extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Default extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Disposes extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+final class com.anjunar.scalaee.cdi.inject.IllegalProductException extends com.anjunar.scalaee.cdi.inject.InjectionException
+  def this(message: String)
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Inherited extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Inject extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+class com.anjunar.scalaee.cdi.inject.InjectionException extends java.lang.RuntimeException
+  def this(message: String)
+  def this(message: String, cause: scala.Throwable)
+trait com.anjunar.scalaee.cdi.inject.Instance[T] extends com.anjunar.scalaee.cdi.inject.Provider[T]
+  abstract def destroy(instance: T): scala.Unit
+  abstract def foreach[U](f: T => U): scala.Unit
+  abstract def get: T
+  abstract def handle: com.anjunar.scalaee.cdi.inject.Instance.Handle[T]
+  abstract def handles: scala.collection.Iterator[com.anjunar.scalaee.cdi.inject.Instance.Handle[T]]
+  abstract def isAmbiguous: scala.Boolean
+  abstract def isUnsatisfied: scala.Boolean
+  abstract def iterator: scala.collection.Iterator[T]
+  abstract def select(qualifiers: scala.annotation.StaticAnnotation*): com.anjunar.scalaee.cdi.inject.Instance[T]
+  abstract def select[U <: T](using com.anjunar.scalaee.reflection.TypeToken[U]): com.anjunar.scalaee.cdi.inject.Instance[U]
+  def isResolvable: scala.Boolean
+object com.anjunar.scalaee.cdi.inject.Instance
+trait com.anjunar.scalaee.cdi.inject.Instance.Handle[T] extends java.lang.AutoCloseable
+  abstract def bean: com.anjunar.scalaee.cdi.spi.Bean[T]
+  abstract def destroy(): scala.Unit
+  abstract def get: T
+  override def close(): scala.Unit
+@com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Intercepted extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Named extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(value: String = "")
+  val value: String
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Produces extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+trait com.anjunar.scalaee.cdi.inject.Provider[+T]
+  abstract def get: T
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Qualifier extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+object com.anjunar.scalaee.cdi.inject.Qualifiers
+@com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Qualifiers.Any extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+class com.anjunar.scalaee.cdi.inject.ResolutionException extends com.anjunar.scalaee.cdi.inject.InjectionException
+  def this(message: String)
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Scope extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.cdi.inject.Scope @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Singleton extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Stereotype extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.TransientReference extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Typed extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(value: java.lang.Class[?]*)
+  val value: java.lang.Class[?]*
+final class com.anjunar.scalaee.cdi.inject.UnproxyableResolutionException extends com.anjunar.scalaee.cdi.inject.ResolutionException
+  def this(message: String)
+final class com.anjunar.scalaee.cdi.inject.UnsatisfiedResolutionException extends com.anjunar.scalaee.cdi.inject.ResolutionException
+  def this(message: String)
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Vetoed extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.interceptor.AroundConstruct extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.interceptor.AroundInvoke extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.interceptor.Interceptor extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+object com.anjunar.scalaee.cdi.interceptor.Interceptor
+object com.anjunar.scalaee.cdi.interceptor.Interceptor.Priority
+  final val Application: 2000
+  final val LibraryAfter: 3000
+  final val LibraryBefore: 1000
+  final val PlatformAfter: 4000
+  final val PlatformBefore: 0
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.proxied(optional = true) @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.interceptor.InterceptorBinding extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+trait com.anjunar.scalaee.cdi.interceptor.InvocationContext
+  abstract def constructor: scala.Option[com.anjunar.scalaee.reflection.Constructor[?]]
+  abstract def contextData: scala.collection.concurrent.Map[String, scala.Any]
+  abstract def interceptorBindings: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]
+  abstract def member: scala.Option[com.anjunar.scalaee.reflection.Member]
+  abstract def parameters: scala.collection.immutable.Seq[scala.Any]
+  abstract def proceed(): scala.Any
+  abstract def proceedWith(parameters: scala.collection.immutable.Seq[scala.Any]): scala.Any
+  abstract def target: scala.Option[scala.Any]
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.interceptor.Nonbinding extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this()
+trait com.anjunar.scalaee.cdi.se.SeContainer extends com.anjunar.scalaee.cdi.inject.Instance[scala.Any], java.lang.AutoCloseable
+  abstract def beanManager: com.anjunar.scalaee.cdi.spi.BeanManager
+  abstract def close(): scala.Unit
+  abstract def isRunning: scala.Boolean
+abstract class com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  abstract def addBeanClasses(classes: com.anjunar.scalaee.reflection.ClassDescriptor[?]*): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  abstract def addExtensions(extensions: com.anjunar.scalaee.cdi.spi.Extension*): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  abstract def addPackages(scanRecursively: scala.Boolean, packageNames: String*): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  abstract def addProperty(key: String, value: scala.Any): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  abstract def disableDiscovery(): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  abstract def initialize(): com.anjunar.scalaee.cdi.se.SeContainer
+  abstract def setProperties(properties: scala.collection.immutable.Map[String, scala.Any]): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  def this()
+object com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  def apply(): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+  def newInstance(): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+trait com.anjunar.scalaee.cdi.spi.AfterBeanDiscovery
+  abstract def addBean[T](): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def addContext(context: com.anjunar.scalaee.cdi.spi.Context): scala.Unit
+  abstract def addDefinitionError(t: scala.Throwable): scala.Unit
+  abstract def addObserverMethod[T](): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+trait com.anjunar.scalaee.cdi.spi.AfterDeploymentValidation
+  abstract def addDeploymentProblem(t: scala.Throwable): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.AfterTypeDiscovery
+trait com.anjunar.scalaee.cdi.spi.AlterableContext extends com.anjunar.scalaee.cdi.spi.Context
+  abstract def destroy(contextual: com.anjunar.scalaee.cdi.spi.Contextual[?]): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.AnnotatedMember
+  abstract def annotations: scala.collection.immutable.Seq[com.anjunar.scalaee.reflection.Annotation]
+  abstract def member: com.anjunar.scalaee.reflection.Member
+  abstract def parameters: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.AnnotatedParameter]
+trait com.anjunar.scalaee.cdi.spi.AnnotatedMemberConfigurator extends com.anjunar.scalaee.cdi.spi.AnnotatedMember
+  abstract def add(annotation: scala.annotation.StaticAnnotation): com.anjunar.scalaee.cdi.spi.AnnotatedMemberConfigurator
+  abstract def parameters: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.AnnotatedParameterConfigurator]
+  abstract def remove(test: com.anjunar.scalaee.reflection.Annotation => scala.Boolean): com.anjunar.scalaee.cdi.spi.AnnotatedMemberConfigurator
+  abstract def removeAll(): com.anjunar.scalaee.cdi.spi.AnnotatedMemberConfigurator
+trait com.anjunar.scalaee.cdi.spi.AnnotatedParameter
+  abstract def annotations: scala.collection.immutable.Seq[com.anjunar.scalaee.reflection.Annotation]
+  abstract def declaringCallable: com.anjunar.scalaee.cdi.spi.AnnotatedMember
+  abstract def parameter: com.anjunar.scalaee.reflection.Parameter
+trait com.anjunar.scalaee.cdi.spi.AnnotatedParameterConfigurator extends com.anjunar.scalaee.cdi.spi.AnnotatedParameter
+  abstract def add(annotation: scala.annotation.StaticAnnotation): com.anjunar.scalaee.cdi.spi.AnnotatedParameterConfigurator
+  abstract def remove(test: com.anjunar.scalaee.reflection.Annotation => scala.Boolean): com.anjunar.scalaee.cdi.spi.AnnotatedParameterConfigurator
+  abstract def removeAll(): com.anjunar.scalaee.cdi.spi.AnnotatedParameterConfigurator
+trait com.anjunar.scalaee.cdi.spi.AnnotatedType[X]
+  abstract def annotations: scala.collection.immutable.Seq[com.anjunar.scalaee.reflection.Annotation]
+  abstract def baseType: com.anjunar.scalaee.reflection.Type
+  abstract def constructors: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.AnnotatedMember]
+  abstract def descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[X]
+  abstract def isAnnotationPresent[A](using com.anjunar.scalaee.reflection.TypeToken[A]): scala.Boolean
+  abstract def methods: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.AnnotatedMember]
+  abstract def properties: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.AnnotatedMember]
+  abstract def typeClosure: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Type]
+trait com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[X]
+  abstract def add(annotation: scala.annotation.StaticAnnotation): com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[X]
+  abstract def annotated: com.anjunar.scalaee.cdi.spi.AnnotatedType[X]
+  abstract def constructors: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.AnnotatedMemberConfigurator]
+  abstract def methods: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.AnnotatedMemberConfigurator]
+  abstract def properties: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.AnnotatedMemberConfigurator]
+  abstract def remove(test: com.anjunar.scalaee.reflection.Annotation => scala.Boolean): com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[X]
+  abstract def removeAll(): com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[X]
+trait com.anjunar.scalaee.cdi.spi.Bean[T] extends com.anjunar.scalaee.cdi.spi.Contextual[T], com.anjunar.scalaee.cdi.spi.BeanAttributes[T]
+  abstract def beanClass: com.anjunar.scalaee.reflection.ClassDescriptor[?]
+  abstract def injectionPoints: scala.collection.immutable.Set[com.anjunar.scalaee.cdi.spi.InjectionPoint]
+trait com.anjunar.scalaee.cdi.spi.BeanAttributes[T]
+  abstract def isAlternative: scala.Boolean
+  abstract def name: scala.Option[String]
+  abstract def qualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]
+  abstract def scope: com.anjunar.scalaee.reflection.SymbolId
+  abstract def stereotypes: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.SymbolId]
+  abstract def types: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Type]
+trait com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+  abstract def addQualifier(qualifier: scala.annotation.StaticAnnotation): com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+  abstract def addType(tpe: com.anjunar.scalaee.reflection.Type): com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+  abstract def alternative(value: scala.Boolean): com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+  abstract def name(name: String): com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+  abstract def qualifiers(qualifiers: scala.annotation.StaticAnnotation*): com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+  abstract def scope[S <: scala.annotation.StaticAnnotation](using com.anjunar.scalaee.reflection.TypeToken[S]): com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+  abstract def types(types: com.anjunar.scalaee.reflection.Type*): com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+trait com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def addQualifier(qualifier: scala.annotation.StaticAnnotation): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def addType(tpe: com.anjunar.scalaee.reflection.Type): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def addTypes(types: com.anjunar.scalaee.reflection.Type*): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def alternative(value: scala.Boolean): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def beanClass(descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[?]): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def createWith[U <: T](callback: com.anjunar.scalaee.cdi.spi.CreationalContext[U] => U): com.anjunar.scalaee.cdi.spi.BeanConfigurator[U]
+  abstract def destroyWith(callback: (T, com.anjunar.scalaee.cdi.spi.CreationalContext[T]) => scala.Unit): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def name(name: String): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def priority(priority: scala.Int): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def produceWith[U <: T](callback: com.anjunar.scalaee.cdi.inject.Instance[scala.Any] => U): com.anjunar.scalaee.cdi.spi.BeanConfigurator[U]
+  abstract def qualifiers(qualifiers: scala.annotation.StaticAnnotation*): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def scope[S <: scala.annotation.StaticAnnotation](using com.anjunar.scalaee.reflection.TypeToken[S]): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+  abstract def types(types: com.anjunar.scalaee.reflection.Type*): com.anjunar.scalaee.cdi.spi.BeanConfigurator[T]
+trait com.anjunar.scalaee.cdi.spi.BeanContainer
+  abstract def createCreationalContext[T](contextual: scala.Option[com.anjunar.scalaee.cdi.spi.Contextual[T]]): com.anjunar.scalaee.cdi.spi.CreationalContext[T]
+  abstract def createInstance(): com.anjunar.scalaee.cdi.inject.Instance[scala.Any]
+  abstract def getBeans(name: String): scala.collection.immutable.Set[com.anjunar.scalaee.cdi.spi.Bean[?]]
+  abstract def getBeans(tpe: com.anjunar.scalaee.reflection.Type, qualifiers: scala.annotation.StaticAnnotation*): scala.collection.immutable.Set[com.anjunar.scalaee.cdi.spi.Bean[?]]
+  abstract def getContext(scope: com.anjunar.scalaee.reflection.SymbolId): com.anjunar.scalaee.cdi.spi.Context
+  abstract def getContexts(scope: com.anjunar.scalaee.reflection.SymbolId): scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.Context]
+  abstract def getEvent: com.anjunar.scalaee.cdi.event.Event[scala.Any]
+  abstract def getReference(bean: com.anjunar.scalaee.cdi.spi.Bean[?], beanType: com.anjunar.scalaee.reflection.Type, context: com.anjunar.scalaee.cdi.spi.CreationalContext[?]): scala.Any
+  abstract def isInterceptorBinding(annotationType: com.anjunar.scalaee.reflection.SymbolId): scala.Boolean
+  abstract def isMatchingBean(beanTypes: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Type], beanQualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation], requiredType: com.anjunar.scalaee.reflection.Type, requiredQualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]): scala.Boolean
+  abstract def isMatchingEvent(eventType: com.anjunar.scalaee.reflection.Type, eventQualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation], observedType: com.anjunar.scalaee.reflection.Type, observedQualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]): scala.Boolean
+  abstract def isNormalScope(annotationType: com.anjunar.scalaee.reflection.SymbolId): scala.Boolean
+  abstract def isQualifier(annotationType: com.anjunar.scalaee.reflection.SymbolId): scala.Boolean
+  abstract def isScope(annotationType: com.anjunar.scalaee.reflection.SymbolId): scala.Boolean
+  abstract def isStereotype(annotationType: com.anjunar.scalaee.reflection.SymbolId): scala.Boolean
+  abstract def resolve[X](beans: scala.collection.immutable.Set[com.anjunar.scalaee.cdi.spi.Bean[? <: X]]): scala.Option[com.anjunar.scalaee.cdi.spi.Bean[? <: X]]
+trait com.anjunar.scalaee.cdi.spi.BeanManager extends com.anjunar.scalaee.cdi.spi.BeanContainer
+  abstract def bootstrapMode: com.anjunar.scalaee.cdi.spi.BootstrapMode
+  abstract def createAnnotatedType[X](descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[X]): com.anjunar.scalaee.cdi.spi.AnnotatedType[X]
+  abstract def createInjectionPoint(field: com.anjunar.scalaee.cdi.spi.AnnotatedMember): com.anjunar.scalaee.cdi.spi.InjectionPoint
+  abstract def createInjectionPoint(parameter: com.anjunar.scalaee.cdi.spi.AnnotatedParameter): com.anjunar.scalaee.cdi.spi.InjectionPoint
+  abstract def createInterceptionFactory[T](context: com.anjunar.scalaee.cdi.spi.CreationalContext[T], descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[T]): com.anjunar.scalaee.cdi.spi.InterceptionFactory[T]
+  abstract def getExtension[E <: com.anjunar.scalaee.cdi.spi.Extension](using com.anjunar.scalaee.reflection.TypeToken[E]): E
+  abstract def getInjectableReference(injectionPoint: com.anjunar.scalaee.cdi.spi.InjectionPoint, context: com.anjunar.scalaee.cdi.spi.CreationalContext[?]): scala.Any
+  abstract def getInjectionTargetFactory[T](annotatedType: com.anjunar.scalaee.cdi.spi.AnnotatedType[T]): com.anjunar.scalaee.cdi.spi.InjectionTargetFactory[T]
+  abstract def getProducerFactory[X](member: com.anjunar.scalaee.cdi.spi.AnnotatedMember, declaringBean: scala.Option[com.anjunar.scalaee.cdi.spi.Bean[X]]): com.anjunar.scalaee.cdi.spi.ProducerFactory[X]
+  abstract def resolveDecorators(types: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Type], qualifiers: scala.annotation.StaticAnnotation*): scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.Decorator[?]]
+  abstract def resolveInterceptors(kind: com.anjunar.scalaee.cdi.spi.InterceptionType, bindings: scala.annotation.StaticAnnotation*): scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.Interceptor[?]]
+  abstract def resolveObserverMethods(event: scala.Any, qualifiers: scala.annotation.StaticAnnotation*): scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.ObserverMethod[?]]
+  abstract def validate(injectionPoint: com.anjunar.scalaee.cdi.spi.InjectionPoint): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.BeforeBeanDiscovery
+  abstract def addAnnotatedType[X](descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[X]): com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[X]
+  abstract def addInterceptorBinding[A <: scala.annotation.StaticAnnotation](using com.anjunar.scalaee.reflection.TypeToken[A]): scala.Unit
+  abstract def addQualifier[A <: scala.annotation.StaticAnnotation](using com.anjunar.scalaee.reflection.TypeToken[A]): scala.Unit
+  abstract def addScope[A <: scala.annotation.StaticAnnotation](normal: scala.Boolean)(using com.anjunar.scalaee.reflection.TypeToken[A]): scala.Unit
+  abstract def addStereotype[A <: scala.annotation.StaticAnnotation](definition: scala.annotation.StaticAnnotation*)(using com.anjunar.scalaee.reflection.TypeToken[A]): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.BeforeShutdown
+enum com.anjunar.scalaee.cdi.spi.BootstrapMode extends scala.reflect.Enum
+  case Run
+  case Validate
+trait com.anjunar.scalaee.cdi.spi.CDI extends com.anjunar.scalaee.cdi.inject.Instance[scala.Any]
+  abstract def beanManager: com.anjunar.scalaee.cdi.spi.BeanManager
+object com.anjunar.scalaee.cdi.spi.CDI
+  def current: com.anjunar.scalaee.cdi.spi.CDI
+trait com.anjunar.scalaee.cdi.spi.CDIProvider
+  abstract def captureContexts(): com.anjunar.scalaee.cdi.context.Contexts.Snapshot
+  abstract def getCDI: scala.Option[com.anjunar.scalaee.cdi.spi.CDI]
+  abstract def newSeContainerInitializer(): com.anjunar.scalaee.cdi.se.SeContainerInitializer
+object com.anjunar.scalaee.cdi.spi.CDIProvider
+  def current: com.anjunar.scalaee.cdi.spi.CDIProvider
+trait com.anjunar.scalaee.cdi.spi.Context
+  abstract def get[T](contextual: com.anjunar.scalaee.cdi.spi.Contextual[T]): scala.Option[T]
+  abstract def get[T](contextual: com.anjunar.scalaee.cdi.spi.Contextual[T], creationalContext: com.anjunar.scalaee.cdi.spi.CreationalContext[T]): T
+  abstract def isActive: scala.Boolean
+  abstract def scope: com.anjunar.scalaee.reflection.SymbolId
+trait com.anjunar.scalaee.cdi.spi.Contextual[T]
+  abstract def create(context: com.anjunar.scalaee.cdi.spi.CreationalContext[T]): T
+  abstract def destroy(instance: T, context: com.anjunar.scalaee.cdi.spi.CreationalContext[T]): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.CreationalContext[T]
+  abstract def release(): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.Decorator[T] extends com.anjunar.scalaee.cdi.spi.Bean[T]
+  abstract def decoratedTypes: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Type]
+  abstract def delegateQualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]
+  abstract def delegateType: com.anjunar.scalaee.reflection.Type
+final class com.anjunar.scalaee.cdi.spi.DefinitionException extends java.lang.RuntimeException
+  def this(problems: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.Diagnostic])
+  val problems: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.Diagnostic]
+final class com.anjunar.scalaee.cdi.spi.DeploymentException extends java.lang.RuntimeException
+  def this(problems: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.Diagnostic])
+  val problems: scala.collection.immutable.Seq[com.anjunar.scalaee.cdi.spi.Diagnostic]
+final case class com.anjunar.scalaee.cdi.spi.Diagnostic extends scala.Product, scala.Serializable
+  def render: String
+  def this(code: String, severity: com.anjunar.scalaee.cdi.spi.Severity, subject: String, message: String)
+  val code: String
+  val message: String
+  val severity: com.anjunar.scalaee.cdi.spi.Severity
+  val subject: String
+trait com.anjunar.scalaee.cdi.spi.EventMetadata
+  abstract def injectionPoint: scala.Option[com.anjunar.scalaee.cdi.spi.InjectionPoint]
+  abstract def qualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]
+  abstract def tpe: com.anjunar.scalaee.reflection.Type
+trait com.anjunar.scalaee.cdi.spi.Extension
+trait com.anjunar.scalaee.cdi.spi.InjectionPoint
+  abstract def annotated: scala.Option[com.anjunar.scalaee.reflection.AnnotatedElement]
+  abstract def bean: scala.Option[com.anjunar.scalaee.cdi.spi.Bean[?]]
+  abstract def isDelegate: scala.Boolean
+  abstract def member: scala.Option[com.anjunar.scalaee.reflection.Member]
+  abstract def qualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]
+  abstract def tpe: com.anjunar.scalaee.reflection.Type
+trait com.anjunar.scalaee.cdi.spi.InjectionPointConfigurator
+  abstract def addQualifier(qualifier: scala.annotation.StaticAnnotation): com.anjunar.scalaee.cdi.spi.InjectionPointConfigurator
+  abstract def qualifiers(qualifiers: scala.annotation.StaticAnnotation*): com.anjunar.scalaee.cdi.spi.InjectionPointConfigurator
+  abstract def tpe(tpe: com.anjunar.scalaee.reflection.Type): com.anjunar.scalaee.cdi.spi.InjectionPointConfigurator
+  abstract def transientReference(value: scala.Boolean): com.anjunar.scalaee.cdi.spi.InjectionPointConfigurator
+trait com.anjunar.scalaee.cdi.spi.InjectionTarget[T] extends com.anjunar.scalaee.cdi.spi.Producer[T]
+  abstract def inject(instance: T, context: com.anjunar.scalaee.cdi.spi.CreationalContext[T]): scala.Unit
+  abstract def postConstruct(instance: T): scala.Unit
+  abstract def preDestroy(instance: T): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.InjectionTargetFactory[T]
+  abstract def configure(): com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[T]
+  abstract def createInjectionTarget(bean: scala.Option[com.anjunar.scalaee.cdi.spi.Bean[T]]): com.anjunar.scalaee.cdi.spi.InjectionTarget[T]
+trait com.anjunar.scalaee.cdi.spi.InterceptionFactory[T]
+  abstract def configure(): com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[T]
+  abstract def createInterceptedInstance(instance: T): T
+  abstract def ignoreFinalMethods(): com.anjunar.scalaee.cdi.spi.InterceptionFactory[T]
+enum com.anjunar.scalaee.cdi.spi.InterceptionType extends scala.reflect.Enum
+  case AroundConstruct
+  case AroundInvoke
+  case PostConstruct
+  case PreDestroy
+trait com.anjunar.scalaee.cdi.spi.Interceptor[T] extends com.anjunar.scalaee.cdi.spi.Bean[T]
+  abstract def intercept(kind: com.anjunar.scalaee.cdi.spi.InterceptionType, instance: T, context: com.anjunar.scalaee.cdi.interceptor.InvocationContext): scala.Any
+  abstract def interceptorBindings: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]
+  abstract def intercepts(kind: com.anjunar.scalaee.cdi.spi.InterceptionType): scala.Boolean
+trait com.anjunar.scalaee.cdi.spi.Invoker[T, R]
+  abstract def invoke(instance: scala.Option[T], arguments: scala.collection.immutable.Seq[scala.Any]): R
+trait com.anjunar.scalaee.cdi.spi.InvokerBuilder[I]
+  abstract def build(): I
+  abstract def withArgumentLookup(position: scala.Int): com.anjunar.scalaee.cdi.spi.InvokerBuilder[I]
+  abstract def withInstanceLookup(): com.anjunar.scalaee.cdi.spi.InvokerBuilder[I]
+trait com.anjunar.scalaee.cdi.spi.ObserverMethod[T]
+  abstract def beanClass: com.anjunar.scalaee.reflection.ClassDescriptor[?]
+  abstract def isAsync: scala.Boolean
+  abstract def observedQualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]
+  abstract def observedType: com.anjunar.scalaee.reflection.Type
+  abstract def priority: scala.Int
+  abstract def reception: com.anjunar.scalaee.cdi.event.Reception
+  abstract def transactionPhase: com.anjunar.scalaee.cdi.event.TransactionPhase
+trait com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def addQualifier(qualifier: scala.annotation.StaticAnnotation): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def async(value: scala.Boolean): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def beanClass(descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[?]): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def notifyWith(callback: (T, com.anjunar.scalaee.cdi.spi.EventMetadata) => scala.Unit): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def observedType(tpe: com.anjunar.scalaee.reflection.Type): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def priority(priority: scala.Int): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def qualifiers(qualifiers: scala.annotation.StaticAnnotation*): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def reception(reception: com.anjunar.scalaee.cdi.event.Reception): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+trait com.anjunar.scalaee.cdi.spi.ProcessAnnotatedType[X]
+  abstract def annotatedType: com.anjunar.scalaee.cdi.spi.AnnotatedType[X]
+  abstract def configureAnnotatedType(): com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[X]
+  abstract def veto(): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.ProcessBean[X]
+  abstract def addDefinitionError(t: scala.Throwable): scala.Unit
+  abstract def bean: com.anjunar.scalaee.cdi.spi.Bean[X]
+trait com.anjunar.scalaee.cdi.spi.ProcessBeanAttributes[T]
+  abstract def addDefinitionError(t: scala.Throwable): scala.Unit
+  abstract def beanAttributes: com.anjunar.scalaee.cdi.spi.BeanAttributes[T]
+  abstract def configureBeanAttributes(): com.anjunar.scalaee.cdi.spi.BeanAttributesConfigurator[T]
+  abstract def veto(): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.ProcessInjectionPoint[T, X]
+  abstract def addDefinitionError(t: scala.Throwable): scala.Unit
+  abstract def configureInjectionPoint(): com.anjunar.scalaee.cdi.spi.InjectionPointConfigurator
+  abstract def injectionPoint: com.anjunar.scalaee.cdi.spi.InjectionPoint
+trait com.anjunar.scalaee.cdi.spi.ProcessInjectionTarget[X]
+  abstract def addDefinitionError(t: scala.Throwable): scala.Unit
+  abstract def annotatedType: com.anjunar.scalaee.cdi.spi.AnnotatedType[X]
+  abstract def injectionTarget: com.anjunar.scalaee.cdi.spi.InjectionTarget[X]
+  abstract def setInjectionTarget(target: com.anjunar.scalaee.cdi.spi.InjectionTarget[X]): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.ProcessManagedBean[X] extends com.anjunar.scalaee.cdi.spi.ProcessBean[X]
+  abstract def annotatedBeanClass: com.anjunar.scalaee.cdi.spi.AnnotatedType[X]
+  abstract def createInvoker(method: com.anjunar.scalaee.cdi.spi.AnnotatedMember): com.anjunar.scalaee.cdi.spi.InvokerBuilder[com.anjunar.scalaee.cdi.spi.Invoker[X, ?]]
+trait com.anjunar.scalaee.cdi.spi.ProcessObserverMethod[T, X]
+  abstract def addDefinitionError(t: scala.Throwable): scala.Unit
+  abstract def configureObserverMethod(): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def observerMethod: com.anjunar.scalaee.cdi.spi.ObserverMethod[T]
+  abstract def veto(): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.ProcessProducer[T, X]
+  abstract def addDefinitionError(t: scala.Throwable): scala.Unit
+  abstract def annotatedMember: com.anjunar.scalaee.cdi.spi.AnnotatedMember
+  abstract def configureProducer(): com.anjunar.scalaee.cdi.spi.ProducerConfigurator[X]
+  abstract def producer: com.anjunar.scalaee.cdi.spi.Producer[X]
+  abstract def setProducer(producer: com.anjunar.scalaee.cdi.spi.Producer[X]): scala.Unit
+trait com.anjunar.scalaee.cdi.spi.ProcessProducerField[T, X] extends com.anjunar.scalaee.cdi.spi.ProcessBean[T]
+  abstract def annotatedDisposedParameter: scala.Option[com.anjunar.scalaee.cdi.spi.AnnotatedParameter]
+  abstract def annotatedProducerField: com.anjunar.scalaee.cdi.spi.AnnotatedMember
+trait com.anjunar.scalaee.cdi.spi.ProcessProducerMethod[T, X] extends com.anjunar.scalaee.cdi.spi.ProcessBean[T]
+  abstract def annotatedDisposedParameter: scala.Option[com.anjunar.scalaee.cdi.spi.AnnotatedParameter]
+  abstract def annotatedProducerMethod: com.anjunar.scalaee.cdi.spi.AnnotatedMember
+trait com.anjunar.scalaee.cdi.spi.ProcessSyntheticBean[X] extends com.anjunar.scalaee.cdi.spi.ProcessBean[X]
+  abstract def source: com.anjunar.scalaee.cdi.spi.Extension
+trait com.anjunar.scalaee.cdi.spi.Producer[T]
+  abstract def dispose(instance: T): scala.Unit
+  abstract def injectionPoints: scala.collection.immutable.Set[com.anjunar.scalaee.cdi.spi.InjectionPoint]
+  abstract def produce(context: com.anjunar.scalaee.cdi.spi.CreationalContext[T]): T
+trait com.anjunar.scalaee.cdi.spi.ProducerConfigurator[T]
+  abstract def disposeWith(callback: T => scala.Unit): com.anjunar.scalaee.cdi.spi.ProducerConfigurator[T]
+  abstract def produceWith[U <: T](callback: com.anjunar.scalaee.cdi.spi.CreationalContext[U] => U): com.anjunar.scalaee.cdi.spi.ProducerConfigurator[T]
+trait com.anjunar.scalaee.cdi.spi.ProducerFactory[X]
+  abstract def createProducer[T](bean: scala.Option[com.anjunar.scalaee.cdi.spi.Bean[T]]): com.anjunar.scalaee.cdi.spi.Producer[T]
+enum com.anjunar.scalaee.cdi.spi.Severity extends scala.reflect.Enum
+  case Error
+  case Info
+  case Warning
+final class com.anjunar.scalaee.cdi.spi.Unmanaged[T]
+  def newInstance(): com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
+  def this(beanManager: com.anjunar.scalaee.cdi.spi.BeanManager, descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[T])
+  def this(descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[T])
+object com.anjunar.scalaee.cdi.spi.Unmanaged
+final class com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
+  def dispose(): com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
+  def get: T
+  def inject(): com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
+  def postConstruct(): com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
+  def preDestroy(): com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
+  def produce(): com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.spi.WithAnnotations extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+  def this(value: java.lang.Class[?]*)
+  val value: java.lang.Class[?]*

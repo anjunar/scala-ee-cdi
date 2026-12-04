@@ -1,0 +1,27 @@
+# The public API of scala-ee-cdi-testkit (architecture document 18.8, phase C5 M7), written by tools/api-listing.
+# A change of this file is a change of the API: record it with sbt "apiListing/run write" and say why.
+
+final class com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  def alternatives(classes: com.anjunar.scalaee.reflection.ClassDescriptor[?]*): com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  def beans(classes: com.anjunar.scalaee.reflection.ClassDescriptor[?]*): com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  def extensions(es: com.anjunar.scalaee.cdi.spi.Extension*): com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  def mock[T](instance: T, qualifiers: scala.annotation.StaticAnnotation*)(using token: com.anjunar.scalaee.reflection.TypeToken[T]): com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  def property(key: String, value: scala.Any): com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  def run[A](test: com.anjunar.scalaee.cdi.testkit.TestContainer => A): A
+  def start(): com.anjunar.scalaee.cdi.testkit.TestContainer
+object com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  def of(classes: com.anjunar.scalaee.reflection.ClassDescriptor[?]*): com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  def performDefaultDiscovery(): com.anjunar.scalaee.cdi.testkit.CdiTestKit
+  final val MockPriority: scala.Int
+  final val SelectedPriority: scala.Int
+final class com.anjunar.scalaee.cdi.testkit.TestContainer extends java.lang.AutoCloseable
+  def beanManager: com.anjunar.scalaee.cdi.spi.BeanManager
+  def close(): scala.Unit
+  def inRequest[A](body: => A): A
+  def inSession[A](body: => A): A
+  def select[U](using com.anjunar.scalaee.reflection.TypeToken[U]): com.anjunar.scalaee.cdi.inject.Instance[U]
+  def sessions: com.anjunar.scalaee.cdi.context.SessionContextController
+  val container: com.anjunar.scalaee.cdi.se.SeContainer
+@com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.testkit.TestKitExtension extends com.anjunar.scalaee.cdi.spi.Extension
+  def addMocks(event: com.anjunar.scalaee.cdi.spi.AfterBeanDiscovery): scala.Unit
+  def select(event: com.anjunar.scalaee.cdi.spi.ProcessAnnotatedType[?]): scala.Unit

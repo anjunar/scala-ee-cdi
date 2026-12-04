@@ -14,8 +14,9 @@ import com.anjunar.scalaee.reflection.annotation.{notInherited, reflect}
 /** A portable extension: a described class or object that implements this trait, found as
   * `registry.subtypesOf[Extension]` (10.1); no `META-INF/services` registration. One instance per container. Its
   * methods with an `@Observes` parameter of a lifecycle event type observe the bootstrap. Extensions also run in the
-  * build-time validation, so they must not depend on anything but the class path and the system properties the build
-  * passes.
+  * build-time validation, and where an application bootstraps at image build time their observers of the definition
+  * events run in the image builder (ADR-C18), so they must not depend on anything but the class path and the system
+  * properties the build passes.
   */
 trait Extension
 

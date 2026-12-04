@@ -1,9 +1,11 @@
 // Scala EE CDI: the AP0 build (architecture document 17.2).
 //
 // scala-ee-annotation     @Priority, @PostConstruct, @PreDestroy: the family's Jakarta Annotations (Q-C12)
-// scala-ee-cdi-api        the CDI 4.1 API in Scala types, the subset AP0 needs (11.2, 11.3)
+// scala-ee-cdi-api        the CDI 4.1 API in Scala types (11.2, 11.3), frozen in phase C5 M7 (18.8)
 // scala-ee-cdi-runtime    the container (3.6)
 // scala-ee-cdi-validator  the entry point of the build-time validation (12.5)
+// scala-ee-cdi-testkit    a container per test (12.1); scala-ee-cdi-tests the conformance and negative suites
+// tools/api-listing       the listing of the public API that a check compares (18.8, phase C5 M7)
 // ap0/lib, ap0/app        the AP0 fixture (17.3); ap0/broken the problems of check 11
 // sbt-scala-ee-cdi        the published sbt plugin (12.4, phase C1 M4); the metabuild compiles the same sources
 // samples/hello           an external build that consumes the published plugin with one line
@@ -223,6 +225,20 @@ lazy val tests = project
   .settings(
     name                := "scala-ee-cdi-tests",
     Compile / mainClass := Some("com.anjunar.scalaee.cdi.tests.Suite")
+  )
+
+// The frozen public API (18.8, phase C5 M7): tools/api-listing reads the TASTy files of the published library modules
+// and compares their public definitions with <module>/api.txt. `apiListing/run check` fails on a difference (a step of
+// scripts/verify-ap0.sh); `apiListing/run write` records a deliberate change. Not aggregated, not published.
+lazy val apiListing = project
+  .in(file("tools/api-listing"))
+  .dependsOn(annotation, api, testkit)
+  .settings(
+    name                := "api-listing",
+    publish / skip      := true,
+    libraryDependencies += "org.scala-lang" %% "scala3-tasty-inspector" % scalaVersion.value,
+    run / fork          := true,
+    Compile / mainClass := Some("cdi.apilisting.Main")
   )
 
 // ---- The published plugin (12.1, 12.4; phase C1 M4) ------------------------------------------------------------------

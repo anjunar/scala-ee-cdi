@@ -64,7 +64,9 @@ final class CdiTestKit private (
   def property(key: String, value: Any): CdiTestKit = copy(properties = properties.updated(key, value))
 
   /** Bootstraps the container.
-    * @throws com.anjunar.scalaee.cdi.spi.DeploymentException with every definition error and deployment problem found
+    * @throws com.anjunar.scalaee.cdi.spi.DeploymentException with every problem found, if a deployment problem is among
+    *   them
+    * @throws com.anjunar.scalaee.cdi.spi.DefinitionException with every definition error found, if there are only those
     * @throws IllegalArgumentException if a selected class is not an alternative of the deployment
     */
   def start(): TestContainer =
