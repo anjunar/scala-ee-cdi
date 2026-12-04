@@ -1232,4 +1232,48 @@ object ConformanceSuite:
         "UnsatisfiedResolutionException")
     }
 
+    // ---- S §5.5.8 bean metadata through Instance, S §23.6 lifecycle events after their notification (after M9)
+
+    deploy("LooksUpItself", "Engine", "Examiners", "LookingInterceptor", "LookedAt", "PlainNote", "SigningDecorator", "ObservesWithLookup")() { c =>
+      check("§5.5.8", "through an Instance injected into an observer method: unsatisfied, as injection would be a definition error",
+        Log.take(), Vector("observer lookup unsatisfied: true"))
+      val l    = c.select[LooksUpItself].get
+      val bean = c.beanManager.getBeans(Reflection.typeOf[LooksUpItself]).head
+      check("§5.5.8", "Bean[T] through Instance and Provider: the metadata of the bean that holds them",
+        (l.own.get eq bean, l.own.get.name, l.provided.get eq bean, l.own.isResolvable, l.own.handles.size), (true, Some("lookups"), true, true, 1))
+      check("§5.5.8", "with another type argument, or @Intercepted outside an interceptor: unsatisfied, with the reason",
+        (l.other.isUnsatisfied, Try(l.other.get).failed.map(_.getMessage).getOrElse("none"), l.intercepted.isUnsatisfied),
+        (true, "No bean metadata for Bean[Engine] @Default: the type argument of Bean is the class declaring the injection point, " +
+          "LooksUpItself, not Bean[Engine] (S §5.5.8)", true))
+      check("§5.5.8", "an Instance that is not injected belongs to no bean: no metadata", c.select[Bean[LooksUpItself]].isUnsatisfied, true)
+      check("§5.5.8", "a metadata instance from an Instance is a @Dependent object it destroys", attempt(l.own.destroy(l.own.get)), "()")
+      check("§5.5.8", "Bean[T] through Instance in a producer method: the producer's", attempt(c.select[Examined].get.text), "Examiners Dependent")
+      check("§5.5.8", "@Intercepted Bean[?] and Interceptor[T] through Instance in an interceptor", attempt(c.select[LookedAt].get.value()),
+        "looked at LookedAt by LookingInterceptor: 7")
+      check("§5.5.8", "@Decorated Bean[?] and Decorator[T] through Instance in a decorator", attempt(c.select[Note].get.read()),
+        "note signed by SigningDecorator for PlainNote")
+    }
+
+    locally {
+      val keeps = KeepsEvents()
+      deploy("Held", "HeldPart")(keeps) { c =>
+        def outcome(body: => Any): String = Try(body).fold(_.getClass.getSimpleName, _ => "ok")
+        check("§23.6", "an event's methods work during the notification of its observer, not in another observer's",
+          keeps.seen.toVector, Vector("during PAT: ok", "PAT in ABD: IllegalStateException"))
+        check("§23.6", "after its notification every method of an event throws IllegalStateException",
+          Vector(
+            outcome(keeps.before.get.addQualifier[Region]),
+            outcome(keeps.pointConfigurator.get.transientReference(true)),
+            outcome(keeps.attributes.get.configureBeanAttributes()),
+            outcome(keeps.managed.get.bean),
+            outcome(keeps.afterDiscovery.get.addBean[Held]()),
+            outcome(keeps.validation.get.addDeploymentProblem(IllegalStateException("late")))
+          ),
+          Vector.fill(6)("IllegalStateException"))
+        check("§23.6", "the exception names the event and the rule; the vetoes that failed left the deployment unchanged",
+          (Try(keeps.attributes.get.veto()).failed.map(_.getMessage).getOrElse("none"), c.select[Held].isResolvable),
+          ("ProcessBeanAttributes is used outside of the notification of its observer (S §23.6)", true))
+      }
+    }
+
     results.toVector

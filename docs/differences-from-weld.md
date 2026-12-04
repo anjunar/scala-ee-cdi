@@ -5,7 +5,7 @@ again, what differs, and why. Each difference carries the place where it is deci
 `docs/ARCHITECTURE.md` (cited "§"; "S §" is the CDI 4.1 specification), an ADR (ADR-Cn), an owner decision (Q-Cn), a
 requirement on Scala EE Reflection (RR-n), evidence (E-Cn) or a diagnostic code (Cnnn, §12.5).
 
-State: 2026-12-04, phases C1 to C4 and phase C5 to milestone M8, Q-C11 and the README (§18.8). Not released: the
+State: 2026-12-04, phases C1 to C5, part two of phase C5 closed with milestone M9 (§18.8). Not released: the
 artifacts are `0.1.0-SNAPSHOT`, published into a local Ivy repository (§12.4), and the container is verified on
 Windows; the first CI run on Linux is open (§18). "Weld" means Weld 6, which implements CDI 4.1 as Scala EE CDI does;
 Weld 7 implements CDI 5.0 (§3.1, E-C5).
@@ -153,6 +153,7 @@ frozen: every public signature is recorded in `scala-ee-cdi-api/api.txt`, which 
 | `InvocationContext.getMethod` | A `Method` | `member: Option[Member]`, `constructor` for `@AroundConstruct`, `target: Option[Any]` | No `java.lang.reflect`, no `null` | §9.2, §11.3 |
 | `setParameters` then `proceed` | Two calls | `proceedWith(parameters)`; `parameters` is a `Seq[Any]` | | §9.2, §11.3 |
 | `Unmanaged` | `UnmanagedInstance.get()` returns `null` before `produce()` | `get` throws `IllegalStateException` before `produce()`; otherwise the same lifecycle checks | No `null` in the API | §6.5, E-C45 |
+| Bean metadata through `Instance` | `BeanMetadataBean.newInstance` returns the bean of the parent creational context, without a check of its own, and throws `IllegalArgumentException` where there is none | The restrictions of an injection point (S §5.5.8) apply to the lookup: `Instance[Bean[T]]` gives the metadata only where `Bean[T]` could be injected; elsewhere, and for an `Instance` that is not injected, the lookup is unsatisfied and `get` names the reason. The same for `@Intercepted`, `@Decorated`, `Interceptor[T]` and `Decorator[T]` | One rule for injection and lookup | §6.5, E-C48 |
 | Methods that create | `createInstance()`, `getEvent()` | `createInstance()`; `getEvent` without parentheses, as an accessor | Scala's convention: a method that creates something takes `()` | §10.4 |
 
 ### 3.4 Annotations
@@ -335,7 +336,7 @@ A request-scoped proxy captured in a `Future` callback fails without propagation
 | Annotated types | Built from `java.lang.Class` | A Reflection descriptor with an overlay for the extension's changes. An added type must be described: an extension cannot make an undescribed class a bean | Closed world | §10.2 |
 | Producer events | `ProcessProducerMethod<T, X>` is a `ProcessBean<X>` | `ProcessProducerMethod[T, X]` is a `ProcessBean[T]`, as is `ProcessProducerField` | `getBean` is the producer | §10.1 |
 | Proxy needs added by an extension | Proxies generated on demand | A normal scope or binding added by an extension works only if the shape is registered; `cdiValidate` names the `cdiProxyShapes` line | Proxies exist at build time | §10.1, §12.4, ADR-C15 |
-| Calls to an event after its notification | `IllegalStateException` | **Not built**: the check of S §23.6 is missing | | `docs/phase-c1/report.md` §6 |
+| Calls to an event after its notification | `IllegalStateException` (`ContainerEvent.checkWithinObserverNotification()`); configurators unchecked | The same, on every method of the event; a configurator the event returns is not checked either, except where the event is its own configurator (`ProcessInjectionPoint`, `ProcessBeanAttributes`) | S §23.6 | §10.1, E-C48 |
 | EL methods | `ELAwareBeanManager` | **[U]** Dropped | Deprecated in 4.1, removed in 5.0 | §10.4, §11.4 |
 
 `BeanManager` keeps the CDI names (`getBeans`, `resolve`, `getReference`, `getInjectableReference`,
@@ -437,4 +438,4 @@ Neither is decided. The document proceeds as follows (§16.4):
 | Id | Question | Recommendation or working assumption | What it means for you now |
 |---|---|---|---|
 | **[Q-C11]** | Adopt CDI 5.0 additions (`@Reserve`, `@Eager`, `@AutoClose`, global application scope) before Jakarta EE 12 is final? | Working assumption since phase C5 M8 (E-C46), not decided: stay on 4.1 for 1.0. Of CDI 5.0's additions only these three annotations would be new; the application scope is already global (one context per container, active on every thread) and an `InjectionPoint` of an `Instance` that is not injected already has no bean, member or annotated (§7.3, §6.6) | The container implements CDI 4.1. Code from Weld 7 that uses the three annotations is written the 4.1 way: `@Eager` as an observer of `Startup` that obtains the bean, `@AutoClose` as a `@PreDestroy` method or a disposer that calls `close()`, `@Reserve` as an ordinary default bean that the application replaces by an `@Alternative` with a `@Priority` |
-| **[Q-C16]** | The native bootstrap budget of 20 ms, once missed by 0.4 ms after phase C2 (E-C29) | Working assumption (a): keep 20 ms until phase C5. Met after phases C3 and C4 (19.8 ms and 19.7 ms, E-C34, E-C38); 20.1 ms after part one of phase C5 (E-C43); with the opt-in of ADR-C18 0.4 ms (E-C44) | Nothing for application code; it concerns the start-up time of a native image |
+| **[Q-C16]** | The native bootstrap budget of 20 ms, once missed by 0.4 ms after phase C2 (E-C29) | Working assumption (a): keep 20 ms until phase C5. Met after phases C3 and C4 (19.8 ms and 19.7 ms, E-C34, E-C38); 20.1 ms after part one of phase C5 (E-C43); 19.8 ms after part two, with the opt-in of ADR-C18 0.4 ms (E-C44, E-C47) | Nothing for application code; it concerns the start-up time of a native image |

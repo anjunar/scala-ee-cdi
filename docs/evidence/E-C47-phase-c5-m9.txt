@@ -1,0 +1,110 @@
+E-C47, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Git Bash
+(native-image.cmd on its path). Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08 in the private Ivy home of
+E-C39; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C5 milestone M9 (architecture document 18.8), the close of the phase's second part: the budgets of 17.6
+re-measured on a quiet machine with the state of M8 (29d6d6a), alternated with M6's native images (E-C44, kept in the
+scratchpad); the full verification with Scala 3.9.0 and 3.10.1; the report of part two,
+docs/phase-c5/report-part-two.md.
+
+== 1. Bootstrap budgets of 17.6 ==
+SBT_LOCAL_CACHE=<fresh> sbt "ap0Synth/writeClasspath" (20 s); then
+  native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata -o target/native/synth synth.Measure
+    (25 s; 10,136 types, 9,829 fields, 45,874 methods reachable, as in E-C44; no metadata file; 24,842,240 bytes,
+    E-C44: 24,813,568)
+  native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata --initialize-at-build-time=com.anjunar.scalaee,scala,synth
+    -o target/native/synth-prepared synth.Measure (25 s; 31,494,144 bytes, E-C44: 31,498,240)
+A script (<scratchpad>/c5m9/budgets.sh) waited for three probes in a row below 10 % load (Win32_PerfFormattedData,
+average over 20 s) and no native-image process: 3 probes; load 11 % at the probe after them, 8 % after the budget
+series and after the alternations, 3 % at the end. scripts/measure-synth.sh native, prepared and jvm, five processes
+each, medians:
+  native registry-ms median=2.6 runs=[2.5 2.5 2.6 2.6 2.8 ]
+  native bootstrap-cold-ms median=17.2 runs=[16.6 16.9 17.2 17.3 17.6 ]
+  native bootstrap-cold-incl-registry-ms median=19.8 runs=[19.2 19.5 19.8 19.9 20.5 ]
+  native first-get-ms median=0.0 runs=[0.0 0.0 0.0 0.1 0.1 ]
+  native first-event-to-100-observers-ms median=17.5 runs=[17.3 17.4 17.5 17.9 18.1 ]
+  native heap-after-bootstrap-mb median=6.0 runs=[6.0 6.0 6.0 6.0 6.0 ]
+  native bootstrap-warm-median-ms median=4.9 runs=[4.8 4.9 4.9 5.0 5.0 ]
+  prepared registry-ms median=0.0 runs=[0.0 0.0 0.0 0.0 0.0 ]
+  prepared bootstrap-cold-ms median=0.4 runs=[0.4 0.4 0.4 0.4 0.5 ]
+  prepared bootstrap-cold-incl-registry-ms median=0.4 runs=[0.4 0.4 0.4 0.4 0.5 ]
+  prepared first-get-ms median=0.1 runs=[0.1 0.1 0.1 0.1 0.2 ]
+  prepared first-event-to-100-observers-ms median=0.9 runs=[0.9 0.9 0.9 1.0 1.1 ]
+  prepared heap-after-bootstrap-mb median=0.0 runs=[0.0 0.0 0.0 0.0 0.0 ]
+  prepared bootstrap-warm-median-ms median=4.8 runs=[4.5 4.5 4.8 4.9 5.0 ]
+  jvm registry-ms median=122.9 runs=[121.7 122.3 122.9 123.5 126.4 ]
+  jvm bootstrap-cold-ms median=541.3 runs=[536.7 541.3 541.3 543.5 561.2 ]
+  jvm bootstrap-cold-incl-registry-ms median=667.1 runs=[659.1 663.0 667.1 667.7 684.1 ]
+  jvm first-get-ms median=4.4 runs=[4.3 4.3 4.4 4.6 5.1 ]
+  jvm first-event-to-100-observers-ms median=27.0 runs=[24.6 25.8 27.0 28.4 28.6 ]
+  jvm heap-after-bootstrap-mb median=10.7 runs=[10.7 10.7 10.7 10.7 10.7 ]
+  jvm bootstrap-warm-median-ms median=14.9 runs=[13.0 13.2 14.9 15.1 16.6 ]
+Budgets (17.6): cold JVM 750 ms, warm 100 ms and native 20 ms met (E-C43: 682.4, 15.1, 20.1 ms; E-C44: native 20.6);
+the opt-in's proposed budget of 1 ms (Q-C16) met (E-C44: 0.4 ms).
+
+Against M6's images of E-C44 (synth-p2run.exe and synth-p2prep.exe, built from the state after cbdefe4's sources),
+run alternately with this state's, 21 rounds each, in the same minutes, bootstrap-cold-incl-registry-ms sorted:
+  M9 [19.2 19.5 19.5 19.6 19.8 20.0 20.1 20.1 20.1 20.2 20.3 20.3 20.4 20.4 20.4 20.5 20.6 21.1 21.1 21.2 22.5 ] median=20.3
+  M6 [19.3 19.5 19.6 19.6 19.8 19.9 20.0 20.0 20.1 20.2 20.2 20.2 20.2 20.2 20.3 20.4 20.6 20.9 21.3 21.7 22.2 ] median=20.2
+     bootstrap-cold-ms: M9 17.6, M6 17.5; registry-ms 2.6 and 2.6
+A second series, M6's image first in each pair:
+  M6 [19.1 19.1 19.3 19.3 19.3 19.5 19.5 19.5 19.6 19.6 19.6 19.6 19.7 19.7 19.7 19.9 20.0 20.1 20.3 20.3 20.4 ] median=19.6
+  M9 [19.0 19.1 19.3 19.3 19.3 19.4 19.4 19.4 19.6 19.7 19.7 19.7 19.7 19.7 19.7 19.7 19.8 19.8 19.8 20.0 20.1 ] median=19.7
+     bootstrap-cold-ms: M6 17.0, M9 17.1; registry-ms 2.6 and 2.6
+With the opt-in, M9 first in each pair: M9 0.4 (0.4 twenty times, 0.5 once), M6 0.4 (0.4 nineteen times, 0.5, 0.6).
+
+== 2. cdiValidate of ap0/synth (budget 4 of 17.6) ==
+Fresh action cache (validate-cold.log): "cdiValidate[ap0-synth]: forked JVM in 775 ms, exit 0", "summary
+level=application beans=1110 errors=0 warnings=0 bootstrap-ms=605" (E-C43: 791 ms, 616). Again with the same cache
+and -Dsbt.task.timings=true (validate-hit.log): "ap0Synth / cdiValidation : 27 ms", "ap0Synth / cdiValidate : 3 ms"
+(E-C43: 28 and 2 ms). Budgets 5 s and 0.5 s: met.
+
+== 3. Verification ==
+Scala 3.9.0, after the measurements: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, passed (401 s; E-C45:
+417 s):
+   82 lines as expected (conformance program, JVM)
+   check 11 and check 12
+   summary classes=420 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=179 failed=0 negative=72 failed=0 testkit=5 failed=0
+   4 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   scala-ee-annotation: 7 lines as recorded
+   scala-ee-cdi-api: 481 lines as recorded
+   scala-ee-cdi-testkit: 24 lines as recorded
+   82 lines identical to the JVM's (native image of the conformance program)
+   82 lines identical to the JVM's (bootstrapped at image build time)
+   257 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+Scala 3.10.1, after it: SCALA_EE_SCALA_VERSION=3.10.1 SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, passed (195 s;
+E-C43: 250 s):
+   82 lines as expected (conformance program, JVM)
+   check 11 and check 12
+   summary classes=420 forbidden=0
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=179 failed=0 negative=72 failed=0 testkit=5 failed=0
+   left out: the plugin and the published artifacts are built with Scala 3.9.0, not 3.10.1
+   33 lines identical on the JVM, Node.js and natively
+   scala-ee-annotation: 7 lines as recorded
+   scala-ee-cdi-api: 481 lines as recorded
+   scala-ee-cdi-testkit: 24 lines as recorded
+   82 lines identical to the JVM's (native image of the conformance program)
+   82 lines identical to the JVM's (bootstrapped at image build time)
+   257 lines as expected (native image of the test suites)
+   verify-ap0: every check passed (with the native image)
+
+== 4. Findings ==
+F1 Every budget of 17.6 is met with the state of part two, the native one too (19.8 ms), and the opt-in of ADR-C18
+   meets its proposed budget (0.4 of 1 ms). The JVM and cdiValidate numbers are within the spread of phases C1 to C5
+   part one (cold JVM 667 to 687 ms, cdiValidate 775 to 792 ms cold).
+F2 M7 and M8 cost the bootstrap nothing: alternately with M6's images, 20.3 against 20.2 ms and 19.7 against 19.6 ms
+   without the opt-in, 0.4 against 0.4 ms with it. They added an API class and documentation, nothing the bootstrap of
+   ap0/synth runs.
+F3 The native run-time bootstrap has sat within noise of 20 ms since phase C2: the same images measure 19.6 to 20.3 ms
+   in two alternations a minute apart, and five processes land on either side of 20 ms (E-C43 F2, E-C44 F2). Q-C16's
+   working assumption, 20 ms as a guard against growth and 1 ms for the opt-in, describes what is measured.
+F4 The full verification passes with Scala 3.9.0 and 3.10.1, natively included: 179 conformance checks, 72 negative
+   cases, 5 test-kit checks, 257 lines in the native image of the test suites, the AP0 program also bootstrapped at
+   image build time, and the API listings unchanged with 3.10.1 inside the verification (E-C45 F4 had checked them
+   alone). With 3.10.1 the plugin's scripted tests and the sample are left out, as since phase C1, because they would
+   publish 3.10 TASTy over the 3.9 artifacts.

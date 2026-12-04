@@ -281,8 +281,8 @@ AOT cache. A native image has no Weld counterpart.
 * [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the architecture, its decisions (ADR-Cn), the requirements on Scala
   EE Reflection (RR-n), the owner's open questions (Q-Cn), the phases and the measurements.
 * [`docs/differences-from-weld.md`](docs/differences-from-weld.md): the guide for a Weld user.
-* `docs/phase-c1/report.md` to [`docs/phase-c5/report.md`](docs/phase-c5/report.md): what each phase built and how it
-  was verified.
+* `docs/phase-c1/report.md` to [`docs/phase-c5/report.md`](docs/phase-c5/report.md) and
+  [`docs/phase-c5/report-part-two.md`](docs/phase-c5/report-part-two.md): what each phase built and how it was verified.
 * [`docs/evidence/`](docs/evidence): the experiments and measurements the documents cite (E-Cn).
 * [`docs/handover.md`](docs/handover.md): the working notes for whoever continues the work: the state, the open items,
   how to verify, measure and add tests.

@@ -1167,3 +1167,71 @@ final class Emblem(val label: String)
   def missing(emblem: Emblem): Unit                 = ()
 @Singleton object Plates:
   @Produces @Named("plate") def plate: String = "AB-123"
+
+// ---- S §5.5.8 bean metadata through Instance (phase C5, after M9) -----------------------------------------------------
+
+/** Looks up the metadata it could inject: its own, another bean's, and `@Intercepted`, which it is no interceptor for. */
+@Named("lookups") @Dependent class LooksUpItself(
+    val own: Instance[Bean[LooksUpItself]],
+    val other: Instance[Bean[Engine]],
+    @Intercepted val intercepted: Instance[Bean[?]]
+):
+  @Inject var provided: Provider[Bean[LooksUpItself]] = uninitialized
+
+final class Examined(val text: String)
+@Singleton object Examiners:
+  @Produces def examined(bean: Instance[Bean[Examined]]): Examined = Examined(bean.get.beanClass.name + " " + bean.get.scope.simpleName)
+
+@InterceptorBinding final class Looked extends StaticAnnotation
+@Interceptor @Looked @Priority(Interceptor.Priority.Application + 40)
+class LookingInterceptor(
+    @Intercepted val target: Instance[Bean[?]],
+    val self: Instance[com.anjunar.scalaee.cdi.spi.Interceptor[LookingInterceptor]]
+):
+  @AroundInvoke def around(ctx: InvocationContext): Any =
+    "looked at " + target.get.beanClass.name + " by " + self.get.beanClass.name + ": " + ctx.proceed()
+@Looked @Dependent class LookedAt:
+  def value(): String = "7"
+
+trait Note:
+  def read(): String
+@Dependent class PlainNote extends Note:
+  def read(): String = "note"
+@Decorator @Priority(Interceptor.Priority.Application + 1)
+class SigningDecorator(
+    @Delegate val note: Note,
+    @Decorated val decorated: Instance[Bean[?]],
+    val self: Instance[com.anjunar.scalaee.cdi.spi.Decorator[SigningDecorator]]
+) extends Note:
+  def read(): String = note.read() + " signed by " + self.get.beanClass.name + " for " + decorated.get.beanClass.name
+
+@Dependent class ObservesWithLookup:
+  def on(@Observes s: Startup, own: Instance[Bean[ObservesWithLookup]]): Unit = Log.add("observer lookup unsatisfied: " + own.isUnsatisfied)
+
+// ---- S §23.6 a container lifecycle event outside the notification of its observer (phase C5, after M9) ----------------
+
+@Dependent class HeldPart
+@Dependent class Held(val part: HeldPart)
+
+/** Keeps the lifecycle events it observes, to use them after their notification. */
+final class KeepsEvents extends Extension:
+  val seen                                                  = ArrayBuffer.empty[String]
+  var before: Option[BeforeBeanDiscovery]                   = None
+  var annotated: Option[ProcessAnnotatedType[Held]]         = None
+  var pointConfigurator: Option[InjectionPointConfigurator] = None
+  var attributes: Option[ProcessBeanAttributes[Held]]       = None
+  var managed: Option[ProcessManagedBean[Held]]             = None
+  var afterDiscovery: Option[AfterBeanDiscovery]            = None
+  var validation: Option[AfterDeploymentValidation]         = None
+  private def outcome(body: => Any): String = scala.util.Try(body).fold(_.getClass.getSimpleName, _ => "ok")
+  def bbd(@Observes e: BeforeBeanDiscovery): Unit = before = Some(e)
+  def pat(@Observes e: ProcessAnnotatedType[Held]): Unit =
+    annotated = Some(e)
+    seen += "during PAT: " + outcome(e.annotatedType)
+  def pip(@Observes e: ProcessInjectionPoint[Held, HeldPart]): Unit = pointConfigurator = Some(e.configureInjectionPoint())
+  def pba(@Observes e: ProcessBeanAttributes[Held]): Unit           = attributes = Some(e)
+  def pmb(@Observes e: ProcessManagedBean[Held]): Unit              = managed = Some(e)
+  def abd(@Observes e: AfterBeanDiscovery): Unit =
+    afterDiscovery = Some(e)
+    seen += "PAT in ABD: " + annotated.fold("none")(a => outcome(a.veto()))
+  def adv(@Observes e: AfterDeploymentValidation): Unit = validation = Some(e)

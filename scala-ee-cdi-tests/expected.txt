@@ -177,6 +177,17 @@ S §23.3.15 ok createInjectionPoint for a property: its type and qualifiers, inj
 S §23.3.15 ok createInjectionPoint for a parameter, with the parameter's qualifier: (String,accept,AB-123)
 S §23.3.15 ok a definition error is an IllegalArgumentException: @Named without a value on a parameter, C121: (IllegalArgumentException,true)
 S §23.3.15 ok an unsatisfied dependency is no definition error: it fails when a reference is obtained: UnsatisfiedResolutionException
+S §5.5.8 ok through an Instance injected into an observer method: unsatisfied, as injection would be a definition error: Vector(observer lookup unsatisfied: true)
+S §5.5.8 ok Bean[T] through Instance and Provider: the metadata of the bean that holds them: (true,Some(lookups),true,true,1)
+S §5.5.8 ok with another type argument, or @Intercepted outside an interceptor: unsatisfied, with the reason: (true,No bean metadata for Bean[Engine] @Default: the type argument of Bean is the class declaring the injection point, LooksUpItself, not Bean[Engine] (S §5.5.8),true)
+S §5.5.8 ok an Instance that is not injected belongs to no bean: no metadata: true
+S §5.5.8 ok a metadata instance from an Instance is a @Dependent object it destroys: ()
+S §5.5.8 ok Bean[T] through Instance in a producer method: the producer's: Examiners Dependent
+S §5.5.8 ok @Intercepted Bean[?] and Interceptor[T] through Instance in an interceptor: looked at LookedAt by LookingInterceptor: 7
+S §5.5.8 ok @Decorated Bean[?] and Decorator[T] through Instance in a decorator: note signed by SigningDecorator for PlainNote
+S §23.6 ok an event's methods work during the notification of its observer, not in another observer's: Vector(during PAT: ok, PAT in ABD: IllegalStateException)
+S §23.6 ok after its notification every method of an event throws IllegalStateException: Vector(IllegalStateException, IllegalStateException, IllegalStateException, IllegalStateException, IllegalStateException, IllegalStateException)
+S §23.6 ok the exception names the event and the rule; the vetoes that failed left the deployment unchanged: (ProcessBeanAttributes is used outside of the notification of its observer (S §23.6),true)
 N C101 ok two @Inject constructors (S §3.1.1) bootstrap=[C101] validate=[C101] subject=com.anjunar.scalaee.cdi.tests.negative.C101TwoInjectConstructors
 N C102 ok producer with a wildcard in its result type (S §3.2) bootstrap=[C102] validate=[C102] subject=com.anjunar.scalaee.cdi.tests.negative.C102Factory.anything
 N C103 ok @Inject on a val (S §3.6) bootstrap=[C103] validate=[C103] subject=com.anjunar.scalaee.cdi.tests.negative.C103InjectVal.service
@@ -254,4 +265,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=179 failed=0 negative=72 failed=0 testkit=5 failed=0
+T summary conformance=190 failed=0 negative=72 failed=0 testkit=5 failed=0

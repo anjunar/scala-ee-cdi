@@ -7,17 +7,17 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-04): architecture draft 0.28; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
+State (2026-12-04): architecture draft 0.30; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
 decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
 `cdiValidate` in IDEs and BSP) and part one of phase C5 (Reflection `a5ecf08`, the method invokers of S ch. 10, the
-rest of the SPI, the comparison with Weld SE and `docs/differences-from-weld.md`) and of part two its M6 (the
-bootstrap at image build time as an opt-in, ADR-C18), M7 (the API freeze: `<module>/api.txt`, compared by
-`verify-ap0.sh`) and M8 (Q-C11 reviewed against CDI 5.0, the README) are built and verified on Windows, on the JVM
-and in a native image (the document's status line, `docs/phase-c{1,2,3,4,5}/report.md`); the first CI run (Linux and
-Windows) waits for the owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md`
-holds the working notes of the sessions that built phases C1 to C5 part one (state, open items, how to verify,
-measure and add tests, lessons).
+rest of the SPI, the comparison with Weld SE and `docs/differences-from-weld.md`) and part two (M6 the bootstrap at
+image build time as an opt-in, ADR-C18; M7 the API freeze, `<module>/api.txt` compared by `verify-ap0.sh`; M8 Q-C11
+reviewed against CDI 5.0 and the README; M9 the close) are built and verified on Windows, on the JVM and in native
+images, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5}/report.md`,
+`docs/phase-c5/report-part-two.md`); the first CI run (Linux and Windows) waits for the owner's push. Everything
+starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the sessions that built phases C1
+to C5 (state, open items, how to verify, measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
 requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
@@ -65,9 +65,9 @@ The open questions of section 16.4 are **not yours to decide**. Where the docume
 says "working assumption". If your work needs an answer, ask the owner, briefly, with the options and your
 recommendation. Open on 2026-12-04: Q-C11 (CDI 5.0, working assumption since phase C5 M8: stay on CDI 4.1 for 1.0,
 E-C46) and Q-C16 (the native bootstrap budget, working assumption: keep 20 ms until phase C5's build-time bootstrap;
-met after phases C3 and C4, 19.8 and 19.7 ms, E-C34, E-C38; 20.1 ms after part one of phase C5, E-C43; 0.4 ms with
-the opt-in of ADR-C18, E-C44); Q-C1, Q-C4, Q-C9, Q-C14 and Q-C15
-were decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-owner-decisions.md`.
+met after phases C3 and C4, 19.8 and 19.7 ms, E-C34, E-C38; 20.1 ms after part one of phase C5, E-C43; met
+after part two, 19.8 ms, and 0.4 ms with the opt-in of ADR-C18, for which 1 ms is proposed, E-C47); Q-C1, Q-C4, Q-C9,
+Q-C14 and Q-C15 were decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-owner-decisions.md`.
 
 ## Scala EE Reflection: the dependency
 
@@ -136,8 +136,15 @@ AP0 (section 17), phases C1 (18.4) to C4 (18.7) and part one of phase C5 (18.8: 
 them is the first CI run on Linux and Windows after the owner's push, the owner's publication of Reflection `a5ecf08`
 or later into `~/.ivy2/local` (`docs/phase-c5/report.md`, section 5); part one is committed in `870161f`, not pushed.
 Source positions of members in diagnostics wait for Reflection's RR-12 (its phase 6a-P). Part two of phase C5 (18.8)
-has begun: M6, the bootstrap at image build time (ADR-C18, E-C44), is built and committed after `7802140`; M7, the
+is built: M6, the bootstrap at image build time (ADR-C18, E-C44), is built and committed after `7802140`; M7, the
 API freeze (E-C45), is built and committed after `cbdefe4`. A change of the public API is a change of
 `<module>/api.txt` (`sbt "apiListing/run write"`). M8, Q-C11 under its working assumption and the README as the
-entry for a user (E-C46), is built and committed after `d3f2d1a`. Next is M9, the close: the budgets of 17.6
-re-measured, the full verification with Scala 3.9.0 and 3.10.1, the report of part two; 1.0 follows Reflection's 1.0.
+entry for a user (E-C46), is built and committed after `d3f2d1a`. M9, the close (E-C47), is built and committed
+after `29d6d6a`: every budget of 17.6 met on a quiet machine, the full verification green with Scala 3.9.0 and
+3.10.1, the report of part two `docs/phase-c5/report-part-two.md`. After M9, at the owner's request, the two gaps
+left for later are built and committed with M9 (E-C48): a container lifecycle event's methods throw
+`IllegalStateException` outside the notification of its observers (S §23.6), and bean metadata is found through
+`Instance` (S §5.5.8); 190 conformance checks, verified with Scala 3.9.0 and 3.10.1, the bootstrap unchanged against
+M9. Phase C5 is built as far as it can be before Reflection's 1.0. What remains is the owner's: Q-C11 and Q-C16, the
+push with the first CI run on Linux, the publication of Reflection `a5ecf08` or later, and 1.0, which follows
+Reflection's 1.0 (`docs/phase-c5/report-part-two.md`, section 5).

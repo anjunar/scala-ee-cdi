@@ -1,0 +1,151 @@
+E-C48, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Git Bash
+(native-image.cmd on its path). Scala EE Reflection 0.1.0-SNAPSHOT from master a5ecf08 in the private Ivy home of
+E-C39; the owner's ~/.ivy2/local was left unchanged.
+
+What: after phase C5 M9, at the owner's request ("Ja, schließen", 2026-12-04), the two gaps that phases C1 to C5 had
+left for later (phase C1 report, section 6; report of part two, section 5, item 8): the IllegalStateException of
+S §23.6 for a container lifecycle event's methods called outside the notification of its observers, and bean metadata
+(S §5.5.8) through Instance, which until now worked only at injection points.
+
+== 1. The rules, read on 2026-12-04 ==
+CDI 4.1 (https://jakarta.ee/specifications/cdi/4.1/jakarta-cdi-spec-4.1.html):
+  S §23.6, the container lifecycle events: "If any method on the event object is called outside of the observer method
+  invocation, an IllegalStateException is thrown." Each event's section repeats it (§23.6.1 BeforeBeanDiscovery,
+  §23.6.2, §23.6.3 AfterBeanDiscovery, §23.6.4 AfterDeploymentValidation, §23.6.6 ProcessAnnotatedType, §23.6.7
+  ProcessInjectionPoint, §23.6.8 ProcessInjectionTarget, §23.6.9 ProcessBeanAttributes, §23.6.10 ProcessBean,
+  §23.6.11 ProcessProducer).
+  S §5.5.8, bean metadata: the container provides @Dependent beans of type Bean with @Default (into any bean),
+  Interceptor with @Default (into interceptors) and Bean with @Intercepted (into interceptors); the restrictions on the
+  type argument apply to fields, initializer and constructor parameters and producer method parameters; a disposer
+  method parameter is a definition error. Nothing restricts the metadata beans to injection points: they are beans.
+Weld (github.com/weld/core, master, impl/src/main/java/org/jboss/weld/):
+  bootstrap/events/ContainerEvent.java: preNotify sets the receiver, postNotify clears it;
+    checkWithinObserverNotification() throws when there is no receiver.
+  bootstrap/events/ProcessBeanAttributesImpl.java: getAnnotated, getBeanAttributes, setBeanAttributes,
+    configureBeanAttributes and veto call checkWithinObserverNotification().
+  bootstrap/events/configurator/BeanAttributesConfiguratorImpl.java: no such call; a configurator is not checked.
+  bean/builtin/BeanMetadataBean.java: newInstance returns the contextual of the parent creational context (the bean
+    whose creational context the lookup belongs to) and throws IllegalArgumentException where there is none; it checks
+    no type argument itself.
+
+== 2. What was built ==
+scala-ee-cdi-runtime, no change of a public API (the listings api.txt as recorded), no new diagnostic code:
+  Lifecycle.scala: the trait Notified(event): a lifecycle event object is open only while one of its observers is
+    notified; check() throws IllegalStateException("<event> is used outside of the notification of its observer
+    (S §23.6)"). BeforeBeanDiscovery, ProcessAnnotatedType, ProcessInjectionPoint (with its configurator methods, it is
+    its own configurator), ProcessInjectionTarget, ProcessBeanAttributes (likewise), ProcessProducer, ProcessBean and
+    its four subtypes, ProcessObserverMethod, AfterBeanDiscovery and AfterDeploymentValidation check every public
+    method; members that were vals of the constructor are methods now. AfterTypeDiscovery and BeforeShutdown have no
+    methods. The configurators an event returns are objects of their own and not checked, as in Weld.
+  Bootstrap.scala: fire opens the event before each notification and closes it in a finally after it.
+  Metadata.scala: MetadataRule, the restrictions of S §5.5.8 in one place, moved out of the bootstrap with its messages
+    unchanged: which metadata a Bean (@Default, @Intercepted, @Decorated), Interceptor[T] or Decorator[T] asks for, and
+    whether the bean declaring the injection point may have it. The bootstrap reports a violation as C128, as before.
+  Model.scala: an Instance's or Provider's injection point records the bean that declares it (metadataOwner; None for
+    a parameter of a disposer or observer method, as at injection).
+  Runtime.scala: InstanceImpl resolves a lookup of metadata through MetadataRule for that bean; allowed, it resolves to
+    a built-in @Dependent bean whose instance is the metadata (destroyable through the Instance, a handle, iterable);
+    not allowed, the lookup is unsatisfied and get throws UnsatisfiedResolutionException("No bean metadata for <type>
+    <qualifiers>: <reason> (S §5.5.8)"). An Instance that is not injected (SeContainer.select, CDI.current) has none.
+    The built-in controllers of 7.4 and 7.6 take the same path as before.
+  After the run with Scala 3.9.0 one doc comment in Runtime.scala was corrected (section 6.6 to 6.5), a comment only;
+  the run with Scala 3.10.1 and the measurements below are of the corrected state.
+
+== 3. Tests ==
+scala-ee-cdi-tests, eleven conformance checks (190 in all), new fixtures in conformance/Fixtures.scala (LooksUpItself,
+Examiners, LookingInterceptor, LookedAt, Note, PlainNote, SigningDecorator, ObservesWithLookup; Held, HeldPart,
+KeepsEvents). SBT_LOCAL_CACHE=<fresh> sbt "tests/run", the new lines of expected.txt:
+S §5.5.8 ok through an Instance injected into an observer method: unsatisfied, as injection would be a definition error: Vector(observer lookup unsatisfied: true)
+S §5.5.8 ok Bean[T] through Instance and Provider: the metadata of the bean that holds them: (true,Some(lookups),true,true,1)
+S §5.5.8 ok with another type argument, or @Intercepted outside an interceptor: unsatisfied, with the reason: (true,No bean metadata for Bean[Engine] @Default: the type argument of Bean is the class declaring the injection point, LooksUpItself, not Bean[Engine] (S §5.5.8),true)
+S §5.5.8 ok an Instance that is not injected belongs to no bean: no metadata: true
+S §5.5.8 ok a metadata instance from an Instance is a @Dependent object it destroys: ()
+S §5.5.8 ok Bean[T] through Instance in a producer method: the producer's: Examiners Dependent
+S §5.5.8 ok @Intercepted Bean[?] and Interceptor[T] through Instance in an interceptor: looked at LookedAt by LookingInterceptor: 7
+S §5.5.8 ok @Decorated Bean[?] and Decorator[T] through Instance in a decorator: note signed by SigningDecorator for PlainNote
+S §23.6 ok an event's methods work during the notification of its observer, not in another observer's: Vector(during PAT: ok, PAT in ABD: IllegalStateException)
+S §23.6 ok after its notification every method of an event throws IllegalStateException: Vector(IllegalStateException, IllegalStateException, IllegalStateException, IllegalStateException, IllegalStateException, IllegalStateException)
+S §23.6 ok the exception names the event and the rule; the vetoes that failed left the deployment unchanged: (ProcessBeanAttributes is used outside of the notification of its observer (S §23.6),true)
+T summary conformance=190 failed=0 negative=72 failed=0 testkit=5 failed=0
+(the second S §23.6 line: BeforeBeanDiscovery.addQualifier, ProcessInjectionPoint's configurator transientReference,
+ProcessBeanAttributes.configureBeanAttributes, ProcessManagedBean.bean, AfterBeanDiscovery.addBean,
+AfterDeploymentValidation.addDeploymentProblem.) Every check passed on its first run; the first compile failed on two
+fixture names that existed already (Kept, Inspected; E161), renamed. The 179 earlier checks, the 72 negative cases (the
+five of C128 among them, with their messages) and the 5 test-kit checks are unchanged.
+
+== 4. Verification ==
+Scala 3.9.0: SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, passed (616 s; E-C47: 401 s):
+   82 lines as expected (conformance program, JVM)
+   check 11 and check 12
+   summary classes=423 forbidden=0                      (E-C47: 420; Notified and MetadataRule are new)
+   byte-identical, 27 lines (deployment report)
+   T summary conformance=190 failed=0 negative=72 failed=0 testkit=5 failed=0
+   4 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+   33 lines identical on the JVM, Node.js and natively
+   scala-ee-annotation: 7 lines as recorded
+   scala-ee-cdi-api: 481 lines as recorded
+   scala-ee-cdi-testkit: 24 lines as recorded
+   82 lines identical to the JVM's (native image of the conformance program)
+   82 lines identical to the JVM's (bootstrapped at image build time)
+   268 lines as expected (native image of the test suites; E-C47: 257)
+   verify-ap0: every check passed (with the native image)
+Scala 3.10.1: SCALA_EE_SCALA_VERSION=3.10.1 SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native, passed (332 s;
+E-C47: 195 s): the same lines, with "left out: the plugin and the published artifacts are built with Scala 3.9.0, not
+3.10.1" instead of the scripted tests and the sample, as since phase C1.
+
+== 5. Measurements ==
+SBT_LOCAL_CACHE=<fresh> sbt "ap0Synth/writeClasspath"; native-image.cmd as in E-C47, plain (56 s; 10,161 types, 9,868
+fields, 45,993 methods reachable; 24,883,200 bytes, M9: 24,842,240) and with
+--initialize-at-build-time=com.anjunar.scalaee,scala,synth (59 s; 31,514,624 bytes, M9: 31,494,144). M9's images of
+E-C47 (synth-m9run.exe, synth-m9prep.exe) kept in the scratchpad. A script (<scratchpad>/c5gaps/measure.sh) waited for
+three probes in a row below 10 % load and no native-image process (27 probes); load 8 % before, 7 % after the budget
+series. scripts/measure-synth.sh, five processes each, medians:
+  native bootstrap-cold-incl-registry-ms median=20.1 runs=[19.8 19.9 20.1 20.1 57.9 ]   (registry 2.6, cold 17.4)
+  native first-event-to-100-observers-ms median=18.4; heap-after-bootstrap-mb 6.0; bootstrap-warm-median-ms 5.0
+  prepared bootstrap-cold-incl-registry-ms median=0.4 runs=[0.4 0.4 0.4 0.4 10.1 ]
+  jvm bootstrap-cold-incl-registry-ms median=692.9 runs=[672.7 684.3 692.9 754.1 790.7 ]  (registry 129.2, warm 14.0)
+The first process of a series is slow at times (57.9, 10.1 ms), as in E-C44.
+Alternately with M9's images, 21 rounds each, bootstrap-cold-incl-registry-ms sorted:
+  new [19.3 19.5 19.6 19.6 19.6 19.7 19.7 19.8 19.8 19.9 19.9 19.9 20.0 20.0 20.1 20.1 20.2 20.2 20.5 21.4 57.2 ] median=19.9
+  M9  [19.4 19.5 19.5 19.6 19.6 19.7 19.7 19.8 19.8 19.9 19.9 19.9 19.9 20.1 20.1 20.2 20.2 20.2 21.1 21.3 54.5 ] median=19.9
+     bootstrap-cold-ms 17.3 and 17.3; registry-ms 2.6 and 2.6
+  M9's image first in each pair:
+  M9  [19.1 19.2 19.2 19.2 19.3 19.3 19.4 19.4 19.5 19.5 19.6 19.7 19.7 19.9 19.9 20.0 20.0 20.1 20.1 20.4 20.7 ] median=19.6
+  new [19.1 19.1 19.2 19.2 19.3 19.5 19.5 19.5 19.6 19.6 19.6 19.6 19.7 19.7 19.8 19.9 19.9 20.0 20.1 20.2 20.9 ] median=19.6
+     bootstrap-cold-ms 17.0 and 17.0; registry-ms 2.6 and 2.6
+  With the opt-in: new 0.4 (twenty times, 10.5 once), M9 0.4 (twenty times, 11.6 once).
+The JVM series repeated twice right after (load 8 % and 7 %): bootstrap-cold-incl-registry-ms 814.6 (777.6 to 836.3)
+and 804.9 (770.4 to 816.9), warm 19.5 and 19.0 ms; the registry, which this change does not touch, took 137 ms instead
+of 123 to 129 ms, the warm bootstrap 19 instead of 14 ms: the machine, not the code. To tell them apart, the cold JVM
+alternately against M9's code: HEAD (29d6d6a, whose sources are M9's: M9 changed documents only) exported with
+git archive into <scratchpad>/c5gaps/m9src (no branch, worktree or stash), its ap0Synth/writeClasspath built there with
+a fresh cache; after a quiet-machine wait (load 6 % before, 11 % after), 15 rounds per order, java -cp <cp> synth.Measure:
+  new [659.2 661.2 666.8 673.1 678.6 682.3 686.3 687.7 693.9 698.3 700.3 703.2 713.0 729.4 772.7 ] median=687.7
+  M9  [659.0 665.0 666.0 671.1 675.5 678.2 680.5 681.0 689.0 690.2 691.0 691.2 695.2 702.2 766.8 ] median=681.0
+     registry-ms 123.4 and 123.5; bootstrap-cold-ms 563.0 and 557.7
+  M9 first in each pair:
+  M9  [670.6 678.1 681.2 682.6 682.8 687.3 687.7 687.8 688.5 692.9 696.5 703.6 706.9 712.5 716.2 ] median=687.8
+  new [668.4 680.0 688.0 688.0 690.5 695.2 697.5 698.7 699.9 700.8 710.3 710.6 715.1 717.7 769.8 ] median=698.7
+     registry-ms 124.2 and 127.5; bootstrap-cold-ms 564.4 and 572.3
+cdiValidate was not measured again: the validator is unchanged and runs the same bootstrap, which no extension of
+ap0/synth notifies.
+
+== 6. Findings ==
+F1 Both gaps are closed as CDI 4.1 states them. Every method of a lifecycle event throws IllegalStateException outside
+   the notification of its observers, also inside another observer's; as in Weld, configurators are not checked unless
+   the event is its own configurator. Bean metadata is found through Instance and Provider with the same restrictions
+   as at an injection point, from one rule (MetadataRule), so injection and lookup cannot drift apart.
+F2 Where Weld's BeanMetadataBean returns the bean of the parent creational context without a check of its own, a lookup
+   here that an injection point would make a definition error is unsatisfied, with the reason; recorded in
+   docs/differences-from-weld.md. CDI says nothing about it; this keeps a lookup from returning metadata of a bean
+   whose type it did not ask for.
+F3 No change of the public API, no new diagnostic code. The bootstrap's messages for C128 are unchanged: the five
+   negative cases pass with them.
+F4 The change costs the native bootstrap nothing: 19.9 against 19.9 ms and 19.6 against 19.6 ms alternately with
+   M9's images, 0.4 against 0.4 ms with the opt-in. ap0/synth has no extension and no metadata lookup; what it runs of
+   the change is one more comparison of a class symbol per Instance lookup. On the cold JVM the medians differ by
+   +6.7 and +10.9 ms in the two orders, within each series' spread (659 to 773 ms), where the registry, untouched,
+   differs by up to 3.3 ms between the variants; the budget of 750 ms is met in both (687.7 and 698.7 ms).
+F5 The JVM series of 805 and 815 ms in between were the machine: the untouched registry and the warm bootstrap slowed
+   by the same proportion, and the alternation minutes later put both variants back at 681 to 699 ms. A single
+   five-process series is no measurement of a change; the alternation is (as in E-C44 and E-C47).

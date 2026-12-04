@@ -111,6 +111,11 @@ private[runtime] final class InjectionPointImpl(
     */
   @volatile var invalid: Boolean = false
 
+  /** For an `Instance` or `Provider`: the bean declaring the injection point, whose metadata a lookup through it may
+    * obtain (S §5.5.8, [[MetadataRule]]); `None` for a parameter of a disposer or observer method.
+    */
+  @volatile var metadataOwner: Option[BeanImpl[?]] = None
+
   def attach(bean: Bean[?]): Unit = owner = Some(bean)
 
   def bean: Option[Bean[?]] = owner

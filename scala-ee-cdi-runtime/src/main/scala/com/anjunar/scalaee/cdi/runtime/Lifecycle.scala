@@ -12,6 +12,21 @@ import com.anjunar.scalaee.reflection.{Annotation, ClassDescriptor, Executable, 
 // The container lifecycle events of S §24.2 (architecture document 10.1, 10.2), their configurators, and the
 // configurator of synthetic beans (10.3).
 
+/** A container lifecycle event object (S §23.6): its methods may be called only while the container notifies one of
+  * its observers. The bootstrap opens it around each notification; outside one, each method throws
+  * `IllegalStateException`. A configurator an event returns is an object of its own and is not checked, as in Weld;
+  * where the event is its own configurator (`ProcessInjectionPoint`, `ProcessBeanAttributes`), the configurator's
+  * methods are the event's and are checked.
+  */
+private[runtime] trait Notified(event: String):
+  @volatile private var open: Boolean = false
+
+  private[runtime] final def notifying(value: Boolean): Unit = open = value
+
+  protected final def check(): Unit =
+    if !open then
+      throw new IllegalStateException(event + " is used outside of the notification of its observer (S §23.6)")
+
 // ---- the annotation overlay (10.2)
 
 /** The annotations extensions changed through `AnnotatedTypeConfigurator` (S §11.5.6.1), per annotated type: the
@@ -186,9 +201,10 @@ private[runtime] final class BeforeBeanDiscoveryImpl(
     typeLevel: ClassDescriptor[?] => Seq[Annotation],
     closure: ClassDescriptor[?] => Set[Type],
     added: ArrayBuffer[ClassDescriptor[?]]
-) extends BeforeBeanDiscovery:
+) extends BeforeBeanDiscovery, Notified("BeforeBeanDiscovery"):
 
   private def symbol(token: TypeToken[?], what: String): SymbolId =
+    check()
     token.tpe.classSymbol.getOrElse(throw new IllegalArgumentException("Not an annotation class for " + what + ": " + token.tpe.show))
 
   def addQualifier[A <: StaticAnnotation](using token: TypeToken[A]): Unit = meta.addQualifier(symbol(token, "addQualifier"))
@@ -202,6 +218,7 @@ private[runtime] final class BeforeBeanDiscoveryImpl(
     meta.addInterceptorBinding(symbol(token, "addInterceptorBinding"))
 
   def addAnnotatedType[X](descriptor: ClassDescriptor[X]): AnnotatedTypeConfigurator[X] =
+    check()
     added += descriptor
     AnnotatedTypeConfiguratorImpl(overlay, meta, descriptor, closure(descriptor), typeLevel(descriptor))
 
@@ -213,41 +230,46 @@ private[runtime] final class ProcessAnnotatedTypeImpl[X](
     d: ClassDescriptor[X],
     closure: Set[Type],
     initial: => Seq[Annotation]
-) extends ProcessAnnotatedType[X]:
+) extends ProcessAnnotatedType[X], Notified("ProcessAnnotatedType"):
   @volatile var vetoed: Boolean = false
 
   private val configurator = AnnotatedTypeConfiguratorImpl(overlay, meta, d, closure, initial)
 
-  def annotatedType: AnnotatedType[X]                  = configurator.annotated
-  def configureAnnotatedType(): AnnotatedTypeConfigurator[X] = configurator
-  def veto(): Unit                                     = vetoed = true
+  def annotatedType: AnnotatedType[X]                  = { check(); configurator.annotated }
+  def configureAnnotatedType(): AnnotatedTypeConfigurator[X] = { check(); configurator }
+  def veto(): Unit                                     = { check(); vetoed = true }
 
 private[runtime] final class ProcessInjectionPointImpl[T, X](ip: InjectionPointImpl, meta: Meta, problems: Problems)
-    extends ProcessInjectionPoint[T, X], InjectionPointConfigurator:
+    extends ProcessInjectionPoint[T, X], InjectionPointConfigurator, Notified("ProcessInjectionPoint"):
 
-  def injectionPoint: InjectionPoint                       = ip
-  def configureInjectionPoint(): InjectionPointConfigurator = this
+  def injectionPoint: InjectionPoint                       = { check(); ip }
+  def configureInjectionPoint(): InjectionPointConfigurator = { check(); this }
 
   def addDefinitionError(t: Throwable): Unit =
+    check()
     problems.error(Codes.ExtensionDefinition, ip.subject, "added by an extension in ProcessInjectionPoint: " + Lifecycle.describe(t))
 
   def tpe(tpe: Type): InjectionPointConfigurator =
+    check()
     ip.tpe = tpe
     this
 
   def addQualifier(qualifier: StaticAnnotation): InjectionPointConfigurator =
+    check()
     val (key, ann) = meta.ofInstance(qualifier)
     ip.keys = ip.keys + key
     ip.qualifierAnnotations = ip.qualifierAnnotations :+ ann
     this
 
   def qualifiers(qualifiers: StaticAnnotation*): InjectionPointConfigurator =
+    check()
     val converted = qualifiers.map(meta.ofInstance)
     ip.keys = converted.map(_._1).toSet
     ip.qualifierAnnotations = converted.map(_._2)
     this
 
   def transientReference(value: Boolean): InjectionPointConfigurator =
+    check()
     ip.transientReference = value
     this
 
@@ -255,15 +277,16 @@ private[runtime] final class ProcessInjectionPointImpl[T, X](ip: InjectionPointI
   * afterwards.
   */
 private[runtime] final class ProcessBeanAttributesImpl[T](bean: BeanImpl[T], meta: Meta, typeModel: Types, problems: Problems)
-    extends ProcessBeanAttributes[T], BeanAttributesConfigurator[T]:
+    extends ProcessBeanAttributes[T], BeanAttributesConfigurator[T], Notified("ProcessBeanAttributes"):
 
   @volatile var vetoed: Boolean = false
 
-  def beanAttributes: BeanAttributes[T]                        = bean
-  def configureBeanAttributes(): BeanAttributesConfigurator[T] = this
-  def veto(): Unit                                             = vetoed = true
+  def beanAttributes: BeanAttributes[T]                        = { check(); bean }
+  def configureBeanAttributes(): BeanAttributesConfigurator[T] = { check(); this }
+  def veto(): Unit                                             = { check(); vetoed = true }
 
   def addDefinitionError(t: Throwable): Unit =
+    check()
     problems.error(Codes.ExtensionDefinition, bean.id, "added by an extension in ProcessBeanAttributes: " + Lifecycle.describe(t))
 
   private def update(f: Attributes => Attributes): BeanAttributesConfigurator[T] =
@@ -274,26 +297,36 @@ private[runtime] final class ProcessBeanAttributesImpl[T](bean: BeanImpl[T], met
   private def written(a: Attributes): Seq[Annotation] =
     a.qualifiers.filterNot(q => q.annotationType == Sym.AnyQualifier || q.annotationType == Sym.Default)
 
-  def addType(tpe: Type): BeanAttributesConfigurator[T] = update(a => a.copy(typeSeq = (a.typeSeq :+ typeModel.normalize(tpe)).distinct))
+  def addType(tpe: Type): BeanAttributesConfigurator[T] =
+    check()
+    update(a => a.copy(typeSeq = (a.typeSeq :+ typeModel.normalize(tpe)).distinct))
 
-  def types(types: Type*): BeanAttributesConfigurator[T] = update(_.copy(typeSeq = types.map(typeModel.normalize).distinct))
+  def types(types: Type*): BeanAttributesConfigurator[T] =
+    check()
+    update(_.copy(typeSeq = types.map(typeModel.normalize).distinct))
 
   def addQualifier(qualifier: StaticAnnotation): BeanAttributesConfigurator[T] =
+    check()
     val (_, ann) = meta.ofInstance(qualifier)
     update(a => Lifecycle.qualify(meta, a, written(a) :+ ann))
 
   def qualifiers(qualifiers: StaticAnnotation*): BeanAttributesConfigurator[T] =
+    check()
     val converted = qualifiers.map(q => meta.ofInstance(q)._2)
     update(a => Lifecycle.qualify(meta, a, converted))
 
   def scope[S <: StaticAnnotation](using token: TypeToken[S]): BeanAttributesConfigurator[T] =
+    check()
     val s = token.tpe.classSymbol.getOrElse(throw new IllegalArgumentException("Not a scope: " + token.tpe.show))
     update(_.copy(scope = s))
 
   def name(name: String): BeanAttributesConfigurator[T] =
+    check()
     update(a => Lifecycle.qualify(meta, a.copy(name = Some(name)), written(a).filterNot(_.annotationType == Sym.Named)))
 
-  def alternative(value: Boolean): BeanAttributesConfigurator[T] = update(_.copy(isAlternative = value))
+  def alternative(value: Boolean): BeanAttributesConfigurator[T] =
+    check()
+    update(_.copy(isAlternative = value))
 
 // ---- how instances are made: ProcessInjectionTarget, ProcessProducer, InjectionTargetFactory (S §23.2, §23.3.13,
 // §23.6.8, §23.6.11; phase C1 M3b)
@@ -309,34 +342,41 @@ private[runtime] final class AnnotatedParameterImpl(val parameter: Parameter, va
     extends AnnotatedParameter
 
 /** `ProcessInjectionTarget` (S §23.6.8): replaces the bean's injection target in place. */
-private[runtime] final class ProcessInjectionTargetImpl[X](bean: ManagedBean[X], val annotatedType: AnnotatedType[X], problems: Problems)
-    extends ProcessInjectionTarget[X]:
+private[runtime] final class ProcessInjectionTargetImpl[X](bean: ManagedBean[X], annotated: AnnotatedType[X], problems: Problems)
+    extends ProcessInjectionTarget[X], Notified("ProcessInjectionTarget"):
 
-  def injectionTarget: InjectionTarget[X] = bean.injectionTarget
+  def annotatedType: AnnotatedType[X] = { check(); annotated }
 
-  def setInjectionTarget(target: InjectionTarget[X]): Unit = bean.injectionTarget = target
+  def injectionTarget: InjectionTarget[X] = { check(); bean.injectionTarget }
+
+  def setInjectionTarget(target: InjectionTarget[X]): Unit = { check(); bean.injectionTarget = target }
 
   def addDefinitionError(t: Throwable): Unit =
+    check()
     problems.error(Codes.ExtensionDefinition, bean.id, "added by an extension in ProcessInjectionTarget: " + Lifecycle.describe(t))
 
 /** One notification of `ProcessProducer` (S §23.6.11): the bootstrap makes one per observer, because `setProducer` and
   * `configureProducer` exclude each other within a notification and `configureProducer` returns the same configurator
   * within it.
   */
-private[runtime] final class ProcessProducerImpl[T, X](bean: ProducerBean[X], val annotatedMember: AnnotatedMember, problems: Problems)
-    extends ProcessProducer[T, X]:
+private[runtime] final class ProcessProducerImpl[T, X](bean: ProducerBean[X], member: AnnotatedMember, problems: Problems)
+    extends ProcessProducer[T, X], Notified("ProcessProducer"):
 
   private var replaced                                        = false
   private var configurator: Option[ProducerConfiguratorImpl[X]] = None
 
-  def producer: Producer[X] = bean.producer
+  def annotatedMember: AnnotatedMember = { check(); member }
+
+  def producer: Producer[X] = { check(); bean.producer }
 
   def setProducer(producer: Producer[X]): Unit =
+    check()
     if configurator.isDefined then throw new IllegalStateException("setProducer after configureProducer in one notification (S §23.6.11)")
     replaced = true
     bean.producer = producer
 
   def configureProducer(): ProducerConfigurator[X] =
+    check()
     if replaced then throw new IllegalStateException("configureProducer after setProducer in one notification (S §23.6.11)")
     configurator.getOrElse {
       val c = ProducerConfiguratorImpl[X](bean.producer)
@@ -346,6 +386,7 @@ private[runtime] final class ProcessProducerImpl[T, X](bean: ProducerBean[X], va
     }
 
   def addDefinitionError(t: Throwable): Unit =
+    check()
     problems.error(Codes.ExtensionDefinition, bean.id, "added by an extension in ProcessProducer: " + Lifecycle.describe(t))
 
 /** A producer configured in place of `original` (S §23.6.11.1): what is not configured, `original` does. */
@@ -416,8 +457,12 @@ private[runtime] final class ProducerFactoryImpl[X](rt: Runtime, member: Annotat
 
 // ---- ProcessBean and its subtypes (S §23.6.10)
 
-private[runtime] abstract class ProcessBeanBase[X](val bean: Bean[X], subject: String, problems: Problems) extends ProcessBean[X]:
+private[runtime] abstract class ProcessBeanBase[X](target: Bean[X], subject: String, problems: Problems, event: String)
+    extends ProcessBean[X], Notified(event):
+  def bean: Bean[X] = { check(); target }
+
   def addDefinitionError(t: Throwable): Unit =
+    check()
     problems.error(Codes.ExtensionDefinition, subject, "added by an extension in ProcessBean: " + Lifecycle.describe(t))
 
 /** `site` builds the invokers (S §22.2, 10.6): the bootstrap, which resolves their lookups with the deployment. */
@@ -425,41 +470,49 @@ private[runtime] final class ProcessManagedBeanImpl[X](
     target: BeanImpl[X],
     subject: String,
     problems: Problems,
-    val annotatedBeanClass: AnnotatedType[X],
+    annotatedClass: AnnotatedType[X],
     site: InvokerSite
-) extends ProcessBeanBase[X](target, subject, problems), ProcessManagedBean[X]:
+) extends ProcessBeanBase[X](target, subject, problems, "ProcessManagedBean"), ProcessManagedBean[X]:
 
-  def createInvoker(method: AnnotatedMember): InvokerBuilder[Invoker[X, ?]] = InvokerBuilderImpl[X](site, target, method)
+  def annotatedBeanClass: AnnotatedType[X] = { check(); annotatedClass }
+
+  def createInvoker(method: AnnotatedMember): InvokerBuilder[Invoker[X, ?]] = { check(); InvokerBuilderImpl[X](site, target, method) }
 
 private[runtime] final class ProcessProducerMethodImpl[T, X](
-    bean: Bean[T],
+    target: Bean[T],
     subject: String,
     problems: Problems,
-    val annotatedProducerMethod: AnnotatedMember,
-    val annotatedDisposedParameter: Option[AnnotatedParameter]
-) extends ProcessBeanBase[T](bean, subject, problems), ProcessProducerMethod[T, X]
+    member: AnnotatedMember,
+    disposed: Option[AnnotatedParameter]
+) extends ProcessBeanBase[T](target, subject, problems, "ProcessProducerMethod"), ProcessProducerMethod[T, X]:
+  def annotatedProducerMethod: AnnotatedMember                = { check(); member }
+  def annotatedDisposedParameter: Option[AnnotatedParameter] = { check(); disposed }
 
 private[runtime] final class ProcessProducerFieldImpl[T, X](
-    bean: Bean[T],
+    target: Bean[T],
     subject: String,
     problems: Problems,
-    val annotatedProducerField: AnnotatedMember,
-    val annotatedDisposedParameter: Option[AnnotatedParameter]
-) extends ProcessBeanBase[T](bean, subject, problems), ProcessProducerField[T, X]
+    member: AnnotatedMember,
+    disposed: Option[AnnotatedParameter]
+) extends ProcessBeanBase[T](target, subject, problems, "ProcessProducerField"), ProcessProducerField[T, X]:
+  def annotatedProducerField: AnnotatedMember                 = { check(); member }
+  def annotatedDisposedParameter: Option[AnnotatedParameter] = { check(); disposed }
 
-private[runtime] final class ProcessSyntheticBeanImpl[X](bean: Bean[X], subject: String, problems: Problems, val source: Extension)
-    extends ProcessBeanBase[X](bean, subject, problems), ProcessSyntheticBean[X]
+private[runtime] final class ProcessSyntheticBeanImpl[X](target: Bean[X], subject: String, problems: Problems, extension: Extension)
+    extends ProcessBeanBase[X](target, subject, problems, "ProcessSyntheticBean"), ProcessSyntheticBean[X]:
+  def source: Extension = { check(); extension }
 
 private[runtime] final class ProcessObserverMethodImpl[T, X](observer: ObserverBase, meta: Meta, problems: Problems)
-    extends ProcessObserverMethod[T, X]:
+    extends ProcessObserverMethod[T, X], Notified("ProcessObserverMethod"):
 
   @volatile var vetoed: Boolean = false
 
-  def observerMethod: ObserverMethod[T]                      = observer.asInstanceOf[ObserverMethod[T]]
-  def configureObserverMethod(): ObserverMethodConfigurator[T] = ObserverMethodConfiguratorImpl[T](observer, meta)
-  def veto(): Unit                                           = vetoed = true
+  def observerMethod: ObserverMethod[T]                      = { check(); observer.asInstanceOf[ObserverMethod[T]] }
+  def configureObserverMethod(): ObserverMethodConfigurator[T] = { check(); ObserverMethodConfiguratorImpl[T](observer, meta) }
+  def veto(): Unit                                           = { check(); vetoed = true }
 
   def addDefinitionError(t: Throwable): Unit =
+    check()
     problems.error(Codes.ExtensionDefinition, observer.id, "added by an extension in ProcessObserverMethod: " + Lifecycle.describe(t))
 
 /** Configures a declared observer method (`ProcessObserverMethod`) or a synthetic one (`AfterBeanDiscovery`) in place
@@ -511,14 +564,16 @@ private[runtime] final class AfterBeanDiscoveryImpl(
     configurators: ArrayBuffer[BeanConfiguratorImpl[?]],
     observers: ArrayBuffer[SyntheticObserver],
     contexts: ArrayBuffer[(ExtensionBean[?], Context)]
-) extends AfterBeanDiscovery:
+) extends AfterBeanDiscovery, Notified("AfterBeanDiscovery"):
 
   def addBean[T](): BeanConfigurator[T] =
+    check()
     val c = BeanConfiguratorImpl[T](extension)
     configurators.synchronized(configurators += c)
     c
 
   def addObserverMethod[T](): ObserverMethodConfigurator[T] =
+    check()
     val o = observers.synchronized {
       val created = SyntheticObserver(extension, observers.size)
       observers += created
@@ -526,13 +581,18 @@ private[runtime] final class AfterBeanDiscoveryImpl(
     }
     ObserverMethodConfiguratorImpl[T](o, meta)
 
-  def addContext(context: Context): Unit = contexts.synchronized(contexts += ((extension, context)))
+  def addContext(context: Context): Unit =
+    check()
+    contexts.synchronized(contexts += ((extension, context)))
 
   def addDefinitionError(t: Throwable): Unit =
+    check()
     problems.error(Codes.ExtensionDefinition, extension.id, "added in AfterBeanDiscovery: " + Lifecycle.describe(t))
 
-private[runtime] final class AfterDeploymentValidationImpl(extension: ExtensionBean[?], problems: Problems) extends AfterDeploymentValidation:
+private[runtime] final class AfterDeploymentValidationImpl(extension: ExtensionBean[?], problems: Problems)
+    extends AfterDeploymentValidation, Notified("AfterDeploymentValidation"):
   def addDeploymentProblem(t: Throwable): Unit =
+    check()
     problems.error(Codes.ExtensionDeployment, extension.id, "added in AfterDeploymentValidation: " + Lifecycle.describe(t))
 
 /** Collects what an extension configures for a synthetic bean (S §11.5.3.1); the bootstrap builds the bean from it after

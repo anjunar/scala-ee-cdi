@@ -421,43 +421,76 @@ private[runtime] final class InstanceImpl[T](
 
   private def effective = rt.required(keys)
 
+  /** A built-in `@Dependent` bean this lookup resolves to, instead of the application's beans: `Left` with the reason
+    * when the lookup asks for one that it may not have, which leaves it unsatisfied.
+    */
+  private def builtIn: Option[Either[String, BuiltInBean[Any]]] = rt.types.key(requiredType) match
+    case Some(s) if s == Sym.Bean && MetadataRule.asksBean(keys) =>
+      Some(metadata(declaring => MetadataRule.bean(rt.types, requiredType, keys, ip.flatMap(_.member), declaring, isInterceptor, isDecorator)))
+    case Some(s) if (s == Sym.InterceptorMetadata || s == Sym.DecoratorMetadata) && MetadataRule.asksOwn(keys) =>
+      val interceptor = s == Sym.InterceptorMetadata
+      val metadataOf: BeanImpl[?] => Option[AnyRef] =
+        if interceptor then b => rt.interceptors.find(_.bean eq b).map(_.metadata)
+        else b => rt.decorators.find(_.bean eq b).map(_.metadata)
+      Some(metadata(declaring => MetadataRule.own(rt.types, requiredType, declaring, interceptor, metadataOf)))
+    case Some(s) if s == Sym.RequestContextController || s == Sym.SessionContextController => builtInController(s).map(Right(_))
+    case _                                                                               => None
+
+  private def isInterceptor(b: BeanImpl[?]): Boolean = rt.interceptors.exists(_.bean eq b)
+  private def isDecorator(b: BeanImpl[?]): Boolean   = rt.decorators.exists(_.bean eq b)
+
+  /** Bean metadata (S §5.5.8) through an `Instance`: what the `Instance`'s injection point could inject as the required
+    * type with these qualifiers, under the same restrictions, decided by `rule` for the bean that declares it (6.5). An
+    * `Instance` that is not injected belongs to no bean and has no metadata.
+    */
+  private def metadata(rule: Option[BeanImpl[?]] => Either[String, Target]): Either[String, BuiltInBean[Any]] =
+    ip match
+      case None => Left("this Instance is not injected into a bean, so it has no bean metadata to obtain")
+      case Some(point) =>
+        rule(point.metadataOwner).flatMap {
+          case Target.ToBeanMetadata    => point.bean.toRight("the Instance's injection point belongs to no bean")
+          case Target.ToInterceptedBean => owner.intercepted.toRight("the intercepted instance is not contextual")
+          case Target.ToValue(value)    => Right(value)
+          case other                    => Left("not bean metadata: " + other)
+        }.flatMap(value => builtInBean(requiredType.show, Seq(requiredType), metadataQualifiers, () => value).toRight("no descriptor for @Dependent"))
+
+  /** The qualifiers of a metadata bean as this lookup asks for it: `@Default` unless `@Intercepted` or `@Decorated`. */
+  private def metadataQualifiers: (Set[QualifierKey], Seq[Annotation]) =
+    if keys.isEmpty then (Set(QualifierKey.Default, QualifierKey.AnyKey), Seq(rt.meta.defaultAnnotation, rt.meta.anyAnnotation))
+    else (keys + QualifierKey.AnyKey, anns :+ rt.meta.anyAnnotation)
+
   /** The built-in `@Dependent` controllers of the request and the session context (7.4, 7.6), for a lookup of their
     * type with `@Default` that no application bean satisfies.
     */
-  private def builtInController: Option[BuiltInBean[Any]] =
-    val controller: Option[(SymbolId, String, () => Any)] = rt.types.key(requiredType) match
-      case Some(s) if s == Sym.RequestContextController =>
-        Some((s, "com.anjunar.scalaee.cdi.context.RequestContextController", () => RequestContextControllerImpl(rt)))
-      case Some(s) if s == Sym.SessionContextController =>
-        Some((s, "com.anjunar.scalaee.cdi.context.SessionContextController", () => SessionContextControllerImpl(rt)))
-      case _ => None
-    controller.filter(_ =>
-      effective.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) && rt.resolver.matching(requiredType, effective).beans.isEmpty
-    ).flatMap { (sym, name, create) =>
-      rt.registry.bySymbol(Sym.Dependent).map { d =>
-        BuiltInBean[Any](
-          rt,
-          Attributes(
-            Seq(Type.Class(sym), Sym.AnyRefType, Sym.AnyType),
-            Set(QualifierKey.Default, QualifierKey.AnyKey),
-            Seq(rt.meta.defaultAnnotation, rt.meta.anyAnnotation),
-            Sym.Dependent,
-            None,
-            Set.empty,
-            isAlternative = false,
-            priority = None
-          ),
-          name,
-          "built-in bean",
-          d,
-          create
-        )
-      }
+  private def builtInController(s: SymbolId): Option[BuiltInBean[Any]] =
+    val controller: (String, () => Any) =
+      if s == Sym.RequestContextController then ("com.anjunar.scalaee.cdi.context.RequestContextController", () => RequestContextControllerImpl(rt))
+      else ("com.anjunar.scalaee.cdi.context.SessionContextController", () => SessionContextControllerImpl(rt))
+    if effective.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) && rt.resolver.matching(requiredType, effective).beans.isEmpty then
+      builtInBean(
+        controller._1,
+        Seq(Type.Class(s)),
+        (Set(QualifierKey.Default, QualifierKey.AnyKey), Seq(rt.meta.defaultAnnotation, rt.meta.anyAnnotation)),
+        controller._2
+      )
+    else None
+
+  private def builtInBean(id: String, types: Seq[Type], qualifiers: (Set[QualifierKey], Seq[Annotation]), create: () => Any): Option[BuiltInBean[Any]] =
+    rt.registry.bySymbol(Sym.Dependent).map { d =>
+      BuiltInBean[Any](
+        rt,
+        Attributes(types ++ Seq(Sym.AnyRefType, Sym.AnyType), qualifiers._1, qualifiers._2, Sym.Dependent, None, Set.empty, isAlternative = false, priority = None),
+        id,
+        "built-in bean",
+        d,
+        create
+      )
     }
 
-  private def resolution = builtInController match
-    case Some(b) => Resolution.Resolved(b)
-    case None    => rt.resolver.resolve(requiredType, effective)
+  private def resolution(found: Option[Either[String, BuiltInBean[Any]]]): Resolution = found match
+    case Some(Right(b)) => Resolution.Resolved(b)
+    case Some(Left(_))  => Resolution.Unsatisfied
+    case None           => rt.resolver.resolve(requiredType, effective)
 
   /** The injection point a bean created here sees (6.6): this `Instance`'s, with the required type and qualifiers of
     * the `select`.
@@ -474,12 +507,17 @@ private[runtime] final class InstanceImpl[T](
   private def describe: String =
     requiredType.show + effective.toSeq.map(_.show).sorted.mkString(" ", " ", "")
 
-  def get: T = resolution match
-    case Resolution.Resolved(b)     => rt.reference(b, owner, injectionPoint).asInstanceOf[T]
-    case Resolution.Unsatisfied     => throw new UnsatisfiedResolutionException("No bean resolves for " + describe)
-    case Resolution.Ambiguous(bs)   => throw new AmbiguousResolutionException("Ambiguous: " + describe + " resolves to " + bs.map(_.toString).mkString(", "))
-    case Resolution.Undecidable(rs) =>
-      throw new UnsatisfiedResolutionException("Not decidable (5.3): " + describe + ": " + rs.mkString("; "))
+  def get: T =
+    val found = builtIn
+    resolution(found) match
+      case Resolution.Resolved(b) => rt.reference(b, owner, injectionPoint).asInstanceOf[T]
+      case Resolution.Unsatisfied =>
+        found match
+          case Some(Left(reason)) => throw new UnsatisfiedResolutionException("No bean metadata for " + describe + ": " + reason + " (S §5.5.8)")
+          case _                  => throw new UnsatisfiedResolutionException("No bean resolves for " + describe)
+      case Resolution.Ambiguous(bs) => throw new AmbiguousResolutionException("Ambiguous: " + describe + " resolves to " + bs.map(_.toString).mkString(", "))
+      case Resolution.Undecidable(rs) =>
+        throw new UnsatisfiedResolutionException("Not decidable (5.3): " + describe + ": " + rs.mkString("; "))
 
   def select(qualifiers: scala.annotation.StaticAnnotation*): Instance[T] =
     val added = rt.qualifiersOf(qualifiers, keys)
@@ -487,19 +525,20 @@ private[runtime] final class InstanceImpl[T](
 
   def select[U <: T](using token: TypeToken[U]): Instance[U] = InstanceImpl[U](rt, token.tpe, keys, anns, owner, ip)
 
-  private def resolvable: Seq[BeanImpl[?]] = builtInController match
-    case Some(b) => Seq(b)
-    case None    => rt.resolver.matching(requiredType, effective).beans
+  private def resolvable: Seq[BeanImpl[?]] = builtIn match
+    case Some(Right(b)) => Seq(b)
+    case Some(Left(_))  => Seq.empty
+    case None           => rt.resolver.matching(requiredType, effective).beans
 
   def iterator: Iterator[T] = resolvable.iterator.map(b => rt.reference(b, owner, injectionPoint).asInstanceOf[T])
 
   def foreach[U](f: T => U): Unit = iterator.foreach(f)
 
-  def isUnsatisfied: Boolean = resolution match
+  def isUnsatisfied: Boolean = resolution(builtIn) match
     case Resolution.Unsatisfied | Resolution.Undecidable(_) => true
     case _                                                    => false
 
-  def isAmbiguous: Boolean = resolution.isInstanceOf[Resolution.Ambiguous]
+  def isAmbiguous: Boolean = resolution(builtIn).isInstanceOf[Resolution.Ambiguous]
 
   /** A `@Dependent` instance obtained from this `Instance` is destroyed; for a client proxy, the contextual instance it
     * refers to is destroyed in its context (S §5.6.1).
@@ -511,7 +550,7 @@ private[runtime] final class InstanceImpl[T](
         case Some(b) => rt.destroyContextual(b)
         case None    => throw new UnsupportedOperationException("Not a @Dependent instance or client proxy obtained from this Instance: " + instance)
 
-  def handle: Instance.Handle[T] = resolution match
+  def handle: Instance.Handle[T] = resolution(builtIn) match
     case Resolution.Resolved(b) => HandleImpl[T](b.asInstanceOf[BeanImpl[T]])
     case _                      => get; throw new IllegalStateException("unreachable")
 

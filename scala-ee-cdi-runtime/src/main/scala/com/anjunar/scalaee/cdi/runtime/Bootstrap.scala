@@ -236,7 +236,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   /** Notifies the extensions' observers of a lifecycle event that `accept`, each with the event `make` builds for its
     * notification. `also` are the event's supertypes among the lifecycle events (`ProcessBean[T]` for
     * `ProcessManagedBean[T]`), which the event classes, not described under `reflectionScope := Annotated`, cannot tell
-    * Reflection. An observer's exception is a definition error (S §11.5).
+    * Reflection. An observer's exception is a definition error (S §11.5). The event's methods work only during each
+    * notification (S §23.6, [[Notified]]).
     */
   private def fire(make: ExtensionBean[?] => AnyRef, eventType: Type, accept: ObserverBase => Boolean = _ => true, also: Seq[Type] = Seq.empty): Unit =
     val metadata   = EventMetadataImpl(Set(meta.anyAnnotation), None, eventType)
@@ -246,8 +247,15 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       .filter(o => o.keys.subsetOf(eventKeys) && observesLifecycle(o, eventTypes) && accept(o))
       .sortBy(o => (o.priority, o.id))
     for o <- targets do
-      try o.notify(make(o.declaring.asInstanceOf[ExtensionBean[?]]), metadata)
+      val event = make(o.declaring.asInstanceOf[ExtensionBean[?]])
+      notifying(event, true)
+      try o.notify(event, metadata)
       catch case NonFatal(t) => problems.error(Codes.ExtensionObserver, o.id, "threw on " + eventType.show + ": " + Lifecycle.describe(t))
+      finally notifying(event, false)
+
+  private def notifying(event: AnyRef, value: Boolean): Unit = event match
+    case n: Notified => n.notifying(value)
+    case _           => ()
 
   /** `@WithAnnotations` (S §11.5.6): whether the annotated type carries one of `wanted` on the type, a member or a
     * parameter, written or as a meta-annotation of an annotation there. Empty `wanted` accepts every type.
@@ -1579,65 +1587,25 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def resolveTarget(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
     if !ip.invalid && !ip.isDelegate then resolveValid(ip, owner)
 
-  private val InterceptedKey = QualifierKey(Sym.Intercepted, Map.empty)
-  private val DecoratedKey   = QualifierKey(Sym.Decorated, Map.empty)
-
-  /** A `Bean` injection point with `@Default` or `@Intercepted` asks for bean metadata; with another qualifier it is an
-    * ordinary injection point.
-    */
-  private def isMetadata(ip: InjectionPointImpl): Boolean =
-    ip.keys.isEmpty || ip.keys == Set(QualifierKey.Default) || ip.keys == Set(InterceptedKey) || ip.keys == Set(DecoratedKey)
-
-  /** The built-in `@Dependent` beans of S §5.5.8: `Bean[T]` with `@Default` into a bean constructor, field or initializer
-    * (`T` the class declaring the injection point) or a producer method (`T` its result type); `@Intercepted Bean[?]` into
-    * an interceptor. Anywhere else, or with another type argument, a definition error. `Interceptor[T]`, the metadata of
-    * an interceptor itself, needs the SPI's `Interceptor` trait and is not built.
+  /** The built-in `@Dependent` beans of S §5.5.8, `Bean[T]` with `@Default`, `@Intercepted` or `@Decorated`: where and
+    * with which type argument they may be injected is [[MetadataRule.bean]]; anywhere else a definition error (C128).
     */
   private def beanMetadata(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
-    val arg = ip.tpe.typeArguments.headOption
-    def fail(message: String): Unit = problems.error(Codes.BeanMetadata, ip.subject, message + " (S §5.5.8)")
-    if ip.keys.contains(InterceptedKey) then
-      owner match
-        case Some(b) if interceptorBeans.contains(b) =>
-          if arg.contains(Type.unbounded) then ip.target = Target.ToInterceptedBean
-          else fail("@Intercepted Bean takes an unbounded wildcard, Bean[?], not " + ip.tpe.show)
-        case _ => fail("@Intercepted Bean is injected into interceptors only")
-    else if ip.keys.contains(DecoratedKey) then
-      owner match
-        case Some(b) if decoratorBeans.contains(b) =>
-          if arg.contains(Type.unbounded) then ip.target = Target.ToInterceptedBean
-          else fail("@Decorated Bean takes an unbounded wildcard, Bean[?], not " + ip.tpe.show)
-        case _ => fail("@Decorated Bean is injected into decorators only")
-    else
-      owner match
-        case None =>
-          fail("bean metadata is injected into bean constructors, fields, initializer methods and producer methods, not into a disposer or observer method")
-        case Some(p: ProducerBean[?]) =>
-          val result = resultType(p)
-          if arg.exists(a => types.normalize(a) == types.normalize(result)) then ip.target = Target.ToBeanMetadata
-          else fail("a producer method injects Bean[" + result.show + "] of its result type, not " + ip.tpe.show)
-        case Some(b) =>
-          val declaring = ip.member.map(_.declaringClass.id).toSet + b.beanClass.id
-          if arg.exists(a => types.key(a).exists(declaring.contains)) then ip.target = Target.ToBeanMetadata
-          else fail("the type argument of Bean is the class declaring the injection point, " + b.beanClass.name + ", not " + ip.tpe.show)
+    MetadataRule.bean(types, ip.tpe, ip.keys, ip.member, owner, interceptorBeans.contains, decoratorBeans.contains) match
+      case Right(target) => ip.target = target
+      case Left(reason)  => problems.error(Codes.BeanMetadata, ip.subject, reason + " (S §5.5.8)")
 
   /** The built-in `@Dependent` beans `Interceptor[T]` and `Decorator[T]` with `@Default` (S §5.5.8, §23.1): the
     * metadata of the interceptor or decorator that declares the injection point, `T` its class; anywhere else, or with
     * another type argument, a definition error (C128).
     */
   private def ownMetadata(ip: InjectionPointImpl, owner: Option[BeanImpl[?]], interceptor: Boolean): Unit =
-    val what = if interceptor then "Interceptor" else "Decorator"
-    def fail(message: String): Unit = problems.error(Codes.BeanMetadata, ip.subject, message + " (S §5.5.8)")
-    val found: Option[(BeanImpl[?], AnyRef)] = owner.flatMap { b =>
-      if interceptor then interceptors.find(_.bean eq b).map(i => (b, i.metadata))
-      else decorators.find(_.bean eq b).map(i => (b, i.metadata))
-    }
-    found match
-      case None =>
-        fail(what + "[T] with @Default is injected into " + (if interceptor then "an interceptor" else "a decorator") + " only")
-      case Some((b, metadata)) =>
-        if ip.tpe.typeArguments.headOption.exists(a => types.key(a).contains(b.beanClass.id)) then ip.target = Target.ToValue(metadata)
-        else fail(what + "[T] takes the class of the " + what.toLowerCase + ", " + b.beanClass.name + ", not " + ip.tpe.show)
+    val metadataOf: BeanImpl[?] => Option[AnyRef] =
+      if interceptor then b => interceptors.find(_.bean eq b).map(_.metadata)
+      else b => decorators.find(_.bean eq b).map(_.metadata)
+    MetadataRule.own(types, ip.tpe, owner, interceptor, metadataOf) match
+      case Right(target) => ip.target = target
+      case Left(reason)  => problems.error(Codes.BeanMetadata, ip.subject, reason + " (S §5.5.8)")
 
   /** The built-in `@Dependent` bean `InterceptionFactory[T]` with `@Default` (S §23.8, 9.6): into a producer method
     * parameter only, with a class or trait as `T`, else a definition error (C132; S §23.8 leaves another `T`
@@ -1667,7 +1635,9 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
 
   private def resolveValid(ip: InjectionPointImpl, owner: Option[BeanImpl[?]]): Unit =
     types.key(ip.tpe) match
-      case Some(s) if s == Sym.Instance || s == Sym.Provider => builtInArgument(ip, s.simpleName)(Target.ToInstance(_))
+      case Some(s) if s == Sym.Instance || s == Sym.Provider =>
+        builtInArgument(ip, s.simpleName)(Target.ToInstance(_))
+        ip.metadataOwner = owner
       case Some(s) if s == Sym.Event                         => builtInArgument(ip, "Event")(Target.ToEvent(_))
       case Some(s) if s == Sym.InjectionPoint =>
         owner match
@@ -1683,8 +1653,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           if s == Sym.SessionContextController &&
             ip.requiredKeys.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) =>
         ip.target = Target.ToSessionContextController
-      case Some(s) if s == Sym.Bean && isMetadata(ip) => beanMetadata(ip, owner)
-      case Some(s) if (s == Sym.InterceptorMetadata || s == Sym.DecoratorMetadata) && (ip.keys.isEmpty || ip.keys == Set(QualifierKey.Default)) =>
+      case Some(s) if s == Sym.Bean && MetadataRule.asksBean(ip.keys) => beanMetadata(ip, owner)
+      case Some(s) if (s == Sym.InterceptorMetadata || s == Sym.DecoratorMetadata) && MetadataRule.asksOwn(ip.keys) =>
         ownMetadata(ip, owner, interceptor = s == Sym.InterceptorMetadata)
       case Some(s) if s == Sym.InterceptionFactory && ip.requiredKeys.subsetOf(Set(QualifierKey.Default, QualifierKey.AnyKey)) =>
         interceptionFactory(ip, owner)
