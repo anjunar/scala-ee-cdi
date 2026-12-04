@@ -10,7 +10,7 @@ a rule, the rule's own document wins.
 
 | | |
 |---|---|
-| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) is in the working tree, not committed: the owner asks for the commit. Nothing is pushed: the owner pushes |
+| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`. Nothing is pushed: the owner pushes |
 | Architecture document | Draft 0.25; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
@@ -52,7 +52,6 @@ From the phase reports and the architecture document:
    report, section 6), the bootstrap at image build time (phase C5 part two, RR-14).
 6. **This build's Scala.js and Scala Native rows** (`annotationJS`, `apiJS`, `annotationNative`, `apiNative`) are
    publishable but not published; nothing consumes them yet.
-7. **The commit of part one of phase C5.** It is in the working tree; the owner asks for the commit (on `master`).
 
 ## 3. Repository layout after part one of phase C5
 

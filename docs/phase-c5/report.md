@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-04 |
 | Phase | C5 of the roadmap (architecture document 18.1), working plan 18.8, part one: milestones M1 to M5 |
-| Commits | None: part one is in the working tree on `master`, after `d839397`; the owner asks for the commit. Not pushed |
+| Commits | `870161f` on `master` (2026-12-04), after `d839397`. Not pushed |
 | Builds on | Scala EE Reflection 0.1.0-SNAPSHOT `a5ecf08` (phases 6a-X and 6a-T merged: RR-8, RR-20, RR-23, RR-32 met), published from a clone into a private Ivy home, as `5345ed4` was for phases C2 to C4; CI pins `a5ecf08`. Reflection's RR-14 (registry initialisation at image build time, its phase 6b) is not built at `a5ecf08` |
 | Evidence | E-C39 to E-C43 (`docs/evidence/`), Appendix A of the architecture document |
 | Result | Part one built as planned (18.8 [D]): the API is complete for CDI 4.1 (invokers, the rest of the SPI, the metadata of interceptors and decorators), measured against Weld SE and documented for a Weld user. The acceptance criteria of 18.2 met on Windows on the JVM and in a native image, with the exception of the Linux CI run (section 2). The JVM budgets and `cdiValidate`'s are met; the native bootstrap, 20.1 ms on a quiet machine, misses its 20 ms by 0.1 ms, 0.2 to 0.3 ms of part one's code in no particular phase (section 3, Q-C16). Part two (the bootstrap at image build time, Q-C11, the API freeze and 1.0) waits for Reflection's phase 6b and the owner (section 6) |
@@ -124,7 +124,7 @@ architecture document's stale statements found in the close were corrected (E-C4
 3. **Q-C11**, the build-time bootstrap's form, is part two's decision; part one did not need it.
 4. **The Linux CI run**, for phases C1 to C4 and part one of phase C5: every check is green on Windows; the workflow
    (pinned to Reflection `a5ecf08`) runs on Linux and Windows when the owner pushes.
-5. **The commit of part one.** It is in the working tree on `master`; nothing is committed or pushed.
+5. **The push.** Part one is committed in `870161f` on `master`; nothing is pushed: the owner pushes.
 6. Upstream, for Reflection (14): RR-14 (registry initialisation at image build time, its phase 6b) for part two;
    RR-24 (a member-level annotation index), which would shorten the cold bootstrap where Weld is faster (E-C42 F3);
    RR-12 (source positions, its phase 6a-P); RR-28 to RR-31 and RR-33 stay open.

@@ -131,7 +131,7 @@ only when the owner asks for it, directly on `master`: never create a branch (th
 
 AP0 (section 17), phases C1 (18.4) to C4 (18.7) and part one of phase C5 (18.8: M1 to M5) are built; open for all of
 them is the first CI run on Linux and Windows after the owner's push, the owner's publication of Reflection `a5ecf08`
-or later into `~/.ivy2/local` and the commit of part one (`docs/phase-c5/report.md`, section 5). Source positions of
-members in diagnostics wait for Reflection's RR-12 (its phase 6a-P). Next is part two of phase C5 (18.8): the
-bootstrap at image build time needs Reflection's phase 6b (RR-14) and the owner's decision on Q-C11; then the API
-freeze and 1.0.
+or later into `~/.ivy2/local` (`docs/phase-c5/report.md`, section 5); part one is committed in `870161f`, not pushed.
+Source positions of members in diagnostics wait for Reflection's RR-12 (its phase 6a-P). Next is part two of phase C5
+(18.8): the bootstrap at image build time needs Reflection's phase 6b (RR-14) and the owner's decision on Q-C11; then
+the API freeze and 1.0.
