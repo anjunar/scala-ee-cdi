@@ -1,6 +1,6 @@
-// Consumes the published Scala EE Reflection plugin from the local Ivy repository with one line, as Reflection's
-// samples/hello and spikes/registry-probe do (architecture document 3.1, 17.2). Never publish over it from here.
-addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % "1.0.0-SNAPSHOT")
+// Consumes the released Scala EE Reflection plugin from Maven Central with one line, as Reflection's samples/hello and
+// spikes/registry-probe do (architecture document 3.1, 17.2; docs/release.md, section 3).
+addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % "1.0.0")
 
 // Phase C1 M4: the sbt plugin is its own module, sbt-scala-ee-cdi/, published as com.anjunar:sbt-scala-ee-cdi. This build
 // compiles the same sources into its metabuild, as Reflection's does, so that the fixture modules run the plugin as it is

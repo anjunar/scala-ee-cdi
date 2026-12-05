@@ -29,8 +29,8 @@ ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked")
 
 // Phase C5, part three, M13 (18.8, 12.1; docs/release.md): the metadata of the published POMs, from what the repository
 // records: its address on GitHub (the git remote) and its author (git config user.name), as Reflection's POMs carry them;
-// no e-mail address is published. The licence is Q-C17's working assumption, MIT as Reflection's (16.4): Maven Central
-// requires one, and the decision is the owner's.
+// no e-mail address is published. The licence is MIT, as Reflection's: the owner's decision on Q-C17 (16.4, E-C7);
+// Maven Central requires one.
 ThisBuild / description   := "Scala EE CDI: a dependency-injection container for Scala 3 with the concepts of CDI 4.1."
 ThisBuild / homepage      := Some(uri("https://github.com/anjunar/scala-ee-cdi"))
 ThisBuild / scmInfo       := Some(ScmInfo(uri("https://github.com/anjunar/scala-ee-cdi"), "scm:git:https://github.com/anjunar/scala-ee-cdi.git"))
@@ -116,7 +116,7 @@ lazy val keepGeneratedTasty: Seq[Setting[?]] = Seq(
 lazy val jvmCompatibility = compatibilitySettings((name, binary) => name + "_" + binary)
 
 // The version of Scala EE Reflection this build consumes (the plugin's own version, project/plugins.sbt).
-val reflectionRelease = "1.0.0-SNAPSHOT"
+val reflectionRelease = "1.0.0"
 
 lazy val root = project
   .in(file("."))

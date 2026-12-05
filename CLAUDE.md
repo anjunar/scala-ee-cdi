@@ -20,8 +20,8 @@ M13 the release preparation: version `1.0.0-SNAPSHOT`, POM, signing and staging,
 build integration on Scala.js and Scala Native, before 1.0.0 and without a change of the public API; E-C54 to E-C58)
 are built and verified on Windows, on the JVM and in native images, since phase C6 also on Node.js and with Scala
 Native, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5,6}/report.md`,
-`docs/phase-c5/report-part-two.md`, `docs/phase-c5/report-part-three.md`); Q-C11 and Q-C16 are decided (E-C7); Q-C17,
-the licence, is open with the working assumption MIT (E-C52); the first CI run (Linux and Windows) waits for the
+`docs/phase-c5/report-part-two.md`, `docs/phase-c5/report-part-three.md`); Q-C11, Q-C16 and Q-C17 (the licence: MIT) are
+decided (E-C7); the build consumes Reflection 1.0.0 (`docs/release.md`, section 3); the first CI run (Linux and Windows) waits for the
 owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the
 sessions that built phases C1 to C6 (state, open items, how to verify, measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
@@ -69,9 +69,8 @@ requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
 The open questions of section 16.4 are **not yours to decide**. Where the document proceeds on a recommendation it
 says "working assumption". If your work needs an answer, ask the owner, briefly, with the options and your
-recommendation. One question is open: Q-C17 (the licence, raised in phase C5 M13, E-C52), on the working assumption
-MIT, as Scala EE Reflection's (`LICENSE`, `ThisBuild / licenses`, the README's last line); the owner decides it before
-the release commit. On 2026-12-04 the owner decided Q-C11 and Q-C16 as recommended: Q-C11
+recommendation. No question is open: on 2026-12-05 the owner decided Q-C17 (the licence, raised in phase C5 M13,
+E-C52) as recommended, MIT, as Scala EE Reflection's (E-C7). On 2026-12-04 the owner decided Q-C11 and Q-C16 as recommended: Q-C11
 (CDI 5.0): 1.0 stays on CDI 4.1, `@Reserve`, `@Eager` and `@AutoClose` may follow after 1.0 as additions (E-C46);
 Q-C16 (the native bootstrap budget of `ap0/synth`): 20 ms for the bootstrap at run time, as a guard against growth,
 and 1 ms with the opt-in of ADR-C18 (17.6; 19.8 and 0.4 ms in M9, E-C47). Q-C1, Q-C4, Q-C9, Q-C14 and Q-C15 were
@@ -86,7 +85,7 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 * **Read-only for this project.** Never change files, branches or worktrees of that repository, and never publish or
   overwrite artifacts in the local Ivy repository (`~/.ivy2/local/com.anjunar/...`).
 * Consume the published artifacts: `com.anjunar:sbt-scala-ee-reflection`, `scala-ee-reflection-api_3`, `-runtime_3`,
-  version `1.0.0-SNAPSHOT` (1.0.0 once it is on Maven Central, `docs/release.md`), with one line in
+  version `1.0.0` (since 2026-12-05; from the local Ivy repository until it is on Maven Central, `docs/release.md`), with one line in
   `project/plugins.sbt`, as `spikes/registry-probe` does.
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
   here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection and merged at `5345ed4`:
@@ -172,6 +171,6 @@ Reflection's generated proxies (M2), `cdiValidate` and `cdiReport` for modules o
 a forked JVM over the module's class files and the JVM variants of its libraries), the close (M4: the bootstrap of
 `ap0/synth` on Node.js and natively as a baseline, the platform rows of the runtime and the test kit published, the
 full verification with Scala 3.9.0 and 3.10.1, `docs/phase-c6/report.md`). The roadmap has no phase after C6. What
-remains is the owner's: Q-C17 (the licence), the push with the first CI run on Linux, the
-publication of Reflection, and the release of 1.0.0 by `docs/release.md`, after Reflection's 1.0.0 is on Maven
+remains is the owner's: the push with the first CI run on Linux, the publication of Reflection (the owner
+publishes the family once every member is at 1.0), and the release of 1.0.0 by `docs/release.md`, after Reflection's 1.0.0 is on Maven
 Central (`docs/phase-c6/report.md`, section 5).

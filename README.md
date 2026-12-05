@@ -354,4 +354,4 @@ Bash on Windows and needs Node.js, LLVM's clang (for Scala Native) and GraalVM's
 
 Organisation `com.anjunar`, root package `com.anjunar.scalaee.cdi`.
 
-Licence: MIT ([LICENSE](LICENSE)), as Scala EE Reflection's; a working assumption until the owner decides it (Q-C17).
+Licence: MIT ([LICENSE](LICENSE)), as Scala EE Reflection's.

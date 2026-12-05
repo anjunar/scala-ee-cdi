@@ -27,9 +27,9 @@ way. Where it repeats a rule, the rule's own document wins.
 
 From the phase reports and the architecture document:
 
-0. **Since part three of phase C5 (E-C49 to E-C53), first:** the licence, Q-C17 (16.4), open with the working
-   assumption MIT (`LICENSE`, `ThisBuild / licenses`, the README's last line), the owner's before the release commit;
-   then 1.0.0 by `docs/release.md`: Reflection 1.0.0 on Maven Central, this build moved to it, the release commit and
+0. **Since part three of phase C5 (E-C49 to E-C53), first:** the licence, Q-C17 (16.4), decided on 2026-12-05:
+   MIT (E-C7). Then 1.0.0 by `docs/release.md`: this build moved to Reflection 1.0.0 on 2026-12-05 (from the local Ivy
+   repository until the owner publishes the family, once every member is at 1.0), Reflection 1.0.0 on Maven Central, the release commit and
    the tag `v1.0.0`, `publishAllSigned` and `sonaUpload` with the owner's credentials and key. No session publishes,
    signs, uploads or tags. Once 1.0.0 is published, `scripts/verify-compatibility.sh` compares with the tag (or with
    `--use-published`), and every later release stays compatible with it (`docs/compatibility.md`).
@@ -79,7 +79,7 @@ From the phase reports and the architecture document:
 scala-ee-cdi/
 ├── CLAUDE.md                          the owner's rules for agents
 ├── README.md                          the entry for a user (C5 M8; its examples are checked as E-C46 section 2 says)
-├── CHANGELOG.md, LICENSE             the release notes of 1.0.0 (unreleased) and MIT (Q-C17's working assumption), C5 M13
+├── CHANGELOG.md, LICENSE             the release notes of 1.0.0 (unreleased) and MIT (Q-C17, decided 2026-12-05), C5 M13
 ├── build.sbt, version.sbt             sbt 2.1.2; Scala 3.9.0, or SCALA_EE_SCALA_VERSION; version 1.0.0-SNAPSHOT, the POM
 │                                      metadata, publishedProjects, the compatibility settings (C5 M13)
 ├── project/

@@ -127,3 +127,16 @@ asked "Q-C11 und Q-C16 nach meinen Empfehlungen festschreiben?". He answered "Ja
 | Q-C16 | Two native budgets for `ap0/synth` (17.6, criterion 3): **20 ms for the bootstrap at run time**, kept as a guard against growth although it has sat within noise of 20 ms since phase C2 (19.8 ms in M9), and **1 ms for the bootstrap with the opt-in of ADR-C18** (0.4 ms in M9, E-C47). An application that needs a faster native start uses the opt-in; the 20 ms are not raised |
 
 No open question of section 16.4 remains.
+
+## Decision of 2026-12-05 on Q-C17 (after phase C6)
+
+Q-C17 was raised in part three of phase C5 (M13, E-C52) and recorded under the working assumption MIT. While preparing
+the release of 1.0.0 the owner was asked in German: "Soll CDI unter der MIT-Lizenz erscheinen, wie Reflection?
+(Q-C17, meine Empfehlung; die Dateien stehen schon auf MIT.)" He answered "Alles ja, wir publishen erst wenn alles auf
+1.0 steht": MIT as recommended, and the Scala EE family is published to Maven Central only once every member is at 1.0.
+
+| Id | Decision |
+|---|---|
+| Q-C17 | Scala EE CDI is published under the MIT licence, as Scala EE Reflection: `LICENSE`, `ThisBuild / licenses := List(License.MIT)` and the README's licence line stay as they are |
+
+No open question of section 16.4 remains.

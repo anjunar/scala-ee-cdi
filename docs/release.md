@@ -17,9 +17,9 @@ of the project has published, uploaded or tagged anything.
 
 ## 2. What only the owner can do, once
 
-1. **The licence (Q-C17).** The build proceeds on the working assumption MIT, as Scala EE Reflection's (the file
-   `LICENSE`, `ThisBuild / licenses := List(License.MIT)`, the README's last line). Maven Central rejects a POM without
-   a licence. Confirm it, or name another before the release commit.
+1. **The licence (Q-C17).** Done: the owner chose MIT on 2026-12-05, as Scala EE Reflection's (the file `LICENSE`,
+   `ThisBuild / licenses := List(License.MIT)`, the README's last line; E-C7). Maven Central rejects a POM without a
+   licence.
 2. **The namespace.** `com.anjunar` in the Central Portal, as for Scala EE Reflection: registered and verified once for
    both.
 3. **Credentials and a signing key**, as for Scala EE Reflection: a user token of the Central Portal as
@@ -33,6 +33,11 @@ A release must not depend on a snapshot. Once Reflection 1.0.0 is published:
 2. `.github/workflows/ci.yml`: the step that publishes Reflection from a clone is no longer needed; Coursier resolves
    1.0.0 from Maven Central.
 3. The full verification (`scripts/verify-ap0.sh --native`, with Scala 3.9.0 and 3.10.1) and CI green.
+
+Steps 1 and 2 are done (2026-12-05), before Reflection 1.0.0 reached Maven Central: until the owner publishes it, the
+build resolves 1.0.0 from the local Ivy repository, into which it was published unsigned from a clean checkout of
+Reflection's tag `v1.0.0`. The owner publishes the Scala EE family to Maven Central once every member is at 1.0, so CI
+(which has no such repository) passes only after that publication.
 
 ## 4. Releasing 1.0.0
 
