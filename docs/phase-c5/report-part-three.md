@@ -4,7 +4,7 @@
 |---|---|
 | Date | 2026-12-05 |
 | Phase | C5 of the roadmap (architecture document 18.1), working plan 18.8, part three: milestones M10 to M14 |
-| Commits | None yet: part three is in the working tree after `3dbea7c` (the owner's decisions on Q-C11 and Q-C16), until the owner asks for a commit. Not pushed |
+| Commits | `44e69f4` on `master` (2026-12-05), after `3dbea7c` (the owner's decisions on Q-C11 and Q-C16); the commit reference recorded after it. Not pushed |
 | Builds on | Scala EE Reflection 1.0.0-SNAPSHOT `ac44447`, its 1.0 freeze (phases 6a-P, 6b and 6c), published from a clone into a private Ivy home, as for parts one and two. The owner's `~/.ivy2/local` was left unchanged |
 | Evidence | E-C49 to E-C53 (`docs/evidence/`), Appendix A of the architecture document |
 | Result | Part three built as planned (18.8 [D]): Reflection 1.0 consumed with one migrated call; `cdiValidate`'s problems at their source positions, in the log and in IDEs; RR-28, RR-30, RR-29 and RR-5 put to use, RR-24 not, with its reason; the release prepared up to the owner's steps (version `1.0.0-SNAPSHOT`, POM, signing, staging, MiMa and TASTy-MiMa with a script and a CI job, the release documents). Every budget of 17.6 met on a quiet machine (section 3); the full verification green with Scala 3.9.0 and 3.10.1 on Windows, on the JVM and in native images; the Linux CI run waits for the owner's push. Open for the owner: Q-C17 (the licence), the commit and the push, Reflection's publication, the release of 1.0.0 (section 5) |
@@ -118,7 +118,7 @@ above (RR-35, MiMa's class directory, the plugin's version constant), each fixed
 
 1. **Q-C17, the licence.** Open, on the working assumption MIT, as Reflection's (`LICENSE`, `ThisBuild / licenses`,
    the README's last line, E-C52). Needed before the release commit; another licence changes those three places.
-2. **The commit.** Part three (M10 to M14) is in the working tree after `3dbea7c`; nothing of it is committed.
+2. **Committed, not pushed.** Part three (M10 to M14) is committed in `44e69f4` on `master`, after `3dbea7c`; the owner pushes (item 4).
 3. **Publish Reflection `ac44447` or later into the local Ivy repository**, or move this build to Reflection 1.0.0 from
    Maven Central (`docs/release.md` section 3). The owner's Ivy repository still holds `f40e476`; since part three the
    plugin and the validator also need Reflection 1.0's `SourcePositions` and the API its `@proxiedConstructor`.

@@ -158,8 +158,8 @@ left for later are built and committed with M9 (E-C48): a container lifecycle ev
 `IllegalStateException` outside the notification of its observers (S §23.6), and bean metadata is found through
 `Instance` (S §5.5.8); 190 conformance checks, verified with Scala 3.9.0 and 3.10.1, the bootstrap unchanged against
 M9. The owner decided Q-C11 and Q-C16 on 2026-12-04 as recommended (E-C7, draft 0.31), committed in `3dbea7c`.
-Part three of phase C5 (18.8: M10 to M14, E-C49 to E-C53) is built against Reflection's 1.0 freeze `ac44447`, in the
-working tree until the owner asks for a commit: Reflection 1.0 consumed (M10), source positions in diagnostics (M11),
+Part three of phase C5 (18.8: M10 to M14, E-C49 to E-C53) is built against Reflection's 1.0 freeze `ac44447` and
+committed in `44e69f4`: Reflection 1.0 consumed (M10), source positions in diagnostics (M11),
 RR-28, RR-30, RR-29 and RR-5 put to use (M12), the release preparation (M13: version `1.0.0-SNAPSHOT`, MiMa and
 TASTy-MiMa, `docs/release.md`, `docs/compatibility.md`), the close (M14: the budgets of 17.6, the full verification with
 Scala 3.9.0 and 3.10.1, `docs/phase-c5/report-part-three.md`). Phase C5 is built. What remains is the owner's: Q-C17
