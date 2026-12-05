@@ -1,0 +1,79 @@
+# Releasing Scala EE CDI
+
+For the owner: the steps that publish a release to Maven Central (architecture document 18.8, part three, M13). The
+build is prepared; nothing in it publishes by itself, and nothing here runs without the owner's credentials. No session
+of the project has published, uploaded or tagged anything.
+
+## 1. What the build already has
+
+| Item | Where |
+|---|---|
+| Version `1.0.0-SNAPSHOT`, one version for every artifact and the plugin, until the release commit sets `1.0.0` | `version.sbt` |
+| POM metadata: description, home page, SCM (`https://github.com/anjunar/scala-ee-cdi`), developer (`anjunar`, the repository's `git config user.name`, no e-mail address), licence, `versionScheme := "early-semver"` | `build.sbt`, `ThisBuild / ...` |
+| Signing: `sbt-pgp` 2.4.0 (`publishSigned`) | `project/plugins.sbt` |
+| Central Portal: `publishTo` is sbt's `localStaging` for releases and Central's snapshot repository for snapshots; sbt 2's `sonaUpload` and `sonaRelease` upload the staged bundle | `build.sbt` |
+| The published artifacts and one command for all of them: `publishAllLocal`, `publishAllSigned` | `publishedProjects` in `build.sbt`: annotation and API for the JVM, Scala.js and Scala Native, runtime, validator, test kit, plugin |
+| The compatibility baselines (1.0.0) and their check | `project/compatibility-baselines.txt`, `scripts/verify-compatibility.sh`, [compatibility.md](compatibility.md) |
+
+## 2. What only the owner can do, once
+
+1. **The licence (Q-C17).** The build proceeds on the working assumption MIT, as Scala EE Reflection's (the file
+   `LICENSE`, `ThisBuild / licenses := List(License.MIT)`, the README's last line). Maven Central rejects a POM without
+   a licence. Confirm it, or name another before the release commit.
+2. **The namespace.** `com.anjunar` in the Central Portal, as for Scala EE Reflection: registered and verified once for
+   both.
+3. **Credentials and a signing key**, as for Scala EE Reflection: a user token of the Central Portal as
+   `SONATYPE_USERNAME` and `SONATYPE_PASSWORD` (never committed), and a GPG key whose public part is on a key server.
+
+## 3. Before the release: Scala EE Reflection 1.0.0 on Maven Central
+
+A release must not depend on a snapshot. Once Reflection 1.0.0 is published:
+
+1. `build.sbt`: `val reflectionRelease = "1.0.0"`; `project/plugins.sbt`: `sbt-scala-ee-reflection` `1.0.0`.
+2. `.github/workflows/ci.yml`: the step that publishes Reflection from a clone is no longer needed; Coursier resolves
+   1.0.0 from Maven Central.
+3. The full verification (`scripts/verify-ap0.sh --native`, with Scala 3.9.0 and 3.10.1) and CI green.
+
+## 4. Releasing 1.0.0
+
+**The release commit**, on `master`, when the owner asks for it:
+
+1. `version.sbt`: `ThisBuild / version := "1.0.0"`; the fallback version of `samples/hello/project/plugins.sbt` to
+   `1.0.0`; the README's status line; `CHANGELOG.md`'s heading `1.0.0` with the date.
+2. `scripts/verify-compatibility.sh`: passes against the last commit ("no released baseline yet").
+3. Commit as "Release 1.0.0" and tag that commit `v1.0.0` (annotated). From then on the compatibility check builds its
+   baseline from this tag.
+4. The next commit sets `version.sbt` to the next snapshot, `1.0.1-SNAPSHOT` (or `1.1.0-SNAPSHOT`), and the sample's
+   fallback with it.
+
+**Publishing** (the owner): check out the tag `v1.0.0`, then
+
+```powershell
+sbt --server -batch clean publishAllSigned
+```
+
+The bundle is in sbt's local staging directory (`target/sona-staging`): every artifact with `.jar`, `-sources.jar`,
+`-javadoc.jar`, `.pom` and an `.asc` per file; the POM with licence, SCM and developer. Then
+
+```powershell
+sbt --server -batch sonaUpload
+```
+
+uploads it for a manual release in the Portal's web interface (`sonaRelease` releases it at once). Afterwards:
+
+1. When the artifacts are on Maven Central (up to an hour), check them as a user would: copy `samples/hello` into an
+   empty directory and run `sbt -Dplugin.version=1.0.0 run` there with an empty Coursier cache.
+2. `scripts/verify-compatibility.sh --use-published` resolves the baseline from Central.
+
+## 5. Later releases
+
+* Patch or minor: the same steps; `scripts/verify-compatibility.sh` must pass against every baseline, or the release is
+  a major one. Once published, its version is added to `project/compatibility-baselines.txt`.
+* Major: the list in `project/compatibility-baselines.txt` is replaced with the new major's first release once it is
+  published.
+* `CHANGELOG.md` gets a section per release before the tag.
+
+## 6. What the sessions did not do
+
+No upload, no `publishSigned` with a real key, no tag, no push, no change to the Central namespace or to Scala EE
+Reflection's repository.

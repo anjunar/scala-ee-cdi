@@ -110,10 +110,11 @@ S 9.5, Q-C15 ok self-invocation on an S4 instance is intercepted, the constructo
 S 9.1, 9.5 ok a parameterless def is intercepted, a final method is not: (calc,7,Vector(outer label(), inner#1 label))
 S ADR-C17, Interceptors 2.2 §2.2 ok each intercepted instance has interceptor instances of its own: (3,3,Vector(outer add(1,2), inner#2 add, outer add(1,2), inner#1 add))
 S 9.1 ok a final class is intercepted through a delegating proxy over its trait; calls inside it are not: (quote 20,false,Vector(outer quote(2), inner#1 quote))
+S §3.1.1, 9.1, RR-28 ok a bean constructed through an @Inject secondary constructor is its own S4 subclass; self-invocation is intercepted: (Vector(Engine created),till-101/till-102,Vector(outer ringTwice(1), inner#1 ringTwice, outer ring(1), inner#1 ring, outer ring(2), inner#1 ring))
 S Interceptors 2.2 §2.5, 9.1 ok through a client proxy an interceptor proceeds not at all, twice, or with other arguments: (from interceptor,2,4,changed)
 S §2.8.1.3, Interceptors 2.2 §3.2, 9.1 ok a stereotype's binding intercepts application calls; a binding member selects the interceptor: (6,gold:g,s,Vector(outer mul(2,3), inner#1 mul, outer gold(), inner#1 gold, outer silver(), inner#1 silver))
 S §6.5.2.1, 9.1 ok @ActivateRequestContext on a method application code calls: a request per call, none outside: (hello w from #1,hello v from #2,ContextNotActiveException)
-S 9.1, 12.4 ok the deployment report names how each intercepted bean is intercepted: (Vector(),Vector(Calculator intercepted by its subclass, FinalPricing intercepted through a trait proxy [Pricing], Flaky @ApplicationScoped class proxy [Flaky] intercepted by its subclass))
+S 9.1, 12.4 ok the deployment report names how each intercepted bean is intercepted: (Vector(),Vector(Calculator intercepted by its subclass, FinalPricing intercepted through a trait proxy [Pricing], Flaky @ApplicationScoped class proxy [Flaky] intercepted by its subclass, Till intercepted by its subclass))
 S §5.2.4 ok a bounded wildcard: the actual argument within its upper bound: List(AnimalCrate, DogCrate)
 S §5.2.4 ok a bounded wildcard: the actual argument within its lower bound: List(AnimalCrate, DogCrate)
 S §5.2.4 ok an unbounded wildcard accepts every argument: 4
@@ -141,7 +142,7 @@ S §20.2, §20.4, 9.4 ok on an S4 instance the interceptors run first, then the 
 S §20.4, Q-C15 ok self-invocation inside the class's own method is intercepted and decorated again: (18,Vector(outer twice(3), inner#1 twice, outer count(3), inner#1 count, doubling 3, outer count(8), inner#1 count, doubling 8))
 S §20.3.1 ok a decorator applies where its delegate type accepts a bean type: an actual argument only itself, a variable every argument: ([<string a>],<int 1>)
 S §20.3 ok the delegate's qualifiers select the beans a decorator applies to: (HEY x!,hello y from plain)
-S 9.4, 12.4 ok the deployment report names each decorated bean's decorators and how they apply: (Vector(),Vector(PlainGreeting decorated by Shouting, Polite through a trait proxy [Greeting], SharedGreeting @ApplicationScoped class proxy [SharedGreeting] decorated by Shouting, Polite through its subclass, TracedCounter intercepted by its subclass decorated by Doubling))
+S 9.4, 12.4 ok the deployment report names each decorated bean's decorators and how they apply: (Vector(),Vector(PlainGreeting decorated by Shouting, Polite through a trait proxy [Greeting], SharedGreeting @ApplicationScoped trait proxy [Greeting] decorated by Shouting, Polite through a trait proxy [Greeting], TracedCounter intercepted by its subclass decorated by Doubling))
 S §23.8, 9.6 ok a producer wraps an instance it created: configure() adds a binding, each call runs the interceptors, then the instance's member: (6,Vector(one configurator true, a factory per injection point true, second call: IllegalStateException, outer rate(2), inner#1 rate))
 S §23.8, 9.6 ok a binding configure() adds to one member applies to that member only; the instance's own calls are not intercepted: (gold:tariff 9,flat,Vector(outer label(3), inner#1 label, outer zone(), inner#1 zone))
 S §23.8, §6.4.2, ADR-C17 ok a @Dependent product has interceptor instances of its own, destroyed with it: ((5,10,Vector(meter#1 rate on FlatTariff, meter#2 rate on FlatTariff)),Vector(probe#1 destroyed))
@@ -245,6 +246,7 @@ N C204 ok bounded wildcard against a refined type argument, which Reflection's c
 N C205 ok normal-scoped final class injected through its class, its client proxy implements its trait (S §3.10) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205ClassClient(store)
 N C205 ok normal-scoped class with neither a trait nor a class proxy, injected (S §3.10) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205UnproxyableClient(u)
 N C205 ok @Dependent final class intercepted through its trait, injected through its class (9.1) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205WrappedClient(w)
+N C205 ok normal-scoped decorated class without interceptors, injected through its class (9.4, RR-30) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205DecoratedClient(shared)
 N C206 ok decorated method that is final in a class decorated through its intercepted subclass (S §20.3) bootstrap=[C206] validate=[C206] subject=com.anjunar.scalaee.cdi.tests.negative.C206FinalDecorated
 N C207 ok InterceptionFactory of a trait no module registered a proxy for (9.6, RR-33) bootstrap=[C207] validate=[C207] subject=com.anjunar.scalaee.cdi.tests.negative.C207NoShape.make(factory)
 N C208 ok invoker for a constructor (S §10.1) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.<init>
@@ -265,4 +267,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=190 failed=0 negative=72 failed=0 testkit=5 failed=0
+T summary conformance=191 failed=0 negative=73 failed=0 testkit=5 failed=0

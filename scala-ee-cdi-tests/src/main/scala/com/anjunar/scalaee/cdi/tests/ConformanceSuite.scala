@@ -750,6 +750,16 @@ object ConformanceSuite:
         ("quote 20", false, Vector("outer quote(2)", "inner#1 quote")))
     }
 
+    TraceInner.serials.set(0)
+    deploy("Till", "Engine", "TraceOuter", "TraceInner")() { c =>
+      val till         = c.select[Till].get
+      val construction = Log.take()
+      check("§3.1.1, 9.1, RR-28", "a bean constructed through an @Inject secondary constructor is its own S4 subclass; self-invocation is intercepted",
+        (construction, till.ringTwice(1), Log.take()),
+        (Vector("Engine created"), "till-101/till-102",
+          Vector("outer ringTwice(1)", "inner#1 ringTwice", "outer ring(1)", "inner#1 ring", "outer ring(2)", "inner#1 ring")))
+    }
+
     deploy("Flaky", "RetryInterceptor")() { c =>
       val flaky = c.select[Flaky].get
       check("Interceptors 2.2 §2.5, 9.1", "through a client proxy an interceptor proceeds not at all, twice, or with other arguments",
@@ -773,7 +783,7 @@ object ConformanceSuite:
     }
 
     locally {
-      val selected = Seq("Calculator", "PricingClient", "FinalPricing", "Flaky", "TraceOuter", "TraceInner", "RetryInterceptor")
+      val selected = Seq("Calculator", "Till", "Engine", "PricingClient", "FinalPricing", "Flaky", "TraceOuter", "TraceInner", "RetryInterceptor")
       val report   = Validation.runSelected(Level.Deployment, selected.map(descriptor), Seq.empty)
       val lines = report.beans.filter(_.contains(" intercepted ")).map { line =>
         val id = line.split(' ').dropWhile(w => !w.startsWith("com.")).head
@@ -786,7 +796,8 @@ object ConformanceSuite:
           Seq(
             "Calculator intercepted by its subclass",
             "FinalPricing intercepted through a trait proxy [Pricing]",
-            "Flaky @ApplicationScoped class proxy [Flaky] intercepted by its subclass"
+            "Flaky @ApplicationScoped class proxy [Flaky] intercepted by its subclass",
+            "Till intercepted by its subclass"
           )
         ))
     }
@@ -939,7 +950,7 @@ object ConformanceSuite:
       check("9.4, 12.4", "the deployment report names each decorated bean's decorators and how they apply",
         (report.diagnostics.map(_.code), lines),
         (Vector(), Vector("PlainGreeting decorated by Shouting, Polite through a trait proxy [Greeting]",
-          "SharedGreeting @ApplicationScoped class proxy [SharedGreeting] decorated by Shouting, Polite through its subclass", "TracedCounter intercepted by its subclass decorated by Doubling")))
+          "SharedGreeting @ApplicationScoped trait proxy [Greeting] decorated by Shouting, Polite through a trait proxy [Greeting]", "TracedCounter intercepted by its subclass decorated by Doubling")))
     }
 
     // ---- Phase C3 M3: InterceptionFactory (9.6, S §23.8)

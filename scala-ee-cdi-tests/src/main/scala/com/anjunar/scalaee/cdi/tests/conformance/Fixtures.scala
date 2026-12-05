@@ -714,6 +714,15 @@ object TraceInner:
   final def seven(): Int          = 7
   @PostConstruct def init(): Unit = Log.add("init " + add(2, 2))
 
+/** Constructed through an `@Inject` secondary constructor, its primary one private: Reflection's subclass (S4) calls the
+  * constructor `@Inject` chooses, through `@proxiedConstructor` (RR-28), so the instance is intercepted by its subclass
+  * and self-invocation is intercepted (Q-C15).
+  */
+@Traced @Dependent class Till private (prefix: String, start: Int):
+  @Inject def this(engine: Engine) = this("till-", 100)
+  def ring(n: Int): String      = prefix + (start + n)
+  def ringTwice(n: Int): String = ring(n) + "/" + ring(n + 1)
+
 /** A final class behind a trait: intercepted through a delegating proxy over `Pricing` with the instance as its fixed
   * target (9.1); calls inside the instance are not intercepted.
   */
@@ -890,8 +899,8 @@ final class Polite(@Delegate greeting: Greeting, @Decorated decorated: Bean[?]) 
 object Polite:
   val serials = java.util.concurrent.atomic.AtomicInteger()
 
-/** A normal-scoped bean requests its class forms (RR-30), so it is decorated through its intercepted subclass, behind its
-  * client proxy.
+/** A normal-scoped bean asks for the delegating form only (RR-30): no interceptor binds it, so it has no intercepted
+  * subclass and is decorated through a proxy over its trait, behind a client proxy over the same trait (9.4).
   */
 @ApplicationScoped class SharedGreeting extends Greeting:
   def greet(who: String): String = "hi " + who

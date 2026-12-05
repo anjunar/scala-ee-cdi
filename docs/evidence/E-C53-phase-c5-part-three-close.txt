@@ -1,0 +1,90 @@
+E-C53, 2026-12-05, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1. Scala EE
+Reflection 1.0.0-SNAPSHOT from master ac44447 in the private Ivy home of E-C49; the owner's ~/.ivy2/local was left
+unchanged.
+
+What: part three of phase C5, milestone M14, the close (architecture document 18.8): the budgets of 17.6 measured with
+the state of M10 to M13, alternately against M9's images (E-C47) and, on the JVM, against M9's code (E-C48's class
+path); cdiValidate cold and on a cache hit; the full verification with Scala 3.9.0 (E-C52 section 9) and 3.10.1.
+
+== 1. Setup ==
+<S>/c5m14/measure.sh (the pattern of E-C48's script): a fresh SBT_LOCAL_CACHE, sbt "ap0Synth/writeClasspath" (34 s);
+  native-image.cmd -cp <cp> -J-Xmx8g --exact-reachability-metadata -o target/native/synth synth.Measure      (49 s)
+  native-image.cmd ... --initialize-at-build-time=com.anjunar.scalaee,scala,synth -o target/native/synth-prepared (50 s)
+  10,167 types, 9,869 fields, 45,999 methods reachable without the opt-in (E-C48: 10,161, 9,868, 45,993);
+  10,075 types, 9,490 fields, 43,864 methods with it.
+  executables: synth-m14run.exe 24,838,144 bytes (M9 24,842,240; E-C48 24,883,200)
+               synth-m14prep.exe 31,543,296 bytes (M9 31,494,144; E-C48 31,514,624)
+M9's images (synth-m9run.exe, synth-m9prep.exe of E-C47) and M9's JVM class path (E-C48's <S>/c5gaps/m9src, built
+against Reflection a5ecf08) were kept in the scratchpad. The script waited for three probes in a row below 10 % load and
+no native-image process before each series (load 8 % before the budget series, 4 % after it).
+
+== 2. The budget series (scripts/measure-synth.sh, five processes each, medians) ==
+  native   bootstrap-cold-incl-registry-ms median=19.4 runs=[18.9 18.9 19.4 19.7 20.3]   (registry 2.7, cold 16.8)
+           first-event-to-100-observers-ms 18.1; heap-after-bootstrap-mb 6.0; bootstrap-warm-median-ms 5.1
+  prepared bootstrap-cold-incl-registry-ms median=0.4 runs=[0.4 0.4 0.4 0.4 0.5]; warm 4.7 ms; heap 0.0 MB
+  jvm      bootstrap-cold-incl-registry-ms median=662.2 runs=[650.9 655.2 662.2 694.9 695.1]  (registry 124.7)
+           bootstrap-warm-median-ms 15.3; heap-after-bootstrap-mb 10.6
+Budgets (17.6): 750 ms cold JVM, 100 ms warm, 20 ms native, 1 ms native with the opt-in of ADR-C18: met.
+
+== 3. Alternately with M9's images (21 rounds each, bootstrap-cold-incl-registry-ms sorted) ==
+  M14 first in each pair:
+  M14 [18.6 18.7 18.8 18.8 18.8 18.8 18.9 19.0 19.0 19.0 19.1 19.1 19.1 19.2 19.3 19.4 19.6 19.7 20.1 20.2 20.6] median=19.1
+  M9  [19.0 19.1 19.1 19.3 19.4 19.4 19.4 19.5 19.5 19.6 19.6 19.6 19.6 19.6 19.7 19.7 19.7 20.1 20.1 20.2 20.6] median=19.6
+     bootstrap-cold-ms 16.4 and 17.0; registry-ms 2.7 and 2.6
+  M9 first in each pair:
+  M9  [19.0 19.0 19.2 19.2 19.4 19.4 19.5 19.5 19.5 19.5 19.6 19.6 19.7 19.7 19.8 19.9 20.0 20.1 20.4 20.9 21.4] median=19.6
+  M14 [18.6 18.7 18.7 18.8 19.0 19.0 19.1 19.1 19.1 19.2 19.3 19.3 19.5 19.6 19.6 19.7 19.7 19.7 19.8 20.3 21.8] median=19.3
+     bootstrap-cold-ms 17.0 and 16.6; registry-ms 2.6 and 2.6
+  With the opt-in, M14 first: M14 0.4 (eighteen times, 0.5 twice, 0.6 once), M9 0.4 (fifteen times, 0.5 four times, 0.6
+  twice).
+The registry is unchanged (2.6 to 2.7 ms: Reflection 1.0 costs nothing there); the container's cold bootstrap is 0.4 to
+0.6 ms shorter than M9's, in both orders.
+
+== 4. The cold JVM alternately with M9's code (15 rounds each, java -cp <cp> synth.Measure) ==
+  After a quiet-machine wait (load 17 % after the native alternations, then three quiet probes; 11 % after):
+  M14 first: M14 [657.1 ... 819.0] median=676.0; M9 [675.2 ... 786.5] median=696.8
+             registry-ms 126.5 and 127.5; bootstrap-cold-ms 547.1 and 570.6
+  M9 first:  M9  [664.9 ... 832.1] median=704.0; M14 [663.8 ... 778.2] median=702.6
+             registry-ms 128.4 and 130.0; bootstrap-cold-ms 575.6 and 571.4
+Within the spread, the first order 20 ms in M14's favour, the second equal: no cost of part three on the cold JVM.
+
+== 5. cdiValidate of ap0/synth (budget 4 of 17.6) ==
+A fresh action cache: "cdiValidate[ap0-synth]: forked JVM in 767 ms, exit 0", "summary level=application beans=1110
+errors=0 warnings=0 bootstrap-ms=584" (E-C47: 775 ms, 605). Again with the same cache and -Dsbt.task.timings=true:
+  first, at 28 % load at the end of the script:  ap0Synth / cdiValidation 41 ms, ap0Synth / cdiValidate 5 ms; the whole
+                                                 command 6,960 ms (E-C47: 27 and 3 ms, 2,796 ms)
+  repeated twice at 20 to 23 % load:             cdiValidation 30 and 26 ms, cdiValidate 5 and 4 ms; 6,592 and 6,066 ms
+Budgets 5 s and 0.5 s: met. The whole command took 2.2 to 2.5 times E-C47's, in sbt's and Reflection's tasks of the
+module (`ap0Synth / Compile / packageBin` 1,340 to 1,560 ms against 539, `Reflect / reflectionGenerate` 546 to 770 ms
+against 249), not in the validation. To tell the code from the day, cache hits alternately with M9's code (E-C48's
+<S>/c5gaps/m9src, its own fresh cache, its cold run "forked JVM in 942 ms"), load 7 % before and after:
+  M14  6,208  6,474  6,535 ms total; packageBin 1,478 1,396 1,262 ms; reflectionGenerate 478 562 612 ms;
+       cdiValidation 27 26 34 ms
+  M9   7,740  7,417  6,777 ms total; packageBin 1,569 1,642 1,438 ms; reflectionGenerate 827 741 561 ms;
+       cdiValidation 261 214 163 ms
+On the same day M9's code takes as long or longer: E-C47's 2.8 s were that day's, and part three, Reflection 1.0 among
+it, costs a cache hit nothing.
+
+== 6. The full verification ==
+Scala 3.9.0: E-C52 section 9 (exit 0 in 644 s, the state measured here; nothing but documents changed after it).
+Scala 3.10.1: SCALA_EE_SCALA_VERSION=3.10.1 SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native
+  "verify-ap0: every check passed (with the native image)", exit 0 in 405 s: 82 lines on the JVM; classes=426
+  forbidden=0; the deployment report byte-identical, 29 lines; RR-5 (Annotated) 82 lines; T summary conformance=191
+  negative=73 testkit=5, none failed; the scripted tests left out by the script (the plugin and the published
+  artifacts are built with Scala 3.9.0, as in E-C47); 33 lines identical on the JVM, Node.js and natively; the API
+  listings 7, 481 and 24 lines as recorded; native 82 lines, with the opt-in of ADR-C18 82 lines; native test suites
+  270 lines.
+
+== 7. Findings ==
+F1 Every budget of 17.6 is met with the state of part three: cold JVM 662.2 ms (750), warm 15.3 ms (100), native
+   19.4 ms (20), with the opt-in 0.4 ms (1), cdiValidate 767 ms cold (5 s) and 30 to 35 ms for the task on a cache hit
+   (0.5 s).
+F2 The native run-time bootstrap is 0.3 to 0.5 ms faster than M9's in both orders of the alternation (19.1 against
+   19.6 ms, 19.3 against 19.6 ms), in the container's bootstrap, not in the registry. Part three changed which proxies a
+   class requests (RR-30: no S4 for a normal-scoped class without an interceptor binding) and Reflection 1.0 decodes a
+   descriptor per class on first member access; which of the two gives the 0.5 ms was not separated, since both are
+   kept.
+F3 Reflection 1.0 costs nothing measurable in the registry (2.6 to 2.7 ms natively, 124 to 130 ms on the JVM, as with
+   a5ecf08) and nothing on a cdiValidate cache hit.
+F4 A single cache-hit measurement of the whole sbt command is no measurement of a change: it moved by a factor of 2.5
+   between days with the same code; the alternation is (as E-C48 F5 found for the cold JVM).

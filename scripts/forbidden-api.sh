@@ -11,13 +11,15 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 out="$root/target/out/jvm/scala-${SCALA_EE_SCALA_VERSION:-3.9.0}"
+# The version of this build's artifacts, from version.sbt.
+version="$(sed -n 's/.*version *:= *"\([^"]*\)".*/\1/p' "$root/version.sbt")"
 if [ "$#" -gt 0 ]; then jars=("$@"); else
   jars=(
-    "$out/scala-ee-annotation/scala-ee-annotation_3-0.1.0-SNAPSHOT.jar"
-    "$out/scala-ee-cdi-api/scala-ee-cdi-api_3-0.1.0-SNAPSHOT.jar"
-    "$out/scala-ee-cdi-runtime/scala-ee-cdi-runtime_3-0.1.0-SNAPSHOT.jar"
-    "$out/scala-ee-cdi-validator/scala-ee-cdi-validator_3-0.1.0-SNAPSHOT.jar"
-    "$out/scala-ee-cdi-testkit/scala-ee-cdi-testkit_3-0.1.0-SNAPSHOT.jar"
+    "$out/scala-ee-annotation/scala-ee-annotation_3-$version.jar"
+    "$out/scala-ee-cdi-api/scala-ee-cdi-api_3-$version.jar"
+    "$out/scala-ee-cdi-runtime/scala-ee-cdi-runtime_3-$version.jar"
+    "$out/scala-ee-cdi-validator/scala-ee-cdi-validator_3-$version.jar"
+    "$out/scala-ee-cdi-testkit/scala-ee-cdi-testkit_3-$version.jar"
   )
 fi
 

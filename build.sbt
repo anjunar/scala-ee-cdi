@@ -20,14 +20,101 @@ import xsbti.HashedVirtualFileRef
 
 // Scala 3.9 LTS; SCALA_EE_SCALA_VERSION selects another version (the Next release, 18.2), as Reflection's build does. The sbt plugin
 // is always built with 3.9.0, the Scala version of sbt 2.1's metabuild.
-val scalaV = sys.env.getOrElse("SCALA_EE_SCALA_VERSION", "3.9.0")
+val scalaV = sys.env.get("SCALA_EE_SCALA_VERSION").map(_.trim).filter(_.nonEmpty).getOrElse("3.9.0")
 
 ThisBuild / scalaVersion := scalaV
 ThisBuild / organization := "com.anjunar"
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-unchecked")
 
+// Phase C5, part three, M13 (18.8, 12.1; docs/release.md): the metadata of the published POMs, from what the repository
+// records: its address on GitHub (the git remote) and its author (git config user.name), as Reflection's POMs carry them;
+// no e-mail address is published. The licence is Q-C17's working assumption, MIT as Reflection's (16.4): Maven Central
+// requires one, and the decision is the owner's.
+ThisBuild / description   := "Scala EE CDI: a dependency-injection container for Scala 3 with the concepts of CDI 4.1."
+ThisBuild / homepage      := Some(uri("https://github.com/anjunar/scala-ee-cdi"))
+ThisBuild / scmInfo       := Some(ScmInfo(uri("https://github.com/anjunar/scala-ee-cdi"), "scm:git:https://github.com/anjunar/scala-ee-cdi.git"))
+ThisBuild / developers    := List(Developer("anjunar", "Patrick Bittner", "", uri("https://github.com/anjunar")))
+ThisBuild / licenses      := List(License.MIT)
+// Semantic versioning from 1.0.0 on (docs/compatibility.md).
+ThisBuild / versionScheme := Some("early-semver")
+// Maven Central through sbt's own Central Portal support, as Reflection publishes: `publishSigned` stages into a local
+// directory, `sonaUpload` or `sonaRelease` uploads the bundle with the owner's credentials. Snapshots go to Central's
+// snapshot repository. Nothing here runs without the owner.
+ThisBuild / publishTo := {
+  if (isSnapshot.value) Some("central-snapshots" at "https://central.sonatype.com/repository/maven-snapshots/")
+  else localStaging.value
+}
+
+// The published artifacts (12.1): annotation and API for the JVM, Scala.js and Scala Native, the container, the
+// validator, the test kit and the sbt plugin. `publishAllLocal` and `publishAllSigned` publish all of them (docs/release.md).
+lazy val publishedProjects = Seq(
+  "annotation", "annotationJS", "annotationNative", "api", "apiJS", "apiNative",
+  "runtime", "validator", "testkit", "sbtScalaEeCdi"
+)
+addCommandAlias("publishAllLocal", publishedProjects.map(_ + "/publishLocal").mkString(";", ";", ""))
+addCommandAlias("publishAllSigned", publishedProjects.map(_ + "/publishSigned").mkString(";", ";", ""))
+
+// Compatibility (docs/compatibility.md): every published version of project/compatibility-baselines.txt is a baseline
+// that later releases stay binary (MiMa) and TASTy (TASTy-MiMa) compatible with, until a major release. Until 1.0.0 is
+// published, scripts/verify-compatibility.sh publishes the baseline from a commit into a scratch Ivy home. Checked are the
+// libraries an application or extension compiles against, annotation, API and test kit, and the plugin; the container
+// and the validator are no API (an application reaches the container through `SeContainerInitializer` and the API's
+// service lookup, the plugin runs the validator of its own release).
+def compatibilityBaselines(root: File): Seq[String] =
+  IO.readLines(root / "project" / "compatibility-baselines.txt").map(_.trim).filter(l => l.nonEmpty && !l.startsWith("#"))
+
+// The code Reflection generates into a described module, its metadata classes (`C$$Reflection`) and its module class
+// (`com.anjunar.scalaee.reflection.generated.<module>.Module`), is Reflection's ABI, not this build's API: no caller
+// refers to it, and Reflection's ABI version governs its compatibility (its 5.4, ABI 4), so the checks leave it out.
+val generatedCode = Seq("*$$Reflection*", "com.anjunar.scalaee.reflection.generated.*")
+
+/** MiMa and TASTy-MiMa of a JVM row or the plugin against every baseline; `artifact` names the published module. */
+def compatibilitySettings(artifact: (String, String) => String): Seq[Setting[?]] = TastyMima.settings ++ Seq(
+  mimaPreviousArtifacts := compatibilityBaselines((ThisBuild / baseDirectory).value)
+    .map(v => organization.value % artifact(moduleName.value, scalaBinaryVersion.value) % v).toSet,
+  // MiMa compares the JAR, what is published, as TASTy-MiMa does: Reflection's pass writes its generated classes into a
+  // class directory of its own, which MiMa's default, `Compile / classDirectory`, does not hold (E-C52).
+  mimaCurrentClassfiles := Def.uncached(fileConverter.value.toPath((Compile / packageBin).value).toFile),
+  mimaBinaryIssueFilters ++= generatedCode.map(com.typesafe.tools.mima.core.ProblemFilters.exclude[com.typesafe.tools.mima.core.Problem](_)),
+  TastyMima.tastyMiMaPreviousArtifacts := compatibilityBaselines((ThisBuild / baseDirectory).value)
+    .map(v => organization.value % artifact(moduleName.value, scalaBinaryVersion.value) % v).toSet,
+  TastyMima.tastyMiMaProblemFilters := generatedCode
+)
+
+/** TASTy-MiMa of a Scala.js row: the TASTy of the published `<name>_sjs1_3`. MiMa runs on the JVM rows, whose class files
+  * come from the same shared sources; the Scala Native rows are not checked, as in Reflection's build.
+  */
+lazy val jsCompatibilitySettings: Seq[Setting[?]] = TastyMima.settings ++ Seq(
+  TastyMima.tastyMiMaPreviousArtifacts := compatibilityBaselines((ThisBuild / baseDirectory).value)
+    .map(v => organization.value % (moduleName.value + "_sjs1_" + scalaBinaryVersion.value) % v).toSet,
+  TastyMima.tastyMiMaProblemFilters := generatedCode
+)
+
+/** The TASTy files of Reflection's generated metadata classes kept in the JAR of a library that the checks compare.
+  * Reflection's plugin leaves them out (its Q-18, 37 % of a described module's JAR), but the generated class files keep
+  * their TASTy attribute, and MiMa, which reads the TASTy a class file names, fails on a JAR without it
+  * (`NoSuchFileException: .../Priority$$Reflection.tasty`, E-C52; RR-35). The three libraries describe only their
+  * annotation classes and the test kit's extension (reflectionScope Annotated): the files add 5, 68 and 2 KB compressed
+  * to the JARs of annotation, API and test kit (the API's 420 KB, 16 %), and nothing of them reaches a native image.
+  */
+lazy val keepGeneratedTasty: Seq[Setting[?]] = Seq(
+  Compile / packageBin / mappings := Def.uncached {
+    val c     = fileConverter.value
+    val kept  = (Compile / packageBin / mappings).value
+    val paths = kept.map(_._2).toSet
+    val tasty = kept.collect {
+      case (file, path) if path.endsWith("$$Reflection.class") =>
+        val cls = c.toPath(file)
+        (cls.resolveSibling(cls.getFileName.toString.stripSuffix(".class") + ".tasty"), path.stripSuffix(".class") + ".tasty")
+    }.collect { case (file, path) if java.nio.file.Files.exists(file) && !paths(path) => (c.toVirtualFile(file): HashedVirtualFileRef, path) }
+    kept ++ tasty
+  }
+)
+
+lazy val jvmCompatibility = compatibilitySettings((name, binary) => name + "_" + binary)
+
 // The version of Scala EE Reflection this build consumes (the plugin's own version, project/plugins.sbt).
-val reflectionRelease = "0.1.0-SNAPSHOT"
+val reflectionRelease = "1.0.0-SNAPSHOT"
 
 lazy val root = project
   .in(file("."))
@@ -59,8 +146,9 @@ lazy val annotationMatrix = projectMatrix
     name            := "scala-ee-annotation",
     reflectionScope := ReflectionScope.Annotated
   )
-  .jvmPlatform(scalaVersions = Seq(scalaV))
-  .jsPlatform(scalaVersions = Seq(scalaV))
+  .settings(keepGeneratedTasty)
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = jvmCompatibility)
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = jsCompatibilitySettings)
   .nativePlatform(scalaVersions = Seq(scalaV))
 
 lazy val apiMatrix = projectMatrix
@@ -72,8 +160,9 @@ lazy val apiMatrix = projectMatrix
     name            := "scala-ee-cdi-api",
     reflectionScope := ReflectionScope.Annotated
   )
-  .jvmPlatform(scalaVersions = Seq(scalaV))
-  .jsPlatform(scalaVersions = Seq(scalaV))
+  .settings(keepGeneratedTasty)
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = jvmCompatibility)
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = jsCompatibilitySettings)
   .nativePlatform(scalaVersions = Seq(scalaV))
 
 // The JVM rows by project id, so that every other project refers to them as before the matrix.
@@ -212,6 +301,8 @@ lazy val testkit = project
     name            := "scala-ee-cdi-testkit",
     reflectionScope := ReflectionScope.Annotated
   )
+  .settings(jvmCompatibility)
+  .settings(keepGeneratedTasty)
 
 // The conformance and negative suites of phase C1 (12.1, 18.3, 18.4 M1): fixtures and one program, JVM and native image.
 // Its fixtures are broken on purpose, so it enables Reflection's plugin, not ScalaEeCdiPlugin: nothing validates the module as
@@ -255,16 +346,22 @@ lazy val sbtScalaEeCdi = project
     name := "sbt-scala-ee-cdi",
     scalaVersion := "3.9.0",
     addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % reflectionRelease),
+    // The plugin's POM has sbt as provided: the previous plugin's signatures name sbt's types, which the current class
+    // path holds (as in Reflection's build).
+    compatibilitySettings((name, _) => name + "_sbt2_3"),
+    TastyMima.tastyMiMaPreviousWithProvided := true,
     Compile / sourceGenerators += Def.task {
       val file = (Compile / sourceManaged).value / "PluginInfo.scala"
       IO.write(
         file,
         s"""package com.anjunar.scalaee.cdi.sbt
            |
-           |/** Generated by the build: the organisation and version in which the plugin resolves the container. */
-           |object PluginInfo:
-           |  final val organization = "${organization.value}"
-           |  final val version = "${version.value}"
+           |/** Generated by the build: the organisation and version in which the plugin resolves the container. Typed as
+           |  * `String`, not as constants, so that a new version changes no type the compatibility checks see (E-C52).
+           |  */
+           |private[sbt] object PluginInfo:
+           |  val organization: String = "${organization.value}"
+           |  val version: String = "${version.value}"
            |""".stripMargin
       )
       Seq(file)

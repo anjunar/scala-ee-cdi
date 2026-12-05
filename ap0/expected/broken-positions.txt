@@ -1,0 +1,6 @@
+C102 com.acme.broken.Factory.anything ap0/broken/src/main/scala/com/acme/broken/Broken.scala:27:17
+C103 com.acme.broken.Frozen.wheel ap0/broken/src/main/scala/com/acme/broken/Broken.scala:30:15
+C101 com.acme.broken.TwoDoors ap0/broken/src/main/scala/com/acme/broken/Broken.scala:22:18
+C202 com.acme.broken.Axle(wheel) ap0/broken/src/main/scala/com/acme/broken/Broken.scala:17:22
+C201 com.acme.broken.Car(engine) ap0/broken/src/main/scala/com/acme/broken/Broken.scala:12:21
+C203 com.acme.broken.Chicken ap0/broken/src/main/scala/com/acme/broken/Broken.scala:19:18

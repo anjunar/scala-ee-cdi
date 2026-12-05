@@ -6,7 +6,7 @@ $ exists out.txt
 > app/checkReport
 > app/checkShapes
 # The library's interceptor ran around the application's call of Billing.total (S4, 9.1); its decorator around
-# ListPricer.price (9.4).
+# ListPricer.price (9.4); Account's class proxy and AuditedLedger's subclass extend the library's Ledger (RR-29).
 > app/checkOut
 # A final class proxied through its trait, injected through its class: C205 at build time (S §3.10).
 -> broken/cdiValidate

@@ -326,7 +326,7 @@ private[runtime] final class ManagedInjectionTarget[T](bean: ManagedBean[T], hos
     val chains       = bean.interception
     val interceptors = chains.needed.map(i => i -> host.createInterceptor(i, cc)).toMap
     val decoration   = chains.decorators.map(ds => Decoration(ds, chains.mode == BusinessMode.Subclass, chains.intercepts))
-    // S4 (9.1): the instance is Reflection's generated subclass, constructed through the primary constructor, and runs
+    // S4 (9.1): the instance is Reflection's generated subclass, constructed through the bean constructor, and runs
     // the business chains bound to this instance's interceptors, and its decorators, itself.
     val construct: Seq[Any] => T = chains.mode match
       case BusinessMode.Subclass =>

@@ -1,0 +1,186 @@
+E-C52, 2026-12-05, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0. Scala EE Reflection
+1.0.0-SNAPSHOT from master ac44447 in the private Ivy home of E-C49; the owner's ~/.ivy2/local was left unchanged.
+Nothing was published outside scratch Ivy homes, signed with a real key, uploaded or tagged.
+
+What: part three of phase C5, milestone M13 (architecture document 18.8): the release preparation. The version, the POM
+metadata, the licence, signing and publishing, the compatibility checks with MiMa and TASTy-MiMa against 1.0.0, the
+release documents and a CI job.
+
+== 1. Version and publishing ==
+  version.sbt               1.0.0-SNAPSHOT (was 0.1.0-SNAPSHOT); one version for every artifact and the plugin
+  build.sbt, ThisBuild      description, homepage and scmInfo (https://github.com/anjunar/scala-ee-cdi), developers (id
+                            anjunar, the name of `git config user.name`, no e-mail address), licenses (section 2),
+                            versionScheme early-semver, publishTo: Central's snapshot repository for snapshots, sbt 2's
+                            localStaging for releases (sonaUpload, sonaRelease upload the staged bundle)
+  build.sbt                 publishedProjects: annotation, annotationJS, annotationNative, api, apiJS, apiNative, runtime,
+                            validator, testkit, sbtScalaEeCdi; the aliases publishAllLocal and publishAllSigned
+  project/plugins.sbt       sbt-mima-plugin 1.2.1, tasty-mima-interface 1.4.1, sbt-pgp 2.4.0 (Reflection's versions)
+  scripts/forbidden-api.sh  reads the version from version.sbt instead of naming 0.1.0-SNAPSHOT in the JAR names
+  samples/hello             the fallback version of its plugins.sbt 1.0.0-SNAPSHOT
+The POM, sbt api/makePom (target/out/jvm/scala-3.9.0/scala-ee-cdi-api/scala-ee-cdi-api_3-1.0.0-SNAPSHOT.pom):
+  <name>scala-ee-cdi-api</name> <description>Scala EE CDI: a dependency-injection container for Scala 3 with the
+  concepts of CDI 4.1.</description> <url>https://github.com/anjunar/scala-ee-cdi</url>
+  <scm><url>https://github.com/anjunar/scala-ee-cdi</url><connection>scm:git:https://github.com/anjunar/scala-ee-cdi.git
+  </connection></scm> <developers><developer><id>anjunar</id><name>Patrick Bittner</name>
+  <url>https://github.com/anjunar</url></developer></developers> <licenses><license><name>MIT</name>
+  <url>https://opensource.org/licenses/MIT</url><distribution>repo</distribution></license></licenses>
+  <properties><info.versionScheme>early-semver</info.versionScheme></properties>; dependencies scala-ee-annotation_3,
+  scala3-library_3 3.9.0, scala-ee-reflection-api_3, scala-ee-reflection-runtime_3 (runtime), all 1.0.0-SNAPSHOT but
+  Scala. The plugin's POM (sbt-scala-ee-cdi_sbt2_3) carries the same metadata and sbt 2.1.2 as provided.
+
+== 2. The licence: Q-C17 ==
+The repository had no licence; Maven Central rejects a POM without one. The choice is the owner's. Working assumption:
+MIT, as Scala EE Reflection's (its owner's choice of 2026-12-04, ac44447): LICENSE copied from Reflection (MIT,
+"Copyright (c) 2026 Patrick Bittner"), ThisBuild / licenses := List(License.MIT), the README's last line. Recorded as
+the open question Q-C17 (architecture document 16.4); docs/release.md, section 2, asks the owner to confirm it or name
+another before the release commit.
+
+== 3. The compatibility checks ==
+What is API (docs/compatibility.md, section 2): scala-ee-annotation and scala-ee-cdi-api (JVM rows: MiMa and TASTy-MiMa;
+Scala.js rows: TASTy-MiMa; the Scala Native rows come from the same sources and are not checked, as in Reflection's
+build), scala-ee-cdi-testkit and the plugin sbt-scala-ee-cdi (MiMa and TASTy-MiMa). scala-ee-cdi-runtime and
+scala-ee-cdi-validator are not: an application reaches the container through SeContainerInitializer and the API's
+provider lookup, and the plugin runs the validator of its own release.
+TASTy-MiMa: sbt-tasty-mima exists for sbt 1 only; project/TastyMima.scala is Reflection's port of its task to sbt 2
+(Reflection's project/TastyMima.scala at ac44447, read only), with a header of its own.
+Baselines: project/compatibility-baselines.txt, one version per line, now 1.0.0; build.sbt reads it for
+mimaPreviousArtifacts and tastyMiMaPreviousArtifacts.
+scripts/verify-compatibility.sh builds each baseline from the tag v<version>; until 1.0.0 is tagged, from the last commit
+("no released baseline yet", which proves the wiring, not a release's compatibility), with --baseline <ref> from another
+commit, with --baseline-dir <dir> from a directory; it exports the sources with git archive (no worktree, no branch),
+sets their version.sbt to the baseline's version, publishes every artifact (publishAllLocal) into a scratch Ivy home
+(Reflection's artifacts copied there first, read only), then runs the ten checks in one sbt process with that Ivy home.
+--use-published resolves the baselines from Maven Central once they are there.
+
+== 4. What the first runs found ==
+Run 1: "Revision cannot be empty". The script had exported SCALA_EE_SCALA_VERSION="" to clear the Next version, and
+build.sbt took the empty string for the Scala version. The script unsets the variable; build.sbt ignores an empty value.
+
+Run 2, MiMa on the annotation module:
+  [error] java.nio.file.NoSuchFileException: /com/anjunar/scalaee/annotation/Priority$$Reflection.tasty
+  ... at com.typesafe.tools.mima.core.ClassfileParser.parseTasty(ClassfileParser.scala:153)
+Reflection's plugin leaves the TASTy files of its generated metadata classes out of the JAR (its Q-18, decided
+2026-12-02, ScalaEeReflectionPlugin.scala line 292: "Nothing reads them"), but the class files keep their TASTy
+attribute, and MiMa reads the TASTy file a class file names (for Scala 3's visibility) and fails when the JAR does not
+hold it. MiMa cannot be run on any JAR of a module Reflection describes; a filter does not help, the parser fails
+before. Fix here: `keepGeneratedTasty` (build.sbt) puts the files back into the JARs of the three libraries that the
+checks compare, from the class directory, which keeps them. Their cost, measured on the JARs (unzip -lv):
+  scala-ee-annotation_3    3 files,   7,738 bytes,  5,043 compressed; JAR 19,846 bytes with them
+  scala-ee-cdi-api_3      39 files, 104,431 bytes, 67,874 compressed; JAR 420,169 bytes with them (16 %)
+  scala-ee-cdi-testkit_3   1 file,    3,433 bytes,  2,150 compressed; JAR 35,715 bytes with them
+Nothing of them reaches a native image (TASTy files are no classes and no registered resources). A new requirement on
+Reflection, RR-35 (architecture document 14): a JAR of a described module that MiMa can read, either without the TASTy
+attribute in generated class files whose TASTy it leaves out, or with a setting that keeps the files for a library that
+is checked for compatibility.
+
+Run 3, MiMa on the annotation module, against a baseline built from the working tree:
+  [error]  * class com.anjunar.scalaee.reflection.generated.com_anjunar_scala_ee_annotation.Module does not have a
+           correspondent in current version
+Both JARs hold the class. MiMa's current side is `Compile / classDirectory`, and Reflection's pass writes its generated
+classes into a class directory of its own, a product of the base configuration (Refl. 12.1, A-18), which the JAR holds
+and `Compile / classDirectory` does not; the `$$Reflection` classes were missing from the current side too, hidden by
+their filter. Fix: `mimaCurrentClassfiles` is the JAR, what is published, as TASTy-MiMa's port takes it; and Reflection's
+generated code, the metadata classes `*$$Reflection*` and the package `com.anjunar.scalaee.reflection.generated.*` (one
+module class per described module), is filtered from both checks: no caller refers to it, and Reflection's ABI version
+governs its compatibility (Refl. 5.4, ABI 4).
+In the same run TASTy-MiMa passed for annotation, API and test kit, and found in the plugin:
+  [error] * The symbol com.anjunar.scalaee.cdi.sbt.PluginInfo.version has an incompatible type in current version:
+          before: "1.0.0"; after: "1.0.0-SNAPSHOT"
+The generated object PluginInfo held the version as a constant (`final val version = "1.0.0"`), whose type is the literal:
+every release would have been incompatible with the one before, 1.0.1's plugin with 1.0.0's. PluginInfo is now
+`private[sbt]` with `val organization: String` and `val version: String`, generated so in build.sbt and in
+project/plugins.sbt (the metabuild's copy). The plugin's API is its keys and tasks (docs/compatibility.md).
+
+== 5. The positive run ==
+  rm -rf <S>/compat-pos; SBT_OPTS="-Xmx4g -Xss4M -Dsbt.ivy.home=<S>/ivy-10" COMPAT_DIR=<S>/compat-pos
+  scripts/verify-compatibility.sh --baseline-dir .                      exit 0 in 202 s
+  # verify-compatibility.sh, 2026-12-05T00:54:46: this checkout 3dbea7c, version 1.0.0-SNAPSHOT, Scala 3.9.0
+  # baselines (project/compatibility-baselines.txt): 1.0.0
+  # Scala EE Reflection's artifacts copied from <S>/ivy-10: 11 modules
+  # baseline 1.0.0 built from the directory /c/Users/Patrick/IdeaProjects/scala-ee-cdi (--baseline-dir)
+  # published baseline 1.0.0: 10 JARs
+  PASS the baseline 1.0.0 is in the scratch repository (10 JARs)
+  PASS annotation/mimaReportBinaryIssues
+  PASS api/mimaReportBinaryIssues
+  PASS testkit/mimaReportBinaryIssues
+  PASS sbtScalaEeCdi/mimaReportBinaryIssues
+  PASS annotation/tastyMiMaReportIssues
+  PASS api/tastyMiMaReportIssues
+  PASS testkit/tastyMiMaReportIssues
+  PASS sbtScalaEeCdi/tastyMiMaReportIssues
+  PASS annotationJS/tastyMiMaReportIssues
+  PASS apiJS/tastyMiMaReportIssues
+  # every check passed
+--baseline-dir . because the working tree is not committed (the owner commits); without it the script builds the
+baseline from HEAD (3dbea7c, version 0.1.0-SNAPSHOT's sources before part three), which is not what 1.0.0 will be.
+
+== 6. The negative run ==
+The baseline from a copy of the working tree (tar, target, .git, .idea and .bsp left out) with one file more,
+scala-ee-cdi-api/src/main/scala/com/anjunar/scalaee/cdi/spi/CompatibilityProbe.scala:
+  object CompatibilityProbe:
+    def answer: Int = 42
+so that the checked build has removed a public object of the API.
+  COMPAT_DIR=<S>/compat-neg scripts/verify-compatibility.sh --baseline-dir <S>/compat-neg-src      exit 1 in 188 s
+  PASS the baseline 1.0.0 is in the scratch repository (10 JARs)
+  [error] scala-ee-cdi-api: Failed binary compatibility check against com.anjunar:scala-ee-cdi-api_3:1.0.0! Found 2 potential problems
+  [error]  * class com.anjunar.scalaee.cdi.spi.CompatibilityProbe does not have a correspondent in current version
+  [error]  * object com.anjunar.scalaee.cdi.spi.CompatibilityProbe does not have a correspondent in current version
+  FAIL the compatibility checks
+  # 1 failed
+sbt stops at the first check that fails; TASTy-MiMa, run on its own against the same scratch Ivy home:
+  sbt api/tastyMiMaReportIssues; sbt apiJS/tastyMiMaReportIssues                                  exit 1, exit 1
+  [error] tastyMiMaReportIssues[api]: 1 TASTy incompatibilities with com.anjunar:scala-ee-cdi-api_3:1.0.0:
+  [error] * The class com.anjunar.scalaee.cdi.spi.CompatibilityProbe$ does not have a correspondant in current version
+  [error] tastyMiMaReportIssues[apiJS]: 1 TASTy incompatibilities with com.anjunar:scala-ee-cdi-api_sjs1_3:1.0.0:
+  [error] * The class com.anjunar.scalaee.cdi.spi.CompatibilityProbe$ does not have a correspondant in current version
+The script's summary now leaves the stack trace's lines out of the errors it repeats.
+
+== 7. CI ==
+.github/workflows/ci.yml, job `compatibility` (ubuntu-latest, 45 minutes): checks out this repository with its history
+and tags (fetch-depth 0, fetch-tags) and Reflection at REFLECTION_REF, GraalVM for JDK 25, sbt 2.1.2, publishes
+Reflection into the runner's Ivy repository as the ap0 job does, runs `REFLECTION_IVY_HOME="$HOME/.ivy2"
+scripts/verify-compatibility.sh` and uploads the summary and the logs. Until the tag v1.0.0 exists it compares with the
+pushed commit itself (the wiring); from the tag on, with the release. Not run: CI waits for the owner's push.
+
+== 8. The release documents ==
+  docs/release.md         what the build has; what only the owner can do (the licence Q-C17, the namespace com.anjunar
+                          on the Central Portal, credentials and a signing key); Reflection 1.0.0 on Maven Central
+                          first; the release commit and the tag v1.0.0; publishing with publishAllSigned and
+                          sonaUpload; later releases; what no session did
+  docs/compatibility.md   the rule (semantic versioning from 1.0.0 on), what is API, the checks, after a release
+  CHANGELOG.md            1.0.0 (unreleased): what the first release contains
+  README.md               status 1.0.0-SNAPSHOT, how to build Reflection 1.0.0-SNAPSHOT and this build into the local Ivy
+                          repository (publishAllLocal), the table of scripts and documents, the licence line
+
+== 9. The full verification ==
+  scripts/verify-ap0.sh --native   (Scala 3.9.0, a fresh SBT_LOCAL_CACHE, after every change above)   exit 0 in 644 s:
+    checks 1 to 11 and 13                     82 lines as expected
+    checks 11, 12                             the broken application's problems and their positions
+    check 14                                  summary classes=426 forbidden=0 (forbidden-api.sh with the version read
+                                              from version.sbt: 1.0.0-SNAPSHOT JARs)
+    check 15                                  byte-identical, 29 lines
+    phase C5 RR-5                             82 lines as expected, only annotated classes described
+    suites                                    T summary conformance=191 failed=0 negative=73 failed=0 testkit=5 failed=0
+    plugin                                    5 scripted tests passed (the plugin 1.0.0-SNAPSHOT, its PluginInfo as a
+                                              String); samples/hello: Hello, Scala EE CDI!
+    platforms                                 33 lines identical on the JVM, Node.js and natively
+    API freeze                                7, 481 and 24 lines as recorded (no change of the public API in M13)
+    native image                              82 lines identical to the JVM's
+    native image, bootstrapped at build time  82 lines identical to the JVM's (ADR-C18)
+    suites in a native image                  270 lines as expected
+
+== 10. Findings ==
+F1 Maven Central's requirements are in the build: POM with licence, SCM and developer, sources and documentation JARs
+   (sbt's defaults; the baseline's publication in the scratch Ivy home has jars, srcs, docs and poms for each module),
+   signing through sbt-pgp, staging for the Central Portal. What is missing is the owner's: the licence
+   decision (Q-C17), the namespace, the credentials and the key.
+F2 MiMa could not read a JAR of any module Reflection describes. Every framework built on Reflection that checks its
+   binary compatibility meets this; it is recorded as RR-35, and this build keeps the generated TASTy files in the three
+   libraries it checks until Reflection offers a way.
+F3 MiMa's default compares the class directory, which does not hold Reflection's generated classes; comparing the JAR is
+   right for any module with generated classes, and what users get is the JAR.
+F4 The check found a real incompatibility before any release: the plugin's version constant. Without the check 1.0.1's
+   plugin would have broken TASTy compatibility with 1.0.0.
+F5 The negative run shows that a removal from the API fails both checks, on the JVM and on Scala.js; the positive run
+   that the build is compatible with itself after the filters, so the filters hide nothing of the API (they name
+   Reflection's generated code only).

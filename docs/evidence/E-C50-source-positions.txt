@@ -1,0 +1,112 @@
+E-C50, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2 (its build server, BSP 2.1.0-M1),
+Scala 3.9.0. Scala EE Reflection 1.0.0-SNAPSHOT from master ac44447 and this build's artifacts in the private Ivy home of
+E-C49; the owner's ~/.ivy2/local was left unchanged.
+
+What: part three of phase C5, milestone M11 (architecture document 18.8, 12.4, 12.5): the source positions Reflection 1.0
+records (RR-12) in the diagnostics of cdiValidate, in sbt's log and through sbt's build server, which phase C4 left for
+later (18.7, E-C37: a diagnostic was placed on the line declaring its class, found textually).
+
+== 1. What Reflection records ==
+The generator writes META-INF/com/anjunar/scalaee/reflection/<module id>.positions beside the build manifest (format
+`anjunar-positions 1`: `f` records, a file table, then `p <SymbolId> <file index> <line> <column>`), for every described
+class and its constructors, properties and methods; files relative to the build root (sbt sets the compiler's source
+root). From scala-ee-cdi-tests (1,216 records):
+  f scala-ee-cdi-tests/src/main/scala/com/anjunar/scalaee/cdi/tests/conformance/Fixtures.scala      (file 4)
+  p com/anjunar/scalaee/cdi/tests/conformance/Car# 4 92 18
+  p com/anjunar/scalaee/cdi/tests/conformance/Car#`<init>`(). 4 92 21
+  p com/anjunar/scalaee/cdi/tests/conformance/Car#`<init>`(+1). 4 93 15
+  p com/anjunar/scalaee/cdi/tests/conformance/Car#engine. 4 92 26
+The api reads it with SourcePositions.parse into a Map[SymbolId, SourcePosition]; descriptors' members carry the same
+SymbolIds (`id`). Parameters have no records in 1.0. Nothing reads the resource at run time; a native image does not
+contain it (Reflection's framework guide, section 3).
+
+== 2. What was built ==
+scala-ee-cdi-validator, Positions (new): reads the positions resource of every module the registry lists from the
+validator's class path, and finds the declaration a diagnostic's subject names: `a.B` the class; `a.B.m` the property or
+method m (overloads: the first declared); `a.B(p)` the constructor with a parameter p; `a.B.m(p)` the method m with a
+parameter p (which picks the overload). A subject whose member is not found falls back to its class; one that names no
+described class has no position. The runtime is unchanged: the validator is a build-time tool on the JVM.
+Validator, Main: after each diagnostic with a position, a line `  at <file>:<line>:<col>`. The diagnostic lines are
+unchanged, so every comparison of them (check 11, check 12's lines, the Weld comparison of E-C42) stays as it was.
+sbt-scala-ee-cdi: cdiValidate logs a position line at the level of the diagnostic before it; its failure message repeats
+each error with its position; CdiBuildServer places a diagnostic at the recorded position when the file, resolved against
+`ThisBuild / baseDirectory`, is a source of the module's Zinc analysis, and otherwise as before (the declaring line of
+the class, found textually; a module generated before Reflection 1.0 has no positions).
+Tests: check 12 of scripts/verify-ap0.sh compares the six problems of ap0-broken and their positions with
+ap0/expected/broken-positions.txt; the scripted test cdi/positions (new) covers a method parameter of an overloaded
+initializer method, an injected property, and a constructor parameter of a library's bean, whose position is in the
+library's sources.
+
+== 3. cdiValidate of ap0-broken ==
+  sbt --server -batch "ap0Broken/cdiValidate"        exit 1 (six errors, as before), log:
+  [error] C102 error com.acme.broken.Factory.anything: the result type List[?] contains a wildcard (S §3.2)
+  [error]   at ap0/broken/src/main/scala/com/acme/broken/Broken.scala:27:17
+  [error] C103 error com.acme.broken.Frozen.wheel: @Inject on a val or a def: only a var can be injected (S §3.6)
+  [error]   at ap0/broken/src/main/scala/com/acme/broken/Broken.scala:30:15
+  [error] C101 error com.acme.broken.TwoDoors: has 2 constructors annotated @Inject (S §3.1.1)
+  [error]   at ap0/broken/src/main/scala/com/acme/broken/Broken.scala:22:18
+  [error] C202 error com.acme.broken.Axle(wheel): ambiguous dependency: Wheel @Default resolves to managed bean ...
+  [error]   at ap0/broken/src/main/scala/com/acme/broken/Broken.scala:17:22
+  [error] C201 error com.acme.broken.Car(engine): unsatisfied dependency: no bean has the type Engine and ...
+  [error]   at ap0/broken/src/main/scala/com/acme/broken/Broken.scala:12:21
+  [error] C203 error com.acme.broken.Chicken: circular dependency of beans that need each other's instance: ...
+  [error]   at ap0/broken/src/main/scala/com/acme/broken/Broken.scala:19:18
+Checked against the source: line 27 `  @Produces def anything` (column 17: `anything`), line 30 `  @Inject val wheel`
+(column 15: `wheel`), line 22 `@Dependent class TwoDoors` (column 18: the name), line 17 `@Dependent class Axle(` and
+line 12 `@Dependent class Car(` (columns 22 and 21: the constructor's parameter list, since parameters have no position),
+line 19 `@Singleton class Chicken` (column 18).
+
+== 4. The scripted test cdi/positions ==
+  sbt --server -batch "sbtScalaEeCdi/scripted cdi/positions"     + cdi/positions
+The report's problems and positions, as checkPositions compares them (the order is the bootstrap's: fields before
+initializer methods):
+  C201 error app.Garage.tank app/src/main/scala/app/Garage.scala:13:15
+  C201 error app.Garage.park(engine) app/src/main/scala/app/Garage.scala:12:15      (the second `park`, the initializer)
+  C201 error lib.Pump(hose) lib/src/main/scala/lib/Pump.scala:9:22                   (the library's sources)
+Two runs failed first, on the test's own mistakes: a regular expression whose backslash the shell's here-document took
+(now `C[0-9]+`), and the order of the expected lines.
+
+== 5. Through sbt's build server ==
+A copy of spikes/bsp-probe (E-C37) in <S>/c5p3/bsp, with `cdiValidateOn += "bspCompile"` and a member problem appended to
+Hello.scala (lines 33 to 35: `trait Lamp`, `@Dependent class Desk:`, `  @Inject var lamp: Lamp = null`). From PowerShell
+(E-C37 F1): `sbt --server -batch bspConfig` in app, then `java BspProbe.java app <log> "#hello/Compile"`.
+  buildTarget/compile   {"statusCode":2} in 7,833 ms (cold server)
+  build/publishDiagnostics for Hello.scala, each time it was published (three times, identical):
+    {"range":{"start":{"line":28,"character":22},"end":{"line":28,"character":37}},"severity":1,"code":"C201",
+     "message":"hello.Stamp(clock): unsatisfied dependency: ..."}
+    {"range":{"start":{"line":34,"character":14},"end":{"line":34,"character":31}},"severity":1,"code":"C201",
+     "message":"hello.Desk.lamp: unsatisfied dependency: ..."}
+BSP counts lines and characters from 0: `Desk.lamp` is on line 35, column 15, the property, where before M11 it was on
+line 34, the line declaring `Desk`; `Stamp(clock)` is on line 29 at the constructor's parameter list (column 23),
+where before it started at the line's first character.
+
+== 6. Findings ==
+F1 RR-12 is met as recorded: positions of classes and members, at build time only, never at run time. Positions of
+   parameters are not recorded in 1.0 (Reflection 16.6), so an injection point that is a constructor parameter is placed
+   at its constructor and one that is a method parameter at its method; for a primary constructor that is the class's
+   line, for a secondary or a method its own line.
+F2 The position line is a line of its own after the diagnostic, not a change of the diagnostic line: checks, the Weld
+   comparison and every user's grep of `C2xx error` keep working, and a terminal shows `file:line:col` as a link.
+F3 A problem of another module's class (lib.Pump) is logged with its position in that module's sources; the plugin
+   publishes diagnostics only for the module's own sources (as since E-C37), and the library's own validation checks
+   definitions only (ADR-C03), so an IDE does not show a deployment problem of a library's bean as a diagnostic; the
+   application's log names its position, which a terminal or an IDE's console links.
+F4 Subjects that name no member (an extension's `addBean[0]`, `addContext(@S)`) are placed at the extension class.
+
+== 7. The full verification ==
+  scripts/verify-ap0.sh --native   (Scala 3.9.0, a fresh SBT_LOCAL_CACHE; run on 2026-12-05 after midnight)
+The first run failed after 291 s at the plugin's step: the scripted test cdi/three-modules called
+CdiBuildServer.locate without the build root, which M11 added; every step before it passed. The test now passes the root
+and checks the column too: C202 of app.Notifier(sender) at Notifier.scala line 6, column 26 (BSP 0-based 25), the
+constructor's parameter list, where before M11 it was the line alone. The second run, fresh cache: exit 0 in 377 s:
+    checks 1 to 11 and 13                     82 lines as expected
+    checks 11, 12                             the broken application's problems and their positions
+    check 14                                  summary classes=425 forbidden=0 (the validator's Positions: two classes)
+    check 15                                  byte-identical, 29 lines (the report's two position lines)
+    suites                                    T summary conformance=190 failed=0 negative=72 failed=0 testkit=5 failed=0
+    plugin                                    5 scripted tests passed (cdi/positions new); samples/hello: Hello, Scala EE CDI!
+    platforms                                 33 lines identical on the JVM, Node.js and natively
+    API freeze                                7, 481 and 24 lines as recorded (no change of the public API)
+    native image                              82 lines identical to the JVM's
+    native image, bootstrapped at build time  82 lines identical to the JVM's (ADR-C18)
+    suites in a native image                  268 lines as expected

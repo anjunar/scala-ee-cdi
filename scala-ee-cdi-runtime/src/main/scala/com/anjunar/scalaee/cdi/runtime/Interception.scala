@@ -177,14 +177,14 @@ private[runtime] enum BusinessMode:
   /** No business method has an `@AroundInvoke` interceptor. */
   case Unintercepted
 
-  /** The instance is its own interception proxy: Reflection's generated subclass (S4), constructed through the bean's
-    * primary constructor; self-invocation is intercepted, calls the constructor makes are not (Q-C15, decided).
+  /** The instance is its own interception proxy: Reflection's generated subclass (S4), constructed through the bean
+    * constructor (RR-28); self-invocation is intercepted, calls the constructor makes are not (Q-C15, decided).
     */
   case Subclass
 
   /** The instance is wrapped in a delegating proxy over the class's traits with a fixed target (9.1): for a class S4
-    * cannot extend (final, no public primary constructor, an `@Inject` secondary constructor). Only the members of the
-    * traits are reachable and intercepted; self-invocation is not.
+    * cannot extend (final, no public bean constructor) or that requests no S4 (a decorated class no interceptor binds,
+    * RR-30). Only the members of the traits are reachable and intercepted; self-invocation is not.
     */
   case Delegating(plan: ProxyPlan)
 

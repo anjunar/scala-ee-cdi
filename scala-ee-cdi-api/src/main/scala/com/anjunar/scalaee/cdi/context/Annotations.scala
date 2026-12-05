@@ -20,9 +20,10 @@ import com.anjunar.scalaee.reflection.annotation.{notInherited, proxied, proxied
   * whose scope is a normal scope, directly or through a stereotype, gets its trait shape and, where Reflection proves
   * its construction inert, its delegating class shape; a producer with a normal scope gets the shape of its result
   * type. The request is optional: a class without a proxyable trait is reported by CDI only when an injection point
-  * resolves to it (C205, S §3.10).
+  * resolves to it (C205, S §3.10). It asks for the delegating form only (RR-30): the intercepted subclass is requested
+  * by an interceptor binding, so a normal-scoped class that no interceptor binds carries none (9.1, 9.4).
   */
-@reflect @notInherited @proxied(optional = true) @proxiedResult
+@reflect @notInherited @proxied(optional = true, intercepted = false) @proxiedResult
 final class NormalScope extends StaticAnnotation
 
 /** The default scope: a new instance per injection point, owned by the bean it is injected into (S §2.4.1, 6.8). */

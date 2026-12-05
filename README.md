@@ -12,10 +12,12 @@ Reflection generates at build time. The same program runs on the JVM and as a Gr
 reachability metadata. The build fails when the deployment is wrong: an unsatisfied dependency is a build error, not a
 start-up error.
 
-**Status: not released.** Version `0.1.0-SNAPSHOT`. The container covers CDI 4.1 as this project defines it (legacy
+**Status: not released.** Version `1.0.0-SNAPSHOT`. The container covers CDI 4.1 as this project defines it (legacy
 removed, see below), its public API is frozen, and it is verified on Windows, on the JVM and in native images, by a
 conformance suite organised by CDI section, a suite of negative cases, the test kit's checks and the sbt plugin's
-scripted tests. The first CI run on Linux and Windows is open; version 1.0 follows Scala EE Reflection's 1.0.
+scripted tests, and its releases are checked for binary and TASTy compatibility ([docs/compatibility.md](docs/compatibility.md)).
+It is built on Scala EE Reflection at its 1.0 freeze. The first CI run on Linux and Windows is open; version 1.0.0
+follows Scala EE Reflection's 1.0.0 on Maven Central ([docs/release.md](docs/release.md)).
 
 ## What it offers
 
@@ -53,13 +55,12 @@ API module also compiles for Scala.js and Scala Native; the container runs on th
 
 Nothing is published to a public repository yet. Publish both projects into your local Ivy repository:
 
-1. Scala EE Reflection 0.1.0-SNAPSHOT, `master` at `a5ecf08` or later: from a clone of
-   [its repository](https://github.com/anjunar/scala-ee-reflection), its sbt plugin, API, runtime and generator with
-   `publishLocal`.
+1. Scala EE Reflection 1.0.0-SNAPSHOT, `master` at `ac44447` or later: from a clone of
+   [its repository](https://github.com/anjunar/scala-ee-reflection), `sbt publishAllLocal`.
 2. Scala EE CDI, from a clone of this repository:
 
    ```
-   sbt "annotation/publishLocal; api/publishLocal; runtime/publishLocal; validator/publishLocal; testkit/publishLocal; sbtScalaEeCdi/publishLocal"
+   sbt publishAllLocal
    ```
 
 ## A first application
@@ -69,7 +70,7 @@ Nothing is published to a public repository yet. Publish both projects into your
 `project/plugins.sbt`, the one line that adds the container:
 
 ```scala
-addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "0.1.0-SNAPSHOT")
+addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "1.0.0-SNAPSHOT")
 ```
 
 `build.sbt`:
@@ -206,7 +207,11 @@ limits the test sources to annotated classes, as bean classes are:
 ReflectTest / reflectionScope := ReflectionScope.Annotated
 ```
 
-In that scope a class whose only annotation is a stereotype is not described yet (Reflection's RR-5).
+The same scope suits an application's own sources (`reflectionScope := ReflectionScope.Annotated`) where its native
+image should stay small: it describes what CDI's discovery needs, classes with a bean-defining annotation or a
+stereotype, the classes their signatures reach, annotation classes and extensions, and leaves the rest out. A class
+without an annotation that a test or a program selects with `addBeanClasses` must then be admitted with
+`reflectionInclude`.
 
 ## Native image
 
@@ -306,8 +311,12 @@ AOT cache. A native image has no Weld counterpart.
 | `spikes` | Experiments, among them the comparison with Weld SE (`spikes/weld-compare`) |
 | `tools/api-listing` | Writes and checks the listings of the public API |
 | `scripts/verify-ap0.sh` | The full verification: the suites, the plugin, the sample, the link check, the API listings |
+| `scripts/verify-compatibility.sh` | MiMa and TASTy-MiMa against the released versions ([docs/compatibility.md](docs/compatibility.md)) |
+| `docs/release.md` | How a release is published |
 
 `scripts/verify-ap0.sh` verifies on the JVM; `scripts/verify-ap0.sh --native` adds the native images. It runs in Git
 Bash on Windows and needs Node.js, LLVM's clang (for the Scala Native link check) and GraalVM's `native-image`.
 
 Organisation `com.anjunar`, root package `com.anjunar.scalaee.cdi`.
+
+Licence: MIT ([LICENSE](LICENSE)), as Scala EE Reflection's; a working assumption until the owner decides it (Q-C17).

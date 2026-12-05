@@ -245,6 +245,12 @@ trait Decorable:
 final class DecorableDecorator(@Delegate inner: Decorable) extends Decorable:
   def act(): String = "decorated " + inner.act()
 
+// C205: a normal-scoped class that no interceptor binds asks for no intercepted subclass (RR-30); decorated, it is wrapped
+// in a proxy over its trait, so its client proxy is a trait proxy too, which cannot be injected through the class (9.4)
+@ApplicationScoped class C205DecoratedShared extends Decorable:
+  def act(): String = "shared"
+@Dependent class C205DecoratedClient(val shared: C205DecoratedShared)
+
 // C131: a decorator without a @Delegate injection point (S §20.1.1)
 @Decorator @Priority(Interceptor.Priority.Application)
 final class C131NoDelegate(inner: Decorable) extends Decorable:
@@ -260,8 +266,9 @@ final class C131DelegateElsewhere(@Delegate inner: Decorable) extends Decorable:
   def act(): String                            = inner.act()
   def replace(@Delegate other: Decorable): Unit = ()
 
-// C206: a decorated method that is final in a class decorated through its intercepted subclass (S §20.3)
-@ApplicationScoped class C206FinalDecorated extends Decorable:
+// C206: a decorated method that is final in a class decorated through its intercepted subclass (S §20.3), which its
+// interceptor binding requests (RR-30)
+@Bound @Dependent class C206FinalDecorated extends Decorable:
   final def act(): String = "final"
 
 // C304: a decorator that matches an object, which the JVM constructs: not decorated (4.1, 9.4)

@@ -5,8 +5,9 @@ again, what differs, and why. Each difference carries the place where it is deci
 `docs/ARCHITECTURE.md` (cited "§"; "S §" is the CDI 4.1 specification), an ADR (ADR-Cn), an owner decision (Q-Cn), a
 requirement on Scala EE Reflection (RR-n), evidence (E-Cn) or a diagnostic code (Cnnn, §12.5).
 
-State: 2026-12-04, phases C1 to C5, part two of phase C5 closed with milestone M9 (§18.8). Not released: the
-artifacts are `0.1.0-SNAPSHOT`, published into a local Ivy repository (§12.4), and the container is verified on
+State: 2026-12-05, phases C1 to C5, part three of phase C5 (Scala EE Reflection 1.0 and the release preparation,
+§18.8). Not released: the artifacts are `1.0.0-SNAPSHOT`, published into a local Ivy repository (§12.4), the release
+follows Scala EE Reflection's 1.0.0 on Maven Central (`docs/release.md`), and the container is verified on
 Windows; the first CI run on Linux is open (§18). "Weld" means Weld 6, which implements CDI 4.1 as Scala EE CDI does;
 Weld 7 implements CDI 5.0 (§3.1, E-C5).
 
@@ -50,7 +51,7 @@ object Main:
 ```
 
 The build needs one line in `project/plugins.sbt`,
-`addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "0.1.0-SNAPSHOT")`. Every module that declares beans enables
+`addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "1.0.0-SNAPSHOT")`. Every module that declares beans enables
 `ScalaEeCdiPlugin`; the module that assembles the application also sets `cdiApplication := true`. There is no other
 configuration (§12.4, G-C9). The only build integration is this plugin, for sbt 2.1 (§12.1).
 
@@ -123,7 +124,7 @@ An empty "In Weld" cell means that there is no counterpart or that this guide ma
 | Messages | `DeploymentException` with codes such as `WELD-001408` (unsatisfied) and `WELD-001409` (ambiguous) | Stable codes: `C1xx` definition errors, `C2xx` deployment problems, `C3xx` warnings. Examples: `C201` unsatisfied, `C202` ambiguous, `C203` cycle, `C205` unproxyable. The run-time bootstrap reports the same codes, and a `DeploymentException` lists every problem found | One implementation of the rules, run twice (§3.4) | §11.6, §12.5 |
 | Warnings | | `cdiStrict := true` turns warnings into errors | | §12.4 |
 | Report | | `cdiReport` writes the deployment report: beans, what each injection point resolves to, observers, interceptors and decorators, proxy shapes | | §12.4 |
-| Source positions | | Diagnostics name the class and member. In an IDE (sbt's build server) a problem of the module's own classes is placed on the line that declares the class, others stay in the log; member positions wait for Reflection | Reflection gives no source positions yet | §12.4, §12.5, RR-12, E-C37 |
+| Source positions | | Diagnostics name the class and member, each followed by its source position (`  at <file>:<line>:<col>`, from Scala EE Reflection 1.0's positions). In an IDE (sbt's build server) a problem of the module's own classes is placed at that position, others stay in the log with theirs; a parameter's problem is placed at its constructor or method | Reflection 1.0 records no positions of parameters | §12.4, §12.5, RR-12, E-C37, E-C50 |
 | IDE compile | | Validates only if `cdiValidateOn` names `bspCompile` | An IDE compiles on every save | §12.4, E-C37 |
 
 Because your extensions run during the build too, they must not depend on the environment beyond the class path and
@@ -251,8 +252,8 @@ Synthetic beans and beans of a scope an extension declares have no annotation th
 shapes with `cdiProxyShapes` (§10.1, §10.3, §12.4, ADR-C15). A missing shape is a build error, never a silent
 fallback.
 
-A limitation listed as open in Reflection (RR-29, read in E-C25): a bean class whose superclass is described in
-**another module** gets neither a subclass proxy nor a class proxy, so such a bean needs traits.
+Since Reflection 1.0 a bean class whose superclass is described in **another module** gets its class proxy and its
+subclass like any other: the library's build manifest records the members (RR-29, E-C51).
 
 ### 3.9 Interception
 
@@ -270,7 +271,7 @@ class LoggingInterceptor(log: Logger):
 | Topic | In Weld | In Scala EE CDI | Why | Id |
 |---|---|---|---|---|
 | Enablement | `@Priority`, `beans.xml`; `@Interceptors` lists | `@Priority` only | Legacy | §9.1, §11.4 |
-| Intercepted class | A generated subclass | **Subclass form**: Reflection's generated subclass is the instance, for an extendable class with a public primary constructor. **Delegating form**: a proxy over the traits, for a final class, a non-public primary constructor, an `@Inject` secondary constructor, and for a product wrapped by `InterceptionFactory`. A class with neither form: `C125` | What generated Scala source can extend | §9.1, ADR-C05, ADR-C17, RR-28 |
+| Intercepted class | A generated subclass | **Subclass form**: Reflection's generated subclass is the instance, for an extendable class with a public bean constructor: the primary one, or the `@Inject` secondary one, which Reflection's subclass calls too (RR-28). **Delegating form**: a proxy over the traits, for a final class, a class without a public bean constructor, and for a product wrapped by `InterceptionFactory`. A class with neither form: `C125` | What generated Scala source can extend | §9.1, ADR-C05, ADR-C17, RR-28 |
 | **Self-invocation** | Not intercepted (suppressed) | **Intercepted in the subclass form**, as in Quarkus ArC, from `@PostConstruct` on, not from the constructor. Not intercepted in the delegating form. CDI leaves this open | The owner's decision, against the recommendation | §9.5, Q-C15, E-C7 |
 | Which methods | Protected and package-private methods too | Only public, concrete, not `final` methods and parameterless `def`s; not lifecycle callbacks, initializers, `toString`, `equals`, `hashCode` | Reflection's proxies override public members | §9.1, §9.5, E-C25 |
 | A binding that cannot apply | | `C125` for a private, protected, `final` or abstract member the container does not call, a member no trait declares in the delegating form, or a method of an `object` | Fail the build | §9.5, §12.5 |
@@ -291,7 +292,7 @@ Self-invocation is the difference most likely to change behaviour: in a class of
 | `@Delegate` | A delegate injection point | A **constructor parameter** of a trait type | `export` needs a stable path | §9.4 |
 | Enablement | `@Priority`, `beans.xml` | `@Priority` only; without it a decorator is not enabled | No `beans.xml` | §9.4, §11.4 |
 | Self-invocation | Suppressed | Decorated again in the subclass form, like interception | Consistent with Q-C15 | §3.6, §9.4, E-C32 |
-| Plain beans | | A decorated `@Dependent` or `@Singleton` class without a binding uses the delegating form: inject it through its traits (`C205` through its class) | Reflection makes a subclass only for classes that request proxies | §9.4, E-C32 |
+| Plain beans | | A decorated class without an interceptor binding uses the delegating form, whatever its scope: inject it through its traits (`C205` through its class). A normal-scoped one's client proxy is then over its traits too | Reflection makes a subclass only for classes that request one, and only an interceptor binding does (RR-30): a normal scope asks for the delegating form alone, which keeps the subclasses out of the native image | §9.4, E-C32, E-C51 |
 | Limits | | `C206` where no proxy form exists or a decorated method is `final` in the subclass form. Not built: decorators of built-in, producer and synthetic beans | | §9.4 |
 
 ```scala
@@ -392,7 +393,7 @@ Kept although old: `@Named`, `InjectionPoint`, `BeanManager`, `CDI.current`, por
 | Topic | In Weld | In Scala EE CDI | Why | Id |
 |---|---|---|---|---|
 | Native image | Not officially supported (Helidon runs Weld natively with its own substitutions) | A design goal: only the class path, no hand-written metadata, no agent run, no `beans.xml` **[V]** | Closed world, no run-time reflection | §2.1, §13.1, §13.2, E-C3, E-C39 |
-| Native size | | With Reflection's default scope, every bean and every class its signatures reach stays reachable. `reflectionScope := Annotated` is to be recommended only once Reflection also finds stereotyped classes as roots | A known gap | §12.3, §16.1 R-C6, RR-5, E-C1 |
+| Native size | | With Reflection's default scope `All` every class of a module is described. `reflectionScope := Annotated` describes what CDI's discovery needs **[V]**: classes with a bean-defining annotation or a stereotype, the classes their signatures reach, CDI's annotation classes and the extensions (AP0: 29 classes instead of 40, the same results). A class without annotation that you select with `addBeanClasses` must then be admitted with `reflectionInclude` | Reflection's root rules (RR-5) | §12.3, §16.1 R-C6, RR-5, E-C51 |
 | Start-up | Run-time bootstrap | The same run-time bootstrap by default, validating again. **With an opt-in** (one option line of the image build, `--initialize-at-build-time=com.anjunar.scalaee,scala,<your packages>`) the image builder runs the definitions and keeps them in the image; at run time `AfterDeploymentValidation` and the start remain **[V]**, experimental. Your extensions' observers of the definition events then run in the image builder, and your packages are initialised while the image is built | A native start without a bootstrap, without generated code | §13.1, ADR-C18, E-C44 |
 | Scala.js, Scala Native | No | The API compiles and links; **the container is JVM and native image only**. The core on both is after 1.0 | | §13.3, N-C7 |
 

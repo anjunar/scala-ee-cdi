@@ -127,7 +127,7 @@ private[runtime] final class Types(registry: ClassRegistry):
             registry.bySymbol(s) match
               case Some(d) => Some(if d.kind == ClassKind.Object then Seq(t) else asSeen(d.id, d.baseTypes))
               case None =>
-                registry.typeInfo(s).orElse(TypeAlgebra.builtIn.get(s.value)) match
+                registry.typeInfo(s).orElse(TypeAlgebra.builtIn(s)) match
                   case Some(c: TypeInfo.ClassInfo) => Some(if c.kind == ClassKind.Object then Seq(t) else asSeen(c.symbol, c.baseTypes))
                   case Some(_)                     => Some(Seq(t))
                   case None                        => None

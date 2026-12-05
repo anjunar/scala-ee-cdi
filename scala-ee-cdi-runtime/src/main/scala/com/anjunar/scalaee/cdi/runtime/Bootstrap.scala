@@ -808,10 +808,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           fail("its delegating interception proxy, a " + plan.describe + ", does not implement every delegate type")
           None
       case BusinessMode.Unintercepted =>
-        val s4 =
-          if !m.constructor.isPrimary then Left("it is constructed through a secondary @Inject constructor")
-          else registry.proxies.interceptable(d)
-        s4 match
+        // Reflection's subclass constructs through the bean constructor, `@Inject` choosing it (RR-28).
+        registry.proxies.interceptable(d) match
           case Right(_) => Some(BusinessMode.Subclass)
           case Left(r4) =>
             val ofTraits = rt.proxies.traitPlan(d).filterOrElse(covers, "its traits' proxy does not implement every delegate type")
@@ -840,7 +838,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     * CDI's rules, and its stereotypes'); `@AroundInvoke` chains for the methods the container calls itself (producers,
     * disposers, observers) and, for a managed bean, for the business methods application code calls, from the class's
     * and the method's bindings. Business methods are intercepted by Reflection's generated subclass (S4) where the class
-    * can be extended through its primary constructor, else by a delegating proxy over its traits; neither is C125, as is
+    * can be extended through its bean constructor (RR-28), else by a delegating proxy over its traits; neither is C125, as is
     * a binding on a method that no form can intercept. An object (4.1) is constructed by the JVM: application calls of
     * its methods are not intercepted, warning C303 for a class-level `@AroundInvoke` binding.
     */
@@ -912,10 +910,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       val defChains    = defs.map(p => p -> aroundInvoke(p)).filterNot(_._2.isEmpty)
       managed.foreach { m =>
         if methodChains.nonEmpty || defChains.nonEmpty then
-          val subclass =
-            if !m.constructor.isPrimary then Left("it is constructed through a secondary @Inject constructor, S4 only through its primary one")
-            else registry.proxies.interceptable(d)
-          subclass match
+          // Through the bean constructor: `@Inject` carries Reflection's `@proxiedConstructor` (RR-28).
+          registry.proxies.interceptable(d) match
             case Right(_) => mode = BusinessMode.Subclass
             case Left(s4) =>
               rt.proxies.traitPlan(d) match
@@ -929,7 +925,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
                     b.id,
                     "its business methods " + (methodChains.map(_._1.name) ++ defChains.map(_._1.name)).distinct.mkString(", ") +
                       " have interceptors, but Scala EE Reflection has no proxy for it: no intercepted subclass (" + s4 +
-                      ") and no proxy over its traits (" + traits + "); make the class extendable with a public primary " +
+                      ") and no proxy over its traits (" + traits + "); make the class extendable with a public bean " +
                       "constructor, or let it implement a trait (9.1)"
                   )
           mode match
@@ -1664,12 +1660,19 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
             ip.target = Target.ToBean(b)
             if level == Level.Deployment && b.normalScoped then
               rt.proxies.unproxyable(b, ip.tpe).foreach { reason =>
+                // A bean wrapped in a delegating interception proxy has a client proxy over its traits only (9.1, 9.4).
+                val advice = b match
+                  case m: ManagedBean[?] if m.delegatingInterception =>
+                    "; inject a trait it implements: it is decorated or intercepted through a proxy over its traits, so its " +
+                      "client proxy is one too (S §3.10, 9.1, 9.4)"
+                  case _ =>
+                    "; inject a trait it implements, make it @Singleton, or keep its construction inert and its public members " +
+                      "defs (S §3.10, 7.2)"
                 problems.error(
                   Codes.Unproxyable,
                   ip.subject,
                   "the @" + b.scope.simpleName + " bean " + b.id + " is injected through its client proxy, which cannot be a " + ip.tpe.show +
-                    ": " + reason + "; inject a trait it implements, make it @Singleton, or keep its construction inert and its " +
-                    "public members defs (S §3.10, 7.2)"
+                    ": " + reason + advice
                 )
               }
             else if level == Level.Deployment then
@@ -1680,7 +1683,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
                       Codes.Unproxyable,
                       ip.subject,
                       "the " + m + " is intercepted through a delegating proxy, which cannot be a " + ip.tpe.show + ": " + reason +
-                        "; inject a trait it implements, or make the class extendable with a public primary constructor (9.1)"
+                        "; inject a trait it implements, or, if an interceptor binds it, make the class extendable with a public bean constructor (9.1, 9.4)"
                     )
                   }
                 case _ => ()

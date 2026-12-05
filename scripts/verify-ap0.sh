@@ -5,8 +5,11 @@
 #   checks 1 to 11, 13  the conformance program on the JVM: its C-lines equal ap0/expected/conformance.txt
 #   check 11            the broken application's bootstrap fails with the problems of ap0/expected/broken.txt
 #   check 12            cdiValidate passes ap0-lib (library level) and ap0-app, and fails ap0-broken with the same problems
+#                       at the positions of ap0/expected/broken-positions.txt (RR-12)
 #   check 14            the forbidden-API scan (scripts/forbidden-api.sh); with --native also the agent trace
 #   check 15            cdiReport twice, byte for byte; with --native the native image's lines equal the JVM's
+#   phase C5 RR-5       the conformance program again with reflectionScope Annotated in ap0-lib and ap0-app: the same
+#                       lines, with only the classes CDI's discovery needs described (Reflection's root rules, RR-5)
 #   phase C5            with --native also the conformance program as a native image whose container is bootstrapped
 #                       at image build time (ADR-C18): its lines equal the JVM's
 #   phase C1 suites     scala-ee-cdi-tests (conformance by CDI section, negative suite): its lines equal
@@ -67,6 +70,12 @@ if $SBT ap0Broken/cdiValidate > "$out/validate-broken.log" 2>&1; then fail "cdiV
 # "[error] C102 error <subject>: ..." from the forked validator, in the order of ap0/expected/broken.txt
 grep -aE '^\[error\] C[0-9]{3} error ' "$out/validate-broken.log" | sed 's/\r$//' | awk '{print "C11", $2, $3, $4}' | awk '!seen[$0]++' > "$out/validate-broken-lines.txt"
 diff ap0/expected/broken.txt "$out/validate-broken-lines.txt" || fail "cdiValidate of ap0-broken reports other problems than the bootstrap"
+# Part three of phase C5, M11 (RR-12, E-C50): each problem is followed by "  at <file>:<line>:<col>", the declaration its
+# subject names, from the source positions Reflection records; a constructor parameter is placed at its constructor.
+sed 's/\r$//' "$out/validate-broken.log" \
+  | awk '/^\[error\] C[0-9]{3} error /{code=$2; subject=$4; sub(/:$/, "", subject); next} /^\[error\]   at /{if (code != "") print code, subject, $3; code=""}' \
+  | awk '!seen[$0]++' > "$out/validate-broken-positions.txt"
+diff ap0/expected/broken-positions.txt "$out/validate-broken-positions.txt" || fail "cdiValidate of ap0-broken places its problems elsewhere"
 
 step "check 14: forbidden-API scan"
 sbtrun "$out/package.log" annotation/package api/package runtime/package validator/package testkit/package || fail "package"
@@ -80,6 +89,13 @@ sbtrun "$out/report-2.log" ap0App/cdiReport || fail "cdiReport"
 cp "$report" "$out/cdi-report-2.txt"
 cmp "$out/cdi-report-1.txt" "$out/cdi-report-2.txt" || fail "the deployment report differs between two runs"
 echo "   byte-identical, $(wc -l < "$out/cdi-report-1.txt") lines"
+
+step "phase C5 RR-5: the conformance program with reflectionScope Annotated (18.8 M12)"
+sbtrun "$out/app-annotated-run.log" "set ap0Lib / reflectionScope := ReflectionScope.Annotated" \
+  "set ap0App / reflectionScope := ReflectionScope.Annotated" ap0App/run || fail "ap0App/run with reflectionScope Annotated"
+lines '^C[0-9]' "$out/app-annotated-run.log" > "$out/annotated-lines.txt"
+diff ap0/expected/conformance.txt "$out/annotated-lines.txt" || fail "conformance lines with reflectionScope Annotated differ"
+echo "   $(wc -l < "$out/annotated-lines.txt") lines as expected, only annotated classes described"
 
 step "phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)"
 sbtrun "$out/tests-run.log" tests/run || fail "tests/run (a check failed: see $out/tests-run.log)"

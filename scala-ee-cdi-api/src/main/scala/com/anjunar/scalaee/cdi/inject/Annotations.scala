@@ -2,7 +2,7 @@ package com.anjunar.scalaee.cdi.inject
 
 import scala.annotation.StaticAnnotation
 
-import com.anjunar.scalaee.reflection.annotation.{notInherited, reflect}
+import com.anjunar.scalaee.reflection.annotation.{notInherited, proxiedConstructor, reflect}
 
 // The annotations of jakarta.inject (JSR 330) and jakarta.enterprise.inject in one package (architecture document 11.2,
 // ADR-C11). Every class carries Reflection's `@reflect` (the argument subset is enforced at build time, 12.3).
@@ -43,8 +43,12 @@ final class Singleton extends StaticAnnotation
 
 /** Marks the bean constructor (a secondary one; the primary constructor needs none, ADR-C16), an injected `var`, or an
   * initializer method (S §3.5 to §3.7).
+  *
+  * Through Reflection's `@proxiedConstructor` the class proxies Reflection generates at build time construct through the
+  * constructor that carries it, as the container does: a bean whose bean constructor is a secondary one is intercepted
+  * by its subclass too (9.1, RR-28).
   */
-@reflect @notInherited
+@reflect @notInherited @proxiedConstructor
 final class Inject extends StaticAnnotation
 
 /** Marks a producer method or property (S §3.2, §3.3, 6.7). A `given` is a bean only with it (Q-C8). */

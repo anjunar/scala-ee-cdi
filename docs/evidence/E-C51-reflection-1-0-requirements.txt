@@ -1,0 +1,118 @@
+E-C51, 2026-12-05, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0. Scala EE Reflection
+1.0.0-SNAPSHOT from master ac44447 in the private Ivy home of E-C49; the owner's ~/.ivy2/local was left unchanged.
+
+What: part three of phase C5, milestone M12 (architecture document 18.8): the requirements Reflection 1.0 met for this
+build (its architecture 11.9, read in E-C49) put to use, or the reason why not: RR-28, RR-30, RR-29, RR-5 and RR-24.
+
+== 1. RR-28: S4 through the bean constructor ==
+Before: the bootstrap refused Reflection's intercepted subclass (S4) for a bean whose bean constructor is an `@Inject`
+secondary constructor (ADR-C16), "S4 only through its primary one"; such a bean was intercepted through a proxy over its
+traits, or not at all (C125).
+Change: `@Inject` carries Reflection's `@proxiedConstructor`, so both class forms construct through the constructor that
+carries it, as the container does (Refl. 11.4, P-16); the two guards in Bootstrap (bindDecorators, intercept) are gone,
+and `interceptable` decides. Hints of C125 and of the wrapper's C205 say "a public bean constructor".
+Test: conformance fixture Till, `@Traced @Dependent class Till private (prefix: String, start: Int)` with
+`@Inject def this(engine: Engine) = this("till-", 100)`:
+  S §3.1.1, 9.1, RR-28 ok a bean constructed through an @Inject secondary constructor is its own S4 subclass;
+  self-invocation is intercepted: (Vector(Engine created),till-101/till-102,Vector(outer ringTwice(1), inner#1 ringTwice,
+  outer ring(1), inner#1 ring, outer ring(2), inner#1 ring))
+and the deployment report's line "Till intercepted by its subclass". The private primary constructor is not called: the
+values come from the secondary one.
+
+== 2. RR-30: the class forms per request ==
+Before: `@NormalScope` and `@InterceptorBinding` both carried `@proxied(optional = true)`, so every normal-scoped class got
+Reflection's S4 subclass beside its delegating forms, used only when an interceptor or a decorator applied.
+Change: `@NormalScope` carries `@proxied(optional = true, intercepted = false)`: a normal scope asks for the delegating
+form (trait shape, S5) only; S4 comes from an interceptor binding, on the class, a member or a stereotype, which still
+asks for both forms (the delegating one is the fallback for final classes). The union over requests (Refl. 11.4) keeps a
+normal-scoped intercepted class as it was.
+Consequence, recorded as a decision (architecture document 9.4): a decorated class that no interceptor binds has no S4,
+whatever its scope, and is decorated through a proxy over its traits, as a decorated @Dependent class already was. A
+normal-scoped one then gets a client proxy over its traits too; injected through its class it is C205, with its own hint:
+  "...: its trait proxy [...] does not implement ...; inject a trait it implements: it is decorated or intercepted
+  through a proxy over its traits, so its client proxy is one too (S §3.10, 9.1, 9.4)"
+Self-invocation of such a bean is not decorated, as for a decorated @Dependent class before; self-invocation of an
+intercepted bean is unchanged (Q-C15).
+Not available: the withdrawal of a request (an interceptor class carries its binding and keeps its unused class forms,
+E-C28 F4): Reflection 1.0 forms the union over requests and has no withdrawal (Refl. 11.4).
+Tests:
+  conformance: the report check of decorators now reads "SharedGreeting @ApplicationScoped trait proxy [Greeting]
+    decorated by Shouting, Polite through a trait proxy [Greeting]" (before: class proxy [SharedGreeting], through its
+    subclass); the check of its behaviour behind the client proxy is unchanged.
+  negative: new case "C205 normal-scoped decorated class without interceptors, injected through its class (9.4, RR-30)";
+    the C206 case (a final decorated method in the subclass form) now gets its subclass through an interceptor binding,
+    `@Bound @Dependent class C206FinalDecorated`, since a normal scope no longer asks for one.
+Measured:
+  generated classes of scala-ee-cdi-tests   S4 (`Intercepted$n`) 43 -> 33, with Till's added: 11 classes fewer;
+                                            delegating (`Proxy$n`) 46 -> 48 (Till's S5, C205DecoratedShared's)
+  native image of the test suites           23,916,544 -> 23,838,720 bytes (-76 KB, with two fixtures more)
+  native image of the AP0 program           20,148,224 -> 20,135,936 bytes (-12 KB)
+  (both images of M11, E-C50, against M12's, built by the same script; about 7 KB of native image per class that loses
+  its subclass)
+
+== 3. RR-29: class proxies over a superclass of another module ==
+Before (Reflection's milestone 3, E-C25 F3): a described ancestor class of another module blocked both class forms.
+Reflection 1.0 records the members of described classes in the build manifest (`c` records, Refl. P-20).
+Test: the scripted test cdi/normal-scopes gains `class Ledger` in its library (no annotation, no request) and, in the
+application, `@RequestScoped class Account extends lib.Ledger` and `@Timed @Singleton class AuditedLedger extends
+lib.Ledger`. The report names
+  bean managed bean app.Account [Account, Ledger, Object, Any] @RequestScoped class proxy [app.Account]
+  bean managed bean app.AuditedLedger [AuditedLedger, Ledger, Object, Any] intercepted by its subclass
+and the program prints "... ledger 1 [timed audit] audit [timed label] ledger": the inherited `label()` is intercepted,
+also when `audit()` calls it through `this`.
+  sbt --server -batch "sbtScalaEeCdi/scripted cdi/normal-scopes"        + cdi/normal-scopes
+
+== 4. RR-5: the Annotated scope ==
+Reflection 1.0 has four root rules under `reflectionScope := Annotated` (Refl. 12.1, B13): `@reflect` through a chain of
+meta-annotations (stereotypes), `@reflect` inherited from a base class or trait of any module, annotation classes with
+meta-annotations, and the classes and traits of the proxy shapes a selected class requests.
+First run, ap0-lib and ap0-app with `set <p> / reflectionScope := ReflectionScope.Annotated`: 70 lines instead of 82;
+the extension Ap0Extension, which carries no annotation, was not described ("No extension Ap0Extension in this
+container"), so VetoedByExtension became a bean. Everything else, the stereotyped classes included, was as under All.
+Change: CDI's `trait Extension` carries `@reflect`, which its implementations inherit (the second rule).
+Second run: 82 lines identical to ap0/expected/conformance.txt. Described classes (generated `$$Reflection` classes):
+  ap0-app   All 30, Annotated 22
+  ap0-lib   All 10, Annotated 7
+A new step of scripts/verify-ap0.sh runs the AP0 program so ("phase C5 RR-5"). The test suites do not run under
+Annotated, by design: they select classes without annotations with addBeanClasses (the first, InheritsNothing, is "not
+described"); in that scope such a class must be admitted with reflectionInclude, as the README now says.
+Decision: Reflection's default `All` stays the default of the plugin; the README and the guide for Weld users recommend
+Annotated for an application whose native image should stay small (12.3, R-C6).
+
+== 5. RR-24: an index of member annotations ==
+Reflection 1.0 offers memberAnnotatedWith and memberMetaAnnotatedWith from the module index (Refl. 9.4, P-17); which
+member carries the annotation is left to the descriptor. Reflection decodes a class as a whole, on the first access to a
+member ("Everything a descriptor learns from its metadata class, built once on first member access", its runtime's
+Descriptors.scala). The bootstrap reads the bean constructor of every discovered class, so every discovered class is
+decoded anyway, and the index would save no decoding. Decision: not used in 1.0; every budget of 17.6 is met without
+it (E-C47), and ADR-C18 takes the decoding out of a native start.
+
+== 6. API ==
+The listing of scala-ee-cdi-api changes in three lines, each a meta-annotation for Reflection's generator (sbt
+"apiListing/run write"): `@proxiedConstructor` on Inject, `@proxied(optional = true, intercepted = false)` on
+NormalScope, `@reflect` on Extension. No signature changes.
+
+== 7. The full verification ==
+  scripts/verify-ap0.sh --native   (Scala 3.9.0, a fresh SBT_LOCAL_CACHE)        exit 0 in 752 s (a loaded machine):
+    checks 1 to 11 and 13                     82 lines as expected
+    check 14                                  summary classes=426 forbidden=0
+    check 15                                  byte-identical, 29 lines
+    phase C5 RR-5 (new)                       82 lines as expected, only annotated classes described
+    suites                                    T summary conformance=191 failed=0 negative=73 failed=0 testkit=5 failed=0
+    plugin                                    5 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+    platforms                                 33 lines identical on the JVM, Node.js and natively
+    API freeze                                7, 481 and 24 lines as recorded (after the listing of section 6)
+    native image                              82 lines identical to the JVM's
+    native image, bootstrapped at build time  82 lines identical to the JVM's (ADR-C18)
+    suites in a native image                  270 lines as expected
+
+== 8. Findings ==
+F1 RR-28 is used as Reflection built it: one meta-annotation on `@Inject`, two guards removed. A protected primary
+   constructor is still not supported (Refl. 16.6); this build never needed it, since Scala classes declare their bean
+   constructor public or choose one with `@Inject`.
+F2 RR-30 changes behaviour in one place, the decorated normal-scoped class without interceptors; the rule is now one for
+   every scope (a subclass only where an interceptor binds the class), and the C205 hint says what to do. The saving is
+   about 7 KB of native image per normal-scoped class, measured, less than E-C25's estimate of 27.9 KB for both forms.
+F3 RR-29 needed nothing of this build, only a test.
+F4 RR-5 needed one `@reflect`; the stereotyped classes E-C1 found missing are described.
+F5 RR-24 has no use here while decoding is per class.

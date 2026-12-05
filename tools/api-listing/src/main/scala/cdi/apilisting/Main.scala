@@ -159,10 +159,14 @@ private final class Render(using val q: Quotes):
     s.annotations
       .filterNot(a => a.tpe.typeSymbol.fullName.startsWith("scala.annotation.internal."))
       .map { a =>
+        // An argument the compiler filled in from the annotation class's default (`<init>$default$N`) is not written in
+        // the source and says nothing about this API: an annotation class that gains a parameter with a default (as
+        // Reflection's `@proxied` did at its 1.0 freeze, E-C49) leaves the listing as it was.
         val args = a match
-          case Apply(_, Nil)  => ""
-          case Apply(_, args) => args.map(_.show).mkString("(", ", ", ")")
-          case _              => ""
+          case Apply(_, args) =>
+            val written = args.map(_.show).filterNot(_.contains("$lessinit$greater$default$"))
+            if written.isEmpty then "" else written.mkString("(", ", ", ")")
+          case _ => ""
         "@" + name(a.tpe.typeSymbol) + args + " "
       }
       .sorted

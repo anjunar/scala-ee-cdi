@@ -1,0 +1,78 @@
+E-C49, 2026-12-04, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0.
+
+What: part three of phase C5, milestone M10 (architecture document 18.8): Scala EE Reflection at its 1.0 freeze consumed,
+the migration its freeze report names for this build made, the build and the full verification run against it.
+
+== 1. Reflection at its 1.0 freeze ==
+Reflection's master, read on 2026-12-04 (read-only, as always): ac44447ea43c008513ca8266958a5b97e8593c35
+(2026-12-04 23:13 +0100, "Licence: MIT, chosen by the owner on 2026-12-04"). Since a5ecf08 (E-C39) it merged
+  df95dec  phase 6a-P: proxies, the index and the CDI requirements before the freeze (Refl. E-55)
+  8de344c  phase 6b: performance and native optimisation (Refl. E-56)
+  2254b13  phase 6c: the API and ABI freeze for 1.0, MiMa and TASTy-MiMa, the test kit, the guides (Refl. E-57)
+version.sbt: 1.0.0-SNAPSHOT; the release commit and the tag v1.0.0 follow (Reflection's docs/guide/release.md;
+docs/phase6/freeze.md, section 16, item 1: the licence, the Central namespace, credentials and the upload are the owner's).
+Reflection's architecture 11.9 states for this build's requirements (read in docs/ARCHITECTURE.md at ac44447):
+  RR-12  met: the side file <module id>.positions beside the build manifest, SourcePositions in the api (P-18, E-55);
+         parameters have no positions in 1.0
+  RR-24  met: memberAnnotatedWith, memberMetaAnnotatedWith from the index's `x M` records (P-17, E-55, check 28)
+  RR-28  met for public constructors: @proxiedConstructor on a constructor or on CDI's @Inject (P-16, E-55, check 27); a
+         protected primary constructor is not supported (deferred in 6c as additive after 1.0)
+  RR-29  met: the build manifest's `c` records (P-20, E-55, check 23)
+  RR-30  met: @proxied(optional, delegating, intercepted), the union over requests (P-4, E-55, check 22); no request
+         withdraws another's
+  RR-5   built in 6b as four root rules of the Annotated scope (B13, E-56)
+  RR-31, RR-33, RR-34: not named there (its table lists RR-1 to RR-30); open here.
+The freeze report (docs/phase6/freeze.md, section 16, item 5) names this build's migration: "`TypeAlgebra.builtIn(s)`, type
+patterns for `TypeInfo.ClassInfo`, api and runtime of one release (F1)".
+
+== 2. Setup ==
+  git clone --no-hardlinks C:\Users\Patrick\IdeaProjects\scala-ee-reflection <S>/refl-10; git checkout ac44447
+  (in <S>/refl-10, SBT_OPTS -Dsbt.ivy.home=<S>/ivy-10, a fresh SBT_LOCAL_CACHE)
+  sbt --server -batch "scalaEeReflectionApi/publishLocal; scalaEeReflectionApiJS/publishLocal;
+    scalaEeReflectionApiNative/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionRuntimeJS/publishLocal;
+    scalaEeReflectionRuntimeNative/publishLocal; scalaEeReflectionTestkit/publishLocal; scalaEeReflectionTestkitJS/publishLocal;
+    scalaEeReflectionTestkitNative/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal"
+  exit 0 in 2 min 20 s; eleven artifacts 1.0.0-SNAPSHOT in <S>/ivy-10/local/com.anjunar. Every row published without
+  `set every publish / skip := false`, which CI needed before (RR-25 met). The owner's ~/.ivy2/local and Reflection's
+  working tree were not touched.
+
+== 3. Changes ==
+  build.sbt                 reflectionRelease = "1.0.0-SNAPSHOT"
+  project/plugins.sbt       sbt-scala-ee-reflection 1.0.0-SNAPSHOT
+  runtime Types.scala       TypeAlgebra.builtIn(s) (a lookup by SymbolId since 1.0) instead of builtIn.get(s.value)
+  .github/workflows/ci.yml  REFLECTION_REF ac44447ea43c008513ca8266958a5b97e8593c35; the publication without the `set`
+  tools/api-listing         an annotation argument the compiler filled in from a default is not listed (F2)
+The type pattern `case c: TypeInfo.ClassInfo` (Bootstrap, Types) was already a type pattern: nothing to change.
+
+== 4. Results ==
+  sbt compile                                 exit 0, 39 s; Reflection's infos and warnings on the negative fixtures as before
+  sbt tests/run                               268 lines, identical to scala-ee-cdi-tests/expected.txt:
+                                              T summary conformance=190 failed=0 negative=72 failed=0 testkit=5 failed=0
+  scripts/verify-ap0.sh --native (first run)  exit 1 after 406 s at the step of the API freeze (F2); every step before it passed
+  scripts/verify-ap0.sh --native (second run, fresh cache, after F2's fix)
+                                              exit 0 in 376 s:
+    checks 1 to 11 and 13                     82 lines as expected
+    checks 11, 12                             the broken application's problems, cdiValidate
+    check 14                                  summary classes=423 forbidden=0
+    check 15                                  byte-identical, 27 lines
+    suites                                    T summary conformance=190 failed=0 negative=72 failed=0 testkit=5 failed=0
+    plugin                                    4 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+    platforms                                 33 lines identical on the JVM, Node.js and natively
+    API freeze                                7, 481 and 24 lines as recorded
+    native image                              82 lines identical to the JVM's
+    native image, bootstrapped at build time  82 lines identical to the JVM's (ADR-C18)
+    suites in a native image                  268 lines as expected
+
+== 5. Findings ==
+F1 The migration is one call. Reflection 1.0 changes nothing else this build uses: the result classes that became final
+   classes (Refl. F5) are read through accessors and type patterns, and api and runtime come from one publication, which
+   Reflection's runtime now checks at start-up (its spi.Abi.release, Refl. F1).
+F2 The first run's listing differed for three annotation classes of the API, NormalScope, InterceptorBinding and Delegate,
+   which carry Reflection's @proxied, @proxiedResult and @proxiedParameter. Those gained parameters with defaults at the
+   freeze (delegating, intercepted; optional), and the listing printed the arguments the compiler fills in from them,
+   `com.anjunar.scalaee.reflection.annotation.proxied.$lessinit$greater$default$2`. Nothing in this build's API changed.
+   The tool now leaves out an argument that refers to a `<init>$default$N`, which is not written in the source; the
+   listings are as recorded in M7.
+F3 Every row of Reflection is published by its build since the freeze (RR-25 met); CI's publication step no longer lifts
+   `publish / skip`.
+F4 The budgets of 17.6 were not measured in M10; M14 measures them against M9's images, alternately.

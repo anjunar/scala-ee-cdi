@@ -7,16 +7,20 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-04): architecture draft 0.31; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
+State (2026-12-05): architecture draft 0.32; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
 decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
 `cdiValidate` in IDEs and BSP) and part one of phase C5 (Reflection `a5ecf08`, the method invokers of S ch. 10, the
-rest of the SPI, the comparison with Weld SE and `docs/differences-from-weld.md`) and part two (M6 the bootstrap at
+rest of the SPI, the comparison with Weld SE and `docs/differences-from-weld.md`), part two (M6 the bootstrap at
 image build time as an opt-in, ADR-C18; M7 the API freeze, `<module>/api.txt` compared by `verify-ap0.sh`; M8 Q-C11
-reviewed against CDI 5.0 and the README; M9 the close; the two gaps after it, E-C48) are built and verified on
-Windows, on the JVM and in native images, with Scala 3.9.0 and 3.10.1 (the document's status line,
-`docs/phase-c{1,2,3,4,5}/report.md`, `docs/phase-c5/report-part-two.md`); Q-C11 and Q-C16 are decided (E-C7); the
-first CI run (Linux and Windows) waits for the owner's push. Everything
+reviewed against CDI 5.0 and the README; M9 the close; the two gaps after it, E-C48) and part three (M10 Reflection
+at its 1.0 freeze, `ac44447`; M11 source positions in diagnostics, RR-12; M12 RR-28, RR-30, RR-29 and RR-5 put to use;
+M13 the release preparation: version `1.0.0-SNAPSHOT`, POM, signing and staging, MiMa and TASTy-MiMa with
+`scripts/verify-compatibility.sh`, `docs/release.md`; M14 the close) are built and verified on Windows, on the JVM and
+in native images, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5}/report.md`,
+`docs/phase-c5/report-part-two.md`, `docs/phase-c5/report-part-three.md`); Q-C11 and Q-C16 are decided (E-C7); Q-C17,
+the licence, is open with the working assumption MIT (E-C52); the first CI run (Linux and Windows) waits for the
+owner's push. Everything
 starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the sessions that built phases C1
 to C5 (state, open items, how to verify, measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
@@ -64,7 +68,9 @@ requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
 The open questions of section 16.4 are **not yours to decide**. Where the document proceeds on a recommendation it
 says "working assumption". If your work needs an answer, ask the owner, briefly, with the options and your
-recommendation. No question is open since 2026-12-04, when the owner decided the last two as recommended: Q-C11
+recommendation. One question is open: Q-C17 (the licence, raised in phase C5 M13, E-C52), on the working assumption
+MIT, as Scala EE Reflection's (`LICENSE`, `ThisBuild / licenses`, the README's last line); the owner decides it before
+the release commit. On 2026-12-04 the owner decided Q-C11 and Q-C16 as recommended: Q-C11
 (CDI 5.0): 1.0 stays on CDI 4.1, `@Reserve`, `@Eager` and `@AutoClose` may follow after 1.0 as additions (E-C46);
 Q-C16 (the native bootstrap budget of `ap0/synth`): 20 ms for the bootstrap at run time, as a guard against growth,
 and 1 ms with the opt-in of ADR-C18 (17.6; 19.8 and 0.4 ms in M9, E-C47). Q-C1, Q-C4, Q-C9, Q-C14 and Q-C15 were
@@ -79,17 +85,22 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 * **Read-only for this project.** Never change files, branches or worktrees of that repository, and never publish or
   overwrite artifacts in the local Ivy repository (`~/.ivy2/local/com.anjunar/...`).
 * Consume the published artifacts: `com.anjunar:sbt-scala-ee-reflection`, `scala-ee-reflection-api_3`, `-runtime_3`,
-  version `0.1.0-SNAPSHOT`, with one line in `project/plugins.sbt`, as `spikes/registry-probe` does.
+  version `1.0.0-SNAPSHOT` (1.0.0 once it is on Maven Central, `docs/release.md`), with one line in
+  `project/plugins.sbt`, as `spikes/registry-probe` does.
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
   here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection and merged at `5345ed4`:
   phases 1, 1b, 2, 3, 4 (conformance, `typeInfo`, `unify`) and the generated proxies (S4 subclass, S5 class proxy,
   trait proxies, ABI 4) that replaced phase 5's JDK proxies; at `a5ecf08` also phases 6a-X and 6a-T (RR-8, RR-20,
-  RR-23, RR-32 met, E-C39). The owner's local Ivy repository still holds `f40e476`; phases C2 to C4 were built against
-  `5345ed4`, phase C5 against `a5ecf08`, each published from a clone into a private Ivy home (`-Dsbt.ivy.home`,
-  handover); the owner publishes `a5ecf08` or later before this build compiles with his Ivy repository.
+  RR-23, RR-32 met, E-C39); at `ac44447`, its 1.0 freeze, also 6a-P, 6b and 6c (RR-5, RR-12, RR-24, RR-25, RR-28 to
+  RR-30 met, E-C49). The owner's local Ivy repository still holds `f40e476`; phases C2 to C4 were built against
+  `5345ed4`, parts one and two of phase C5 against `a5ecf08`, part three against `ac44447`, each published from a clone
+  into a private Ivy home (`-Dsbt.ivy.home`, handover); the owner publishes `ac44447` or later (or Reflection 1.0.0
+  reaches Maven Central) before this build compiles with his Ivy repository.
 * Measured limits to remember: Reflection's effective annotation view inherits from traits, CDI must not (4.8);
   members with refinement-typed parameters are not invocable (Refl. 16.6; opaque types are since `a5ecf08`, E-C39);
-  under `reflectionScope := Annotated` stereotyped classes are not roots yet (E-C1, RR-5).
+  under `reflectionScope := Annotated` a class without any annotation is not described, so the test suites run under
+  `All` (E-C51); MiMa cannot read a JAR whose generated TASTy files Reflection left out (RR-35, `keepGeneratedTasty`,
+  E-C52); parameters have no source positions in Reflection 1.0 (E-C50).
 
 ## Conventions
 
@@ -134,9 +145,9 @@ only when the owner asks for it, directly on `master`: never create a branch (th
 ## Next step
 
 AP0 (section 17), phases C1 (18.4) to C4 (18.7) and part one of phase C5 (18.8: M1 to M5) are built; open for all of
-them is the first CI run on Linux and Windows after the owner's push, the owner's publication of Reflection `a5ecf08`
+them is the first CI run on Linux and Windows after the owner's push, the owner's publication of Reflection `ac44447`
 or later into `~/.ivy2/local` (`docs/phase-c5/report.md`, section 5); part one is committed in `870161f`, not pushed.
-Source positions of members in diagnostics wait for Reflection's RR-12 (its phase 6a-P). Part two of phase C5 (18.8)
+Part two of phase C5 (18.8)
 is built: M6, the bootstrap at image build time (ADR-C18, E-C44), is built and committed after `7802140`; M7, the
 API freeze (E-C45), is built and committed after `cbdefe4`. A change of the public API is a change of
 `<module>/api.txt` (`sbt "apiListing/run write"`). M8, Q-C11 under its working assumption and the README as the
@@ -146,7 +157,11 @@ after `29d6d6a`: every budget of 17.6 met on a quiet machine, the full verificat
 left for later are built and committed with M9 (E-C48): a container lifecycle event's methods throw
 `IllegalStateException` outside the notification of its observers (S §23.6), and bean metadata is found through
 `Instance` (S §5.5.8); 190 conformance checks, verified with Scala 3.9.0 and 3.10.1, the bootstrap unchanged against
-M9. Phase C5 is built as far as it can be before Reflection's 1.0. The owner decided Q-C11 and Q-C16 on 2026-12-04
-as recommended (E-C7, draft 0.31). What remains is the owner's: the push with the first CI run on Linux, the
-publication of Reflection `a5ecf08` or later, and 1.0, which follows Reflection's 1.0
-(`docs/phase-c5/report-part-two.md`, section 5).
+M9. The owner decided Q-C11 and Q-C16 on 2026-12-04 as recommended (E-C7, draft 0.31), committed in `3dbea7c`.
+Part three of phase C5 (18.8: M10 to M14, E-C49 to E-C53) is built against Reflection's 1.0 freeze `ac44447`, in the
+working tree until the owner asks for a commit: Reflection 1.0 consumed (M10), source positions in diagnostics (M11),
+RR-28, RR-30, RR-29 and RR-5 put to use (M12), the release preparation (M13: version `1.0.0-SNAPSHOT`, MiMa and
+TASTy-MiMa, `docs/release.md`, `docs/compatibility.md`), the close (M14: the budgets of 17.6, the full verification with
+Scala 3.9.0 and 3.10.1, `docs/phase-c5/report-part-three.md`). Phase C5 is built. What remains is the owner's: Q-C17
+(the licence), the push with the first CI run on Linux, the publication of Reflection, and the release of 1.0.0 by
+`docs/release.md`, after Reflection's 1.0.0 is on Maven Central (`docs/phase-c5/report-part-three.md`, section 5).

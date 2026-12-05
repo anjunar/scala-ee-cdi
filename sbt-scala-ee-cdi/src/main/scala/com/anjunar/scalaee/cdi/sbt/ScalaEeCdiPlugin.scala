@@ -109,11 +109,15 @@ object ScalaEeCdiPlugin extends AutoPlugin:
       val (code, lines) = cdiValidation.value
       val analysis      = (Compile / compile).value
       val reporter      = (Compile / compile / bspReporter).value
-      lines.foreach(CdiValidatorRunner.log(s.log, _))
-      val files = CdiBuildServer.publish(reporter, analysis, c, CdiBuildServer.locate(lines, analysis, c))
+      val root          = (ThisBuild / baseDirectory).value.toPath
+      CdiValidatorRunner.logAll(s.log, lines)
+      val files = CdiBuildServer.publish(reporter, analysis, c, CdiBuildServer.locate(lines, analysis, c, root))
       if files > 0 then s.log.debug(s"cdiValidate[$module]: diagnostics published for $files source files")
       if code != 0 then
-        val errors = lines.filter(l => l.contains(" error ") || l.startsWith("crash"))
+        // Each error with the position line that follows it (RR-12).
+        val errors = lines.indices.filter(i => lines(i).contains(" error ") || lines(i).startsWith("crash")).flatMap { i =>
+          lines(i) +: lines.lift(i + 1).filter(_.startsWith(CdiValidatorRunner.PositionPrefix)).toSeq
+        }
         throw new MessageOnlyException(s"cdiValidate failed for $module:\n  " + (errors :+ lines.lastOption.getOrElse("")).mkString("\n  "))
       lines
     },
@@ -213,7 +217,22 @@ object CdiValidatorRunner:
       (code, out.linesIterator.filterNot(_.startsWith("WARNING")).toVector)
     finally Files.deleteIfExists(argFile)
 
-  def log(logger: Logger, line: String): Unit =
-    if line.contains(" error ") || line.startsWith("crash") then logger.error(line)
-    else if line.contains(" warning ") then logger.warn(line)
+  /** The validator's prefix of the line after a diagnostic that names its declaration's source position (RR-12). */
+  final val PositionPrefix = "  at "
+
+  def log(logger: Logger, line: String): Unit = logAt(logger, line, line)
+
+  /** Every line at its level; a position line at the level of the diagnostic before it. */
+  def logAll(logger: Logger, lines: Seq[String]): Unit =
+    var previous = ""
+    for line <- lines do
+      if line.startsWith(PositionPrefix) then logAt(logger, line, previous)
+      else
+        logAt(logger, line, line)
+        previous = line
+
+  /** `line` at the level of `levelOf`. */
+  private def logAt(logger: Logger, line: String, levelOf: String): Unit =
+    if levelOf.contains(" error ") || levelOf.startsWith("crash") then logger.error(line)
+    else if levelOf.contains(" warning ") then logger.warn(line)
     else logger.info(line)

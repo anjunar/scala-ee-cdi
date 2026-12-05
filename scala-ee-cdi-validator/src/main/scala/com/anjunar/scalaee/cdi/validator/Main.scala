@@ -13,6 +13,9 @@ import com.anjunar.scalaee.cdi.spi.Severity
   * only), `--strict` (warnings fail), `--report` (also one line per bean), `--classes a.B,c.D` (only these classes, by
   * full name, with discovery disabled, as `SeContainerInitializer.disableDiscovery().addBeanClasses`). Exit code 0 when
   * nothing fails, 1 when something does, 2 when the bootstrap itself crashed.
+  *
+  * A diagnostic whose subject Reflection recorded a source position for is followed by a line `  at <file>:<line>:<col>`
+  * (RR-12, [[Positions]]); the plugin places the diagnostic there in an IDE (12.4).
   */
 object Main:
 
@@ -32,7 +35,11 @@ object Main:
             Validation.runSelected(lvl, selected, Seq.empty)
           case None => Validation.runWithReport(lvl)
         val ms     = (System.nanoTime() - t0) / 1000000
-        result.diagnostics.foreach(d => println(d.render))
+        val positions = Positions.load(com.anjunar.scalaee.reflection.Reflection.registry)
+        result.diagnostics.foreach { d =>
+          println(d.render)
+          positions.of(d.subject).foreach(p => println(Positions.line(p)))
+        }
         if report then result.beans.foreach(b => println("bean " + b))
         val errors   = result.diagnostics.count(_.severity == Severity.Error)
         val warnings = result.diagnostics.count(_.severity == Severity.Warning)

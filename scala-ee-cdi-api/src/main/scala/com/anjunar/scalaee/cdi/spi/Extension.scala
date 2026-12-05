@@ -17,7 +17,11 @@ import com.anjunar.scalaee.reflection.annotation.{notInherited, reflect}
   * build-time validation, and where an application bootstraps at image build time their observers of the definition
   * events run in the image builder (ADR-C18), so they must not depend on anything but the class path and the system
   * properties the build passes.
+  *
+  * It carries Reflection's `@reflect`, which its implementations inherit: under `reflectionScope := Annotated` a class
+  * that implements it is described although it carries no annotation of its own (RR-5).
   */
+@reflect
 trait Extension
 
 /** Restricts a `ProcessAnnotatedType` observer to types that carry one of the listed annotations, on the type, a

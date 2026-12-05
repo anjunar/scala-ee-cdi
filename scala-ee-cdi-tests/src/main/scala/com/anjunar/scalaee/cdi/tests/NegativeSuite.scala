@@ -81,6 +81,7 @@ object NegativeSuite:
     Case("C205", "normal-scoped final class injected through its class, its client proxy implements its trait (S §3.10)", Seq("C205ClassClient", "C205FinalStore")),
     Case("C205", "normal-scoped class with neither a trait nor a class proxy, injected (S §3.10)", Seq("C205UnproxyableClient", "C205Unproxyable")),
     Case("C205", "@Dependent final class intercepted through its trait, injected through its class (9.1)", Seq("C205WrappedClient", "C205Wrapped", "BoundInterceptor")),
+    Case("C205", "normal-scoped decorated class without interceptors, injected through its class (9.4, RR-30)", Seq("C205DecoratedClient", "C205DecoratedShared", "DecorableDecorator")),
     Case("C206", "decorated method that is final in a class decorated through its intercepted subclass (S §20.3)", Seq("C206FinalDecorated", "DecorableDecorator")),
     Case("C207", "InterceptionFactory of a trait no module registered a proxy for (9.6, RR-33)", Seq("C207NoShape")),
     Case("C208", "invoker for a constructor (S §10.1)", Seq("C208Target"), Seq(C208ConstructorExtension())),

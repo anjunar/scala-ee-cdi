@@ -23,9 +23,20 @@ trait Audit:
 @Singleton class ListPricer extends Pricer:
   def price(n: Int): Int = n * 10
 
-@Singleton class Report(clock: Clock, stats: Stats, billing: Billing, pricer: Pricer):
+/** Request-scoped, its superclass of the library (RR-29): its client proxy is its own class proxy, generated here. */
+@RequestScoped class Account extends lib.Ledger:
+  def entry(n: Int): String = label() + " " + n
+
+/** Intercepted by its subclass, generated here over a superclass of the library (RR-29): the inherited method is
+  * intercepted too, and so is the call of it through `this` (Q-C15).
+  */
+@Timed @Singleton class AuditedLedger extends lib.Ledger:
+  def audit(): String = "audit " + label()
+
+@Singleton class Report(clock: Clock, stats: Stats, billing: Billing, pricer: Pricer, account: Account, audited: AuditedLedger):
   def text: String =
-    "now=" + clock.now + " calls=" + stats.call() + "," + stats.call() + " " + billing.total(3) + " price " + pricer.price(2)
+    "now=" + clock.now + " calls=" + stats.call() + "," + stats.call() + " " + billing.total(3) + " price " + pricer.price(2) +
+      " " + account.entry(1) + " " + audited.audit()
 
 object Main:
   def main(args: Array[String]): Unit =

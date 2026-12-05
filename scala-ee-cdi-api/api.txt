@@ -25,7 +25,7 @@ trait com.anjunar.scalaee.cdi.context.Contexts.Snapshot
 @com.anjunar.scalaee.cdi.inject.Qualifier @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.Initialized extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
   def this(value: java.lang.Class[?])
   val value: java.lang.Class[?]
-@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.proxied(optional = true) @com.anjunar.scalaee.reflection.annotation.proxiedResult @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.NormalScope extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.proxied(optional = true, intercepted = false) @com.anjunar.scalaee.reflection.annotation.proxiedResult @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.NormalScope extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
   def this()
 trait com.anjunar.scalaee.cdi.context.RequestContextController
   abstract def activate(): scala.Boolean
@@ -99,7 +99,7 @@ final class com.anjunar.scalaee.cdi.inject.IllegalProductException extends com.a
   def this(message: String)
 @com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Inherited extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
   def this()
-@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Inject extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
+@com.anjunar.scalaee.reflection.annotation.notInherited @com.anjunar.scalaee.reflection.annotation.proxiedConstructor @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.inject.Inject extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
   def this()
 class com.anjunar.scalaee.cdi.inject.InjectionException extends java.lang.RuntimeException
   def this(message: String)
@@ -355,7 +355,7 @@ trait com.anjunar.scalaee.cdi.spi.EventMetadata
   abstract def injectionPoint: scala.Option[com.anjunar.scalaee.cdi.spi.InjectionPoint]
   abstract def qualifiers: scala.collection.immutable.Set[com.anjunar.scalaee.reflection.Annotation]
   abstract def tpe: com.anjunar.scalaee.reflection.Type
-trait com.anjunar.scalaee.cdi.spi.Extension
+@com.anjunar.scalaee.reflection.annotation.reflect trait com.anjunar.scalaee.cdi.spi.Extension
 trait com.anjunar.scalaee.cdi.spi.InjectionPoint
   abstract def annotated: scala.Option[com.anjunar.scalaee.reflection.AnnotatedElement]
   abstract def bean: scala.Option[com.anjunar.scalaee.cdi.spi.Bean[?]]

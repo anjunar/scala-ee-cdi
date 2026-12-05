@@ -1,0 +1,5 @@
+# Each problem of the application is followed by "  at <file>:<line>:<col>" (RR-12): a method parameter at its method, the
+# overload the parameter's name picks; a property at the property; a constructor parameter of a library's bean at the
+# constructor, in the library's sources.
+-> app/cdiValidate
+> app/checkPositions

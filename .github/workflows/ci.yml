@@ -1,5 +1,5 @@
 # Continuous integration of the AP0 checks (architecture document 17.4, 17.6 criterion 1: Windows and Linux).
-# Scala EE CDI consumes Scala EE Reflection's published 0.1.0-SNAPSHOT artifacts from the local Ivy repository
+# Scala EE CDI consumes Scala EE Reflection's published 1.0.0-SNAPSHOT artifacts from the local Ivy repository
 # (project/plugins.sbt). CI has no such repository, so each job checks out Reflection at the commit this build was
 # verified against, publishes its artifacts (api and runtime for the JVM, Scala.js and Scala Native, the compiler and
 # the sbt plugin) into the runner's local Ivy repository, and then runs
@@ -25,10 +25,11 @@ permissions:
   contents: read
 
 env:
-  # Scala EE Reflection master with its generated proxies (ABI 4) and phase 4, merged at 5345ed4, its phase 6a-X
-  # (platforms) and its phase 6a-T (the type system and the renderer), merged at a5ecf08 (architecture document 3.1,
-  # "Builds on"; 14, 18.8, E-C25, E-C26, E-C39): phase C2 needs the generated proxies, phase C5 RR-20 and RR-32.
-  REFLECTION_REF: a5ecf0852fd9525bb55a2311abaf92164213c684
+  # Scala EE Reflection master at its 1.0 freeze (1.0.0-SNAPSHOT): the generated proxies (ABI 4) and phase 4, merged
+  # at 5345ed4, its phases 6a-X and 6a-T, merged at a5ecf08, 6a-P (proxies, the index, source positions), 6b and 6c (the
+  # API and ABI freeze), merged at ac44447 (architecture document 3.1, "Builds on"; 14, 18.8, E-C25, E-C26, E-C39,
+  # E-C49): phase C2 needs the generated proxies, phase C5 RR-20 and RR-32, part three RR-12, RR-24 and RR-28 to RR-30.
+  REFLECTION_REF: ac44447ea43c008513ca8266958a5b97e8593c35
 
 jobs:
   ap0:
@@ -86,13 +87,13 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then native-image.cmd --version; else native-image --version; fi
           git config --get core.autocrlf || true
 
-      # The Scala.js and Scala Native rows of Reflection's api and runtime set `publish / skip := true` in its build; the
-      # link check of scala-ee-cdi-api needs them (RR-25), so the setting is lifted for this publication only.
+      # Since Reflection's 1.0 freeze every row of its api and runtime is published (RR-25 met); the link check of
+      # scala-ee-cdi-api needs the Scala.js and Scala Native rows.
       - name: Publish Scala EE Reflection into the runner's local Ivy repository
         working-directory: scala-ee-reflection
         run: >-
           sbt --server -batch
-          'set every publish / skip := false; scalaEeReflectionApi/publishLocal; scalaEeReflectionApiJS/publishLocal; scalaEeReflectionApiNative/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionRuntimeJS/publishLocal; scalaEeReflectionRuntimeNative/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal'
+          'scalaEeReflectionApi/publishLocal; scalaEeReflectionApiJS/publishLocal; scalaEeReflectionApiNative/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionRuntimeJS/publishLocal; scalaEeReflectionRuntimeNative/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal'
 
       - name: AP0 checks 1 to 15, the phase C1 test suites (JVM and native image), the plugin's scripted tests, the sample and the link check
         working-directory: scala-ee-cdi
@@ -106,4 +107,67 @@ jobs:
           path: |
             scala-ee-cdi/target/verify-ap0/
             scala-ee-cdi/target/agent/
+          if-no-files-found: ignore
+
+  # Phase C5, part three, M13 (docs/compatibility.md): MiMa and TASTy-MiMa of annotation, API, test kit and plugin against
+  # the baselines of project/compatibility-baselines.txt. Until 1.0.0 is tagged the baseline is the last commit ("no
+  # released baseline yet"), afterwards the tag v1.0.0, so the checkout needs the history and the tags. Scala 3.9.0, the
+  # version releases are published with; Linux only, since the check compares artifacts, not platforms.
+  compatibility:
+    name: Compatibility (MiMa, TASTy-MiMa)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SBT_OPTS: -Xmx4g -Xss4M
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out Scala EE CDI
+        uses: actions/checkout@v7
+        with:
+          path: scala-ee-cdi
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check out Scala EE Reflection
+        uses: actions/checkout@v7
+        with:
+          repository: anjunar/scala-ee-reflection
+          ref: ${{ env.REFLECTION_REF }}
+          path: scala-ee-reflection
+          token: ${{ secrets.REFLECTION_TOKEN || github.token }}
+
+      - name: GraalVM for JDK 25
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: 'sbt'
+
+      - name: sbt launcher
+        uses: sbt/setup-sbt@v1
+        with:
+          sbt-runner-version: 2.1.2
+          disk-cache: false
+
+      - name: Publish Scala EE Reflection into the runner's local Ivy repository
+        working-directory: scala-ee-reflection
+        run: >-
+          sbt --server -batch
+          'scalaEeReflectionApi/publishLocal; scalaEeReflectionApiJS/publishLocal; scalaEeReflectionApiNative/publishLocal; scalaEeReflectionRuntime/publishLocal; scalaEeReflectionRuntimeJS/publishLocal; scalaEeReflectionRuntimeNative/publishLocal; scalaEeReflectionCompiler/publishLocal; sbtScalaEeReflection/publishLocal'
+
+      - name: MiMa and TASTy-MiMa against the baselines
+        working-directory: scala-ee-cdi
+        run: REFLECTION_IVY_HOME="$HOME/.ivy2" scripts/verify-compatibility.sh
+
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compatibility
+          path: |
+            scala-ee-cdi/target/compatibility/*.txt
+            scala-ee-cdi/target/compatibility/*.log
           if-no-files-found: ignore

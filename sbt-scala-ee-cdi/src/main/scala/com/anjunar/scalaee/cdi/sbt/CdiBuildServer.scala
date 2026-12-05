@@ -16,11 +16,14 @@ import xsbti.compile.CompileAnalysis
 
 /** The problems of `cdiValidate` as diagnostics of sbt's build server (architecture document 12.4, 18.7 M3, E-C37).
   *
-  * A problem line of the validator names a subject (`com.acme.Car(engine)`, `com.acme.Factory.anything`); the longest
-  * prefix of it that the module's Zinc analysis knows as a class gives the source file. Reflection gives no source
-  * positions yet (RR-12), so the diagnostic is placed on the line that declares the class, found textually, or on the
-  * file's first line. Problems of classes of other modules stay in the log: the next compile of this module clears only
-  * the documents of its own sources.
+  * A problem line of the validator names a subject (`com.acme.Car(engine)`, `com.acme.Factory.anything`). Since Reflection
+  * records source positions (RR-12, its 1.0), the validator follows a problem line with `  at <file>:<line>:<col>`, the
+  * declaration of the class, member or constructor the subject names, its file relative to the build root (part three of
+  * phase C5, M11, E-C50); when that file is a source of this module, the diagnostic is placed there. Otherwise (a module
+  * generated before Reflection 1.0, a subject without a recorded declaration) the longest prefix of the subject that the
+  * module's Zinc analysis knows as a class gives the source file, and the diagnostic is placed on the line that declares
+  * the class, found textually, or on the file's first line. Problems of classes of other modules stay in the log: the
+  * next compile of this module clears only the documents of its own sources.
   *
   * The diagnostics go through the module's `Compile / compile / bspReporter` with `sendFailureReport`, which publishes
   * each file with `reset = true` and records it, so that the next compile's success report clears them again; the
@@ -35,24 +38,40 @@ object CdiBuildServer:
 
   private val ProblemLine = """^(C\d+) (error|warning|info) (.+?): (.*)$""".r
 
+  /** The line the validator prints after a problem whose declaration has a source position (RR-12). */
+  private val PositionLine = """^  at (.+):(\d+):(\d+)$""".r
+
   /** A validator problem located in a source file of the module. */
   final case class Located(source: VirtualFileRef, problem: Problem)
 
-  /** The problem lines that name a class defined in the module's own sources, as positioned problems. */
-  def locate(lines: Seq[String], analysis: CompileAnalysis, converter: FileConverter): Vector[Located] =
+  /** The problem lines located in the module's own sources, as positioned problems; `root` is the build root, to which
+    * the validator's positions are relative.
+    */
+  def locate(lines: Seq[String], analysis: CompileAnalysis, converter: FileConverter, root: java.nio.file.Path): Vector[Located] =
     analysis match
       case a: Analysis =>
-        val texts = scala.collection.mutable.Map.empty[VirtualFileRef, Vector[String]]
-        lines.toVector.flatMap {
-          case ProblemLine(code, severity, subject, message) =>
-            classOf(subject, a).map { (cls, source) =>
-              val text = texts.getOrElseUpdate(
-                source,
-                Try(Files.readAllLines(converter.toPath(source)).asScala.toVector).getOrElse(Vector.empty)
-              )
-              Located(source, problem(code, severity, subject, message, cls, source, converter, text))
-            }
-          case _ => None
+        val texts   = scala.collection.mutable.Map.empty[VirtualFileRef, Vector[String]]
+        val sources = a.relations.allSources.toVector.map(s => converter.toPath(s).toAbsolutePath.normalize -> s).toMap
+        def text(source: VirtualFileRef): Vector[String] =
+          texts.getOrElseUpdate(source, Try(Files.readAllLines(converter.toPath(source)).asScala.toVector).getOrElse(Vector.empty))
+        val all = lines.toVector
+        all.indices.toVector.flatMap { i =>
+          all(i) match
+            case ProblemLine(code, severity, subject, message) =>
+              val recorded = all.lift(i + 1).collect {
+                case PositionLine(file, line, column) =>
+                  sources.get(root.resolve(file).toAbsolutePath.normalize).map(s => (s, line.toInt, column.toInt))
+              }.flatten
+              recorded match
+                case Some((source, line, column)) =>
+                  Some(Located(source, problem(code, severity, subject, message, source, converter, text(source), Some((line, column)))))
+                case None =>
+                  classOf(subject, a).map { (cls, source) =>
+                    val t     = text(source)
+                    val found = declarationLine(cls, t).map(l => (l, t(l - 1).indexWhere(c => !c.isWhitespace).max(0) + 1))
+                    Located(source, problem(code, severity, subject, message, source, converter, t, found))
+                  }
+            case _ => None
         }
       case _ => Vector.empty
 
@@ -90,23 +109,29 @@ object CdiBuildServer:
       .flatMap(n => a.relations.definesClass(n).headOption.map(n -> _))
       .nextOption()
 
+  /** The 1-based line that declares class `cls` in `text`, found textually. */
+  private def declarationLine(cls: String, text: Vector[String]): Option[Int] =
+    val simple      = cls.substring(cls.lastIndexOf('.') + 1)
+    val declaration = ("\\b(class|trait|object|enum)\\s+" + Pattern.quote(simple) + "\\b").r
+    val index       = text.indexWhere(l => declaration.findFirstIn(l).isDefined)
+    Option.when(index >= 0)(index + 1)
+
+  /** A problem at `at`, a 1-based line and column, or at the file without a line. */
   private def problem(
       diagnostic: String,
       severity: String,
       subject: String,
       message: String,
-      cls: String,
       source: VirtualFileRef,
       converter: FileConverter,
-      text: Vector[String]
+      text: Vector[String],
+      at: Option[(Int, Int)]
   ): Problem =
-    val simple      = cls.substring(cls.lastIndexOf('.') + 1)
-    val declaration = ("\\b(class|trait|object|enum)\\s+" + Pattern.quote(simple) + "\\b").r
-    val index       = text.indexWhere(l => declaration.findFirstIn(l).isDefined)
-    val line        = Option.when(index >= 0)(Integer.valueOf(index + 1))
-    val content     = if index >= 0 then text(index) else ""
-    val start       = line.map(_ => Integer.valueOf(content.indexWhere(c => !c.isWhitespace).max(0)))
-    val end         = line.map(_ => Integer.valueOf(content.length))
+    val located     = at.filter((l, _) => l >= 1 && l <= text.length)
+    val line        = located.map((l, _) => Integer.valueOf(l))
+    val content     = located.fold("")((l, _) => text(l - 1))
+    val start       = located.map((_, c) => Integer.valueOf((c - 1).max(0)))
+    val end         = located.map(_ => Integer.valueOf(content.length))
     val position = InterfaceUtil.position(
       line, content, None, start, None, Some(source.id), Some(converter.toPath(source).toFile), None, None, line, start, line, end
     )
