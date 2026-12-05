@@ -2,11 +2,12 @@
 //
 // scala-ee-annotation     @Priority, @PostConstruct, @PreDestroy: the family's Jakarta Annotations (Q-C12)
 // scala-ee-cdi-api        the CDI 4.1 API in Scala types (11.2, 11.3), frozen in phase C5 M7 (18.8)
-// scala-ee-cdi-runtime    the container (3.6)
+// scala-ee-cdi-runtime    the container (3.6), for the JVM, Scala.js and Scala Native (phase C6, 18.9)
 // scala-ee-cdi-validator  the entry point of the build-time validation (12.5)
 // scala-ee-cdi-testkit    a container per test (12.1); scala-ee-cdi-tests the conformance and negative suites
 // tools/api-listing       the listing of the public API that a check compares (18.8, phase C5 M7)
-// ap0/lib, ap0/app        the AP0 fixture (17.3); ap0/broken the problems of check 11
+// ap0/lib, ap0/app        the AP0 fixture (17.3); ap0/broken the problems of check 11; ap0/platforms the same for
+//                         Scala.js and Scala Native (phase C6)
 // sbt-scala-ee-cdi        the published sbt plugin (12.4, phase C1 M4); the metabuild compiles the same sources
 // samples/hello           an external build that consumes the published plugin with one line
 //
@@ -45,11 +46,12 @@ ThisBuild / publishTo := {
   else localStaging.value
 }
 
-// The published artifacts (12.1): annotation and API for the JVM, Scala.js and Scala Native, the container, the
-// validator, the test kit and the sbt plugin. `publishAllLocal` and `publishAllSigned` publish all of them (docs/release.md).
+// The published artifacts (12.1): annotation, API, container and test kit for the JVM, Scala.js and Scala Native (the
+// container's and the test kit's platform rows since the close of phase C6, 18.9 M4), the validator and the sbt plugin.
+// `publishAllLocal` and `publishAllSigned` publish all of them (docs/release.md).
 lazy val publishedProjects = Seq(
   "annotation", "annotationJS", "annotationNative", "api", "apiJS", "apiNative",
-  "runtime", "validator", "testkit", "sbtScalaEeCdi"
+  "runtime", "runtimeJS", "runtimeNative", "validator", "testkit", "testkitJS", "testkitNative", "sbtScalaEeCdi"
 )
 addCommandAlias("publishAllLocal", publishedProjects.map(_ + "/publishLocal").mkString(";", ";", ""))
 addCommandAlias("publishAllSigned", publishedProjects.map(_ + "/publishSigned").mkString(";", ";", ""))
@@ -131,6 +133,16 @@ lazy val root = project
       val jsDir  = (LocalProject("cdiLinkCheckJS") / Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value
       val native = (LocalProject("cdiLinkCheckNative") / Compile / nativeLink).value
       LinkCheck.run(jvmCp, "cdi.link.Main", jsDir / "main.js", conv.toPath(native).toFile, target.value / "link-check", streams.value.log)
+    },
+    // Phase C6 M1 (18.9): the AP0 program with the container on the three platforms, the lines compared.
+    LinkCheck.ap0Platforms := {
+      val conv   = fileConverter.value
+      val jvmCp  = (ap0App / Runtime / fullClasspath).value.map(e => conv.toPath(e.data).toFile)
+      val _      = (LocalProject("ap0PlatformsJS") / Compile / fastLinkJS).value
+      val jsDir  = (LocalProject("ap0PlatformsJS") / Compile / fastLinkJS / scalaJSLinkerOutputDirectory).value
+      val native = (LocalProject("ap0PlatformsNative") / Compile / nativeLink).value
+      val out    = target.value / "ap0-platforms"
+      LinkCheck.run(jvmCp, "com.acme.app.Conformance", jsDir / "main.js", conv.toPath(native).toFile, out, streams.value.log, "ap0-platforms")
     }
   )
 
@@ -185,15 +197,27 @@ lazy val cdiLinkCheckMatrix = projectMatrix
   .jsPlatform(scalaVersions = Seq(scalaV), settings = Seq(scalaJSUseMainModuleInitializer := true))
   .nativePlatform(scalaVersions = Seq(scalaV))
 
-// The container (12.1). It generates no code and needs no descriptors of its own (ADR-C02), so it does not enable the
-// plugin; it uses Reflection's public API and needs Reflection's runtime at run time.
-lazy val runtime = project
+// The container (12.1). It generates no code (ADR-C02); it uses Reflection's public API and needs Reflection's runtime
+// at run time. On the JVM it needs no descriptors of its own and does not enable the plugin: the API finds its provider
+// through ServiceLoader. Phase C6 (18.9, 13.3): the Scala.js and Scala Native rows, runtimeJS and runtimeNative, enable
+// it for their one described class, the provider, which the API finds there through Reflection's discovery and which
+// the linker keeps only because it is described. Platform sources in src/main/scalajvm, scalajs and scalanative.
+lazy val runtimeMatrix = projectMatrix
   .in(file("scala-ee-cdi-runtime"))
-  .dependsOn(api)
+  .withId("runtime")
+  .dependsOn(apiMatrix)
   .settings(
     name := "scala-ee-cdi-runtime",
-    libraryDependencies += "com.anjunar" %% "scala-ee-reflection-runtime" % reflectionRelease
+    libraryDependencies += "com.anjunar" %% "scala-ee-reflection-runtime" % reflectionRelease // sbt 2's `platform` adds _sjs1 or _native0.5
   )
+  .jvmPlatform(scalaVersions = Seq(scalaV))
+  .jsPlatform(scalaVersions = Seq(scalaV), axisValues = Nil, configure = describedProvider)
+  .nativePlatform(scalaVersions = Seq(scalaV), axisValues = Nil, configure = describedProvider)
+
+lazy val describedProvider: Project => Project =
+  _.enablePlugins(ScalaEeReflectionPlugin).settings(reflectionScope := ReflectionScope.Annotated)
+
+lazy val runtime: ProjectReference = LocalProject("runtime")
 
 // The validation run's entry point (12.5); cdiValidate forks a JVM with it on the class path.
 lazy val validator = project
@@ -247,6 +271,50 @@ lazy val ap0App = project
     cdiApplication      := true,
     Compile / mainClass := Some("com.acme.app.Conformance")
   )
+  .settings(Compile / unmanagedSourceDirectories += baseDirectory.value / "src" / "main" / "scalajvm") // Ap0Platform (phase C6 M1)
+
+// Phase C6 M1 (18.9, 13.3): the same two modules for Scala.js and Scala Native, from the sources of ap0/lib and ap0/app
+// and their platform seam (Ap0Platform in ap0/app/src/main/scalajs and scalanative). The JVM rows are ap0Lib and ap0App
+// above; LinkCheck.ap0Platforms runs the three and compares the lines. Phase C6 M3: the plugin validates them as it does on
+// the JVM, over their class files and the JVM variants of their libraries (CdiPlatforms); cdiReport equals ap0App's.
+lazy val ap0PlatformLibMatrix = projectMatrix
+  .in(file("ap0/platforms/lib"))
+  .withId("ap0PlatformLib")
+  .dependsOn(apiMatrix)
+  .enablePlugins(ScalaEeCdiPlugin)
+  .settings(cdiWiring)
+  .settings(
+    name           := "ap0-lib",
+    publish / skip := true,
+    Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "ap0" / "lib" / "src" / "main" / "scala"
+  )
+  .jsPlatform(scalaVersions = Seq(scalaV))
+  .nativePlatform(scalaVersions = Seq(scalaV))
+
+lazy val ap0PlatformsMatrix = projectMatrix
+  .in(file("ap0/platforms/app"))
+  .withId("ap0Platforms")
+  .dependsOn(ap0PlatformLibMatrix, runtimeMatrix)
+  .enablePlugins(ScalaEeCdiPlugin)
+  .settings(cdiWiring)
+  .settings(
+    cdiApplication      := true,
+    name                := "ap0-app",
+    publish / skip      := true,
+    Compile / mainClass := Some("com.acme.app.Conformance"),
+    Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "ap0" / "app" / "src" / "main" / "scala"
+  )
+  .jsPlatform(
+    scalaVersions = Seq(scalaV),
+    settings = Seq(
+      scalaJSUseMainModuleInitializer := true,
+      Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "ap0" / "app" / "src" / "main" / "scalajs"
+    )
+  )
+  .nativePlatform(
+    scalaVersions = Seq(scalaV),
+    settings = Seq(Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "ap0" / "app" / "src" / "main" / "scalanative")
+  )
 
 // An application whose bootstrap must fail with the problems of check 11 (17.4). cdiValidateOn is empty so that `run`
 // shows the run-time bootstrap failing; `ap0Broken/cdiValidate` shows the build failing (check 12).
@@ -273,7 +341,40 @@ lazy val ap0Synth = project
     name                := "ap0-synth",
     cdiApplication      := true,
     Compile / mainClass := Some("synth.Measure"),
-    Compile / sourceGenerators += Def.task(SynthGen.generate((Compile / sourceManaged).value / "synth")).taskValue
+    Compile / sourceGenerators += Def.task(SynthGen.generate((Compile / sourceManaged).value / "synth")).taskValue,
+    Compile / unmanagedSourceDirectories += baseDirectory.value / "src" / "main" / "scalajvm" // SynthPlatform (phase C6 M4)
+  )
+
+// Phase C6 M4 (18.9): the same generated module for Scala.js and Scala Native, validated by the plugin as ap0Synth is, to
+// measure the bootstrap on Node.js (fullLinkJS) and natively (releaseFast); scripts/measure-synth.sh, variants node and
+// scala-native. 17.6 has no budget for them: the numbers are the baseline later changes are compared with.
+lazy val ap0SynthPlatformsMatrix = projectMatrix
+  .in(file("ap0/platforms/synth"))
+  .withId("ap0SynthPlatforms")
+  .dependsOn(apiMatrix, runtimeMatrix)
+  .enablePlugins(ScalaEeCdiPlugin)
+  .settings(cdiWiring)
+  .settings(
+    name                := "ap0-synth",
+    publish / skip      := true,
+    cdiApplication      := true,
+    Compile / mainClass := Some("synth.Measure"),
+    Compile / sourceGenerators += Def.task(SynthGen.generate((Compile / sourceManaged).value / "synth")).taskValue,
+    Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "ap0" / "synth" / "src" / "main" / "scala"
+  )
+  .jsPlatform(
+    scalaVersions = Seq(scalaV),
+    settings = Seq(
+      scalaJSUseMainModuleInitializer := true,
+      Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "ap0" / "synth" / "src" / "main" / "scalajs"
+    )
+  )
+  .nativePlatform(
+    scalaVersions = Seq(scalaV),
+    settings = Seq(
+      nativeConfig ~= (_.withMode(scala.scalanative.build.Mode.releaseFast)),
+      Compile / unmanagedSourceDirectories += (ThisBuild / baseDirectory).value / "ap0" / "synth" / "src" / "main" / "scalanative"
+    )
   )
 
 // The per-call measurement of phase C2 M4 (18.2, 18.5): ns per call through client proxies, the intercepted subclass
@@ -293,30 +394,48 @@ lazy val ap0Bench = project
 // The test kit (12.1, phase C4 M2): a container per test with chosen beans, selected alternatives and mocks. Its portable
 // extension's observer methods are invoked through Reflection's dispatchers, so it enables Reflection's plugin; only that
 // class carries @reflect (reflectionScope Annotated).
-lazy val testkit = project
+// Phase C6 M2 (18.9): also for Scala.js and Scala Native, the JVM row keeping the id testkit.
+lazy val testkitMatrix = projectMatrix
   .in(file("scala-ee-cdi-testkit"))
-  .dependsOn(api, runtime)
+  .withId("testkit")
+  .dependsOn(apiMatrix, runtimeMatrix)
   .enablePlugins(ScalaEeReflectionPlugin)
   .settings(
     name            := "scala-ee-cdi-testkit",
     reflectionScope := ReflectionScope.Annotated
   )
-  .settings(jvmCompatibility)
   .settings(keepGeneratedTasty)
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = jvmCompatibility)
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = jsCompatibilitySettings)
+  .nativePlatform(scalaVersions = Seq(scalaV))
+
+lazy val testkit: ProjectReference = LocalProject("testkit")
 
 // The conformance and negative suites of phase C1 (12.1, 18.3, 18.4 M1): fixtures and one program, JVM and native image.
 // Its fixtures are broken on purpose, so it enables Reflection's plugin, not ScalaEeCdiPlugin: nothing validates the module as
 // a whole; every case selects its own deployment.
-lazy val tests = project
+// Phase C6 M2 (18.9): the same program on Node.js (testsJS) and natively with Scala Native (testsNative); the JVM row
+// keeps the id tests. Platform sources: src/main/scalathreads for the rows with threads (threadedChecks), src/main/scalajs
+// for Scala.js (single-threaded counterparts, scala-ee-cdi-tests/expected-js.txt).
+lazy val testsMatrix = projectMatrix
   .in(file("scala-ee-cdi-tests"))
-  .dependsOn(api, runtime, testkit)
+  .withId("tests")
+  .dependsOn(apiMatrix, runtimeMatrix, testkitMatrix)
   .enablePlugins(ScalaEeReflectionPlugin)
-  .settings(fixtureRun)
   .settings(ScalaEeCdiPlugin.signatureSkeletons)
   .settings(
     name                := "scala-ee-cdi-tests",
+    publish / skip      := true,
     Compile / mainClass := Some("com.anjunar.scalaee.cdi.tests.Suite")
   )
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = fixtureRun :+ threadedChecks)
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = Seq(scalaJSUseMainModuleInitializer := true))
+  .nativePlatform(scalaVersions = Seq(scalaV), settings = Seq(threadedChecks))
+
+// The checks that need a second thread, for the rows that have threads (src/main/scalathreads; Scala.js has its own).
+lazy val threadedChecks = Compile / unmanagedSourceDirectories += (Compile / sourceDirectory).value / "scalathreads"
+
+lazy val tests: ProjectReference = LocalProject("tests")
 
 // The frozen public API (18.8, phase C5 M7): tools/api-listing reads the TASTy files of the published library modules
 // and compares their public definitions with <module>/api.txt. `apiListing/run check` fails on a difference (a step of
@@ -383,6 +502,13 @@ lazy val sbtScalaEeCdi = project
       val _ = (api / publishLocal).value
       val _ = (runtime / publishLocal).value
       val _ = (validator / publishLocal).value
+      // The platform rows the scripted test platforms needs (phase C6 M3).
+      val _ = (LocalProject("annotationJS") / publishLocal).value
+      val _ = (LocalProject("annotationNative") / publishLocal).value
+      val _ = (LocalProject("apiJS") / publishLocal).value
+      val _ = (LocalProject("apiNative") / publishLocal).value
+      val _ = (LocalProject("runtimeJS") / publishLocal).value
+      val _ = (LocalProject("runtimeNative") / publishLocal).value
       scriptedDependencies.value
     }
   )

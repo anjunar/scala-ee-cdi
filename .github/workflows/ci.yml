@@ -11,7 +11,8 @@
 # private fork, which the job's token could not read).
 #
 # Toolchain as in Reflection's CI (its .github/workflows/ci.yml): GraalVM for JDK 25 with native-image, sbt 2.1.2,
-# one-shot `sbt --server -batch` invocations; Node.js and clang for the link check of the API, which the runner images
+# one-shot `sbt --server -batch` invocations; Node.js and clang for the link check of the API and the steps of phase C6
+# (the container, its suites and the scripted test `platforms` on Scala.js and Scala Native), which the runner images
 # carry (on Windows LLVM in "C:/Program Files/LLVM", which scripts/verify-ap0.sh puts into LLVM_BIN); action versions as
 # Reflection's CI documents them (checkout v7, setup-graalvm v1, setup-sbt v1, upload-artifact v7).
 name: CI

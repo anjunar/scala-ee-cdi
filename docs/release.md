@@ -12,7 +12,7 @@ of the project has published, uploaded or tagged anything.
 | POM metadata: description, home page, SCM (`https://github.com/anjunar/scala-ee-cdi`), developer (`anjunar`, the repository's `git config user.name`, no e-mail address), licence, `versionScheme := "early-semver"` | `build.sbt`, `ThisBuild / ...` |
 | Signing: `sbt-pgp` 2.4.0 (`publishSigned`) | `project/plugins.sbt` |
 | Central Portal: `publishTo` is sbt's `localStaging` for releases and Central's snapshot repository for snapshots; sbt 2's `sonaUpload` and `sonaRelease` upload the staged bundle | `build.sbt` |
-| The published artifacts and one command for all of them: `publishAllLocal`, `publishAllSigned` | `publishedProjects` in `build.sbt`: annotation and API for the JVM, Scala.js and Scala Native, runtime, validator, test kit, plugin |
+| The published artifacts and one command for all of them: `publishAllLocal`, `publishAllSigned` | `publishedProjects` in `build.sbt`: annotation, API, runtime and test kit for the JVM, Scala.js and Scala Native, validator, plugin |
 | The compatibility baselines (1.0.0) and their check | `project/compatibility-baselines.txt`, `scripts/verify-compatibility.sh`, [compatibility.md](compatibility.md) |
 
 ## 2. What only the owner can do, once

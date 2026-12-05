@@ -57,8 +57,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def view(d: ClassDescriptor[?]): View = overlay.view(d)
 
   // Phase timings for profiling (17.6): printed to standard error when the system property
-  // com.anjunar.scalaee.cdi.timings is "true".
-  private val timed = java.lang.Boolean.getBoolean("com.anjunar.scalaee.cdi.timings")
+  // com.anjunar.scalaee.cdi.timings is "true" (parseBoolean of the property: Boolean.getBoolean is JVM only).
+  private val timed = java.lang.Boolean.parseBoolean(System.getProperty("com.anjunar.scalaee.cdi.timings"))
   private var last  = System.nanoTime()
   private var interceptNanos = 0L
   // Extension observers whose notification of a lifecycle event was not decidable, reported once each (5.3).

@@ -36,7 +36,7 @@ trait OrderRepository:
 
 @Singleton object Config:
   @Produces given DatabaseUrl                                   = DatabaseUrl("jdbc:h2:mem:ap0")
-  @Produces @Named("clock") def clock: java.time.Clock         = java.time.Clock.systemUTC()
+  @Produces @Named("node") def node: UUID                      = UUID.fromString("00000000-0000-0000-0000-00000000000a")
   @Produces @Named("db") def url: String                        = "jdbc:h2:mem:ap0"
   @Produces def connection(@Named("db") url: String): Connection =
     Trace.add("C5 producer method made a connection to " + url)
@@ -57,10 +57,10 @@ class OrderService(@Premium gateway: PaymentGateway, orders: Instance[OrderRepos
   private var stamped: String                         = "no"
 
   @Inject def initialize(stamp: Stamp): Unit =
-    stamped = stamp.zone
+    stamped = stamp.node
     Trace.add("C4 initializer method after fields: audit set=" + (audit != null) + ", events set=" + (events != null))
 
-  @PostConstruct def started(): Unit = Trace.add("C4 @PostConstruct after injection: stamp zone=" + stamped)
+  @PostConstruct def started(): Unit = Trace.add("C4 @PostConstruct after injection: stamp node=" + stamped)
 
   @PreDestroy def stopped(): Unit = Trace.add("C8 @PreDestroy of the @Singleton OrderService at shutdown")
 
@@ -93,7 +93,7 @@ class OrderService(@Premium gateway: PaymentGateway, orders: Instance[OrderRepos
     case OrderPlaced(_, amount, receipt) => receipt + " amount=" + amount
 
 @Singleton class AsyncObservers:
-  def ok(@ObservesAsync event: DomainEvent): Unit    = Trace.add("C9 async observer ran on a virtual thread=" + Thread.currentThread().isVirtual)
+  def ok(@ObservesAsync event: DomainEvent): Unit    = Trace.add("C9 async observer ran asynchronously=" + Ap0Platform.asynchronous)
   def fails(@ObservesAsync event: DomainEvent): Unit = throw new IllegalStateException("async observer failure")
 
 /** Selected over StandardGateway (check 10). */

@@ -1,6 +1,6 @@
 package com.anjunar.scalaee.cdi.runtime
 
-import scala.collection.concurrent.TrieMap
+import scala.collection.concurrent.Map as ConcurrentMap
 
 import com.anjunar.scalaee.cdi.inject.CreationException
 import com.anjunar.scalaee.cdi.interceptor.InvocationContext
@@ -147,9 +147,9 @@ private[runtime] object Chain:
 
   /** What the interceptors of one call share: the target and, created on first use, the context data. */
   final class State(@volatile var target: Option[Any]):
-    private var data: TrieMap[String, Any] = null
-    def contextData: TrieMap[String, Any] = synchronized {
-      if data == null then data = TrieMap.empty
+    private var data: ConcurrentMap[String, Any] = null
+    def contextData: ConcurrentMap[String, Any] = synchronized {
+      if data == null then data = Platform.concurrentMap()
       data
     }
 

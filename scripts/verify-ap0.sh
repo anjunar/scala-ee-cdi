@@ -16,9 +16,16 @@
 #                       scala-ee-cdi-tests/expected.txt, with --native also as a native image
 #   phase C1 plugin     the scripted tests of sbt-scala-ee-cdi and the external build samples/hello, which consume the
 #                       published plugin (18.4 M4); `scripted` publishes this build's own modules into the local Ivy
-#                       repository first, never an artifact of Scala EE Reflection (E-C7)
+#                       repository first, never an artifact of Scala EE Reflection (E-C7); the scripted test platforms is
+#                       an application for Scala.js and Scala Native, validated and run on Node.js and natively (18.9 M3)
 #   phase C1 platforms  the link check of scala-ee-annotation and scala-ee-cdi-api: one program linked for Scala.js and
 #                       Scala Native, its lines equal on the JVM, Node.js and natively (18.4 M5; needs node and clang)
+#   phase C6 platforms  the AP0 conformance program with the container, linked for Scala.js and Scala Native: its
+#                       lines equal on the JVM, Node.js and natively (18.9 M1); the deployment reports of its modules for
+#                       Scala.js and Scala Native equal the JVM's (18.9 M3)
+#   phase C6 suites     scala-ee-cdi-tests on Scala Native and on Node.js: its lines equal expected.txt natively and
+#                       expected-js.txt on Node.js, where the checks of 7.5 that need a second thread have
+#                       single-threaded counterparts and two lines differ (18.9 M2)
 #   phase C5 API        the public API of scala-ee-annotation, scala-ee-cdi-api and scala-ee-cdi-testkit equals the
 #                       listings <module>/api.txt (tools/api-listing, 18.8 M7)
 #
@@ -36,6 +43,12 @@ mkdir -p "$out"
 native=false
 [ "${1:-}" = "--native" ] && native=true
 
+# Scala Native needs clang: LLVM_BIN for a shell that does not have LLVM on its path, as Reflection's scripts set it.
+# Node.js runs the Scala.js programs. Both are needed from the plugin's scripted test platforms on (18.9 M3).
+if [ -z "${LLVM_BIN:-}" ] && ! command -v clang > /dev/null && [ -f "C:/Program Files/LLVM/bin/clang.exe" ]; then
+  export LLVM_BIN="C:/Program Files/LLVM/bin"
+fi
+
 step() { echo "== $*"; }
 fail() { echo "FAILED: $*"; exit 1; }
 # Runs sbt with the given commands; on failure shows the end of the log. Usage: sbtrun <log> <command>...
@@ -44,6 +57,8 @@ sbtrun() {
   if ! $SBT "$@" > "$log" 2>&1; then tail -40 "$log"; return 1; fi
 }
 lines() { grep -aE "$1" "$2" | sed 's/\r$//' || true; }
+
+command -v node > /dev/null || fail "Node.js not found (it runs the Scala.js programs)"
 
 step "compile every module"
 sbtrun "$out/compile.log" compile Test/compile || fail "compile"
@@ -117,14 +132,34 @@ else
 fi
 
 step "phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)"
-# Scala Native needs clang: LLVM_BIN for a shell that does not have LLVM on its path, as Reflection's scripts set it.
-if [ -z "${LLVM_BIN:-}" ] && ! command -v clang > /dev/null && [ -f "C:/Program Files/LLVM/bin/clang.exe" ]; then
-  export LLVM_BIN="C:/Program Files/LLVM/bin"
-fi
-command -v node > /dev/null || fail "Node.js not found (the link check runs the Scala.js program on it)"
 sbtrun "$out/link-check.log" linkCheck || fail "linkCheck (see $out/link-check.log)"
 grep -q "lines identical on the JVM, Node.js and natively" "$out/link-check.log" || fail "the link check found differences"
 echo "   $(grep -o '[0-9]* lines identical on the JVM, Node.js and natively' "$out/link-check.log" | head -1)"
+
+step "phase C6 platforms: the AP0 program with the container on the JVM, Node.js and Scala Native (18.9 M1)"
+sbtrun "$out/ap0-platforms.log" ap0Platforms || fail "ap0Platforms (see $out/ap0-platforms.log)"
+grep -q "lines identical on the JVM, Node.js and natively" "$out/ap0-platforms.log" || fail "the AP0 program differs between the platforms"
+echo "   $(grep -o '[0-9]* lines identical on the JVM, Node.js and natively' "$out/ap0-platforms.log" | head -1)"
+# Phase C6 M3: the plugin validates the platform rows over their class files and the JVM variants of their libraries;
+# their deployment reports equal the JVM's (check 15's report).
+sbtrun "$out/platform-reports.log" ap0PlatformsJS/cdiReport ap0PlatformsNative/cdiReport || fail "cdiReport on Scala.js and Scala Native"
+for p in sjs1 native0.5; do
+  diff "$report" "target/out/$p/scala-${SCALA_EE_SCALA_VERSION:-3.9.0}/ap0-app/cdi-report.txt" || fail "the deployment report on $p differs from the JVM's"
+done
+echo "   the deployment reports on Scala.js and Scala Native equal the JVM's, $(wc -l < "$report") lines"
+
+step "phase C6 suites: the test suites on Scala Native and on Node.js (18.9 M2)"
+sbtrun "$out/tests-platforms.log" testsNative/nativeLink testsJS/fastLinkJS || fail "linking the test suites (see $out/tests-platforms.log)"
+sv="scala-${SCALA_EE_SCALA_VERSION:-3.9.0}"
+snexe="target/out/native0.5/$sv/scala-ee-cdi-tests/scala-ee-cdi-tests"; [ -f "$snexe.exe" ] && snexe="$snexe.exe"
+"$snexe" > "$out/tests-sn-run.log" 2> "$out/tests-sn-run.err" || fail "the test suites failed on Scala Native"
+lines '^(S|N|K|T) ' "$out/tests-sn-run.log" > "$out/tests-sn-lines.txt"
+diff scala-ee-cdi-tests/expected.txt "$out/tests-sn-lines.txt" || fail "the test lines on Scala Native differ from scala-ee-cdi-tests/expected.txt"
+node "target/out/sjs1/$sv/scala-ee-cdi-tests/scala-ee-cdi-tests-fastopt/main.js" > "$out/tests-js-run.log" 2> "$out/tests-js-run.err" \
+  || fail "the test suites failed on Node.js"
+lines '^(S|N|K|T) ' "$out/tests-js-run.log" > "$out/tests-js-lines.txt"
+diff scala-ee-cdi-tests/expected-js.txt "$out/tests-js-lines.txt" || fail "the test lines on Node.js differ from scala-ee-cdi-tests/expected-js.txt"
+echo "   Scala Native: $(wc -l < "$out/tests-sn-lines.txt") lines as expected; Node.js: $(wc -l < "$out/tests-js-lines.txt") lines as expected (expected-js.txt)"
 
 step "phase C5 API freeze: the public API equals the recorded listings (18.8 M7)"
 sbtrun "$out/api-check.log" "apiListing/run check" || fail "the public API differs from <module>/api.txt (see $out/api-check.log)"

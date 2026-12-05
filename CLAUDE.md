@@ -7,7 +7,7 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-05): architecture draft 0.32; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
+State (2026-12-05): architecture draft 0.36; AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
 decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
 `cdiValidate` in IDEs and BSP) and part one of phase C5 (Reflection `a5ecf08`, the method invokers of S ch. 10, the
@@ -16,13 +16,14 @@ image build time as an opt-in, ADR-C18; M7 the API freeze, `<module>/api.txt` co
 reviewed against CDI 5.0 and the README; M9 the close; the two gaps after it, E-C48) and part three (M10 Reflection
 at its 1.0 freeze, `ac44447`; M11 source positions in diagnostics, RR-12; M12 RR-28, RR-30, RR-29 and RR-5 put to use;
 M13 the release preparation: version `1.0.0-SNAPSHOT`, POM, signing and staging, MiMa and TASTy-MiMa with
-`scripts/verify-compatibility.sh`, `docs/release.md`; M14 the close) are built and verified on Windows, on the JVM and
-in native images, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5}/report.md`,
+`scripts/verify-compatibility.sh`, `docs/release.md`; M14 the close) and phase C6 (the container, its suites and its
+build integration on Scala.js and Scala Native, before 1.0.0 and without a change of the public API; E-C54 to E-C58)
+are built and verified on Windows, on the JVM and in native images, since phase C6 also on Node.js and with Scala
+Native, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5,6}/report.md`,
 `docs/phase-c5/report-part-two.md`, `docs/phase-c5/report-part-three.md`); Q-C11 and Q-C16 are decided (E-C7); Q-C17,
 the licence, is open with the working assumption MIT (E-C52); the first CI run (Linux and Windows) waits for the
-owner's push. Everything
-starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the sessions that built phases C1
-to C5 (state, open items, how to verify, measure and add tests, lessons).
+owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the
+sessions that built phases C1 to C6 (state, open items, how to verify, measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
 requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
 
@@ -93,9 +94,9 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
   trait proxies, ABI 4) that replaced phase 5's JDK proxies; at `a5ecf08` also phases 6a-X and 6a-T (RR-8, RR-20,
   RR-23, RR-32 met, E-C39); at `ac44447`, its 1.0 freeze, also 6a-P, 6b and 6c (RR-5, RR-12, RR-24, RR-25, RR-28 to
   RR-30 met, E-C49). The owner's local Ivy repository still holds `f40e476`; phases C2 to C4 were built against
-  `5345ed4`, parts one and two of phase C5 against `a5ecf08`, part three against `ac44447`, each published from a clone
-  into a private Ivy home (`-Dsbt.ivy.home`, handover); the owner publishes `ac44447` or later (or Reflection 1.0.0
-  reaches Maven Central) before this build compiles with his Ivy repository.
+  `5345ed4`, parts one and two of phase C5 against `a5ecf08`, part three and phase C6 against `ac44447`, each
+  published from a clone into a private Ivy home (`-Dsbt.ivy.home`, handover); the owner publishes `ac44447` or later
+  (or Reflection 1.0.0 reaches Maven Central) before this build compiles with his Ivy repository.
 * Measured limits to remember: Reflection's effective annotation view inherits from traits, CDI must not (4.8);
   members with refinement-typed parameters are not invocable (Refl. 16.6; opaque types are since `a5ecf08`, E-C39);
   under `reflectionScope := Annotated` a class without any annotation is not described, so the test suites run under
@@ -119,7 +120,8 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 
 ## Toolchain on this machine (Windows 11)
 
-* Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), Scala 3.9.0 (3.10.1 as Next), sbt launcher 2.1.2, scala-cli 1.16.0.
+* Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), Scala 3.9.0 (3.10.1 as Next), sbt launcher 2.1.2, scala-cli 1.16.0;
+  Node.js v26 for Scala.js and LLVM in `C:/Program Files/LLVM` for Scala Native (`LLVM_BIN`, which `verify-ap0.sh` sets).
 * sbt's thin client works only from **PowerShell**; from Git Bash use `sbt --server -batch "<commands>"`.
 * `native-image` is on the PowerShell path only (`native-image.cmd`); build with `--exact-reachability-metadata` and no
   metadata file.
@@ -162,6 +164,14 @@ Part three of phase C5 (18.8: M10 to M14, E-C49 to E-C53) is built against Refle
 committed in `44e69f4`: Reflection 1.0 consumed (M10), source positions in diagnostics (M11),
 RR-28, RR-30, RR-29 and RR-5 put to use (M12), the release preparation (M13: version `1.0.0-SNAPSHOT`, MiMa and
 TASTy-MiMa, `docs/release.md`, `docs/compatibility.md`), the close (M14: the budgets of 17.6, the full verification with
-Scala 3.9.0 and 3.10.1, `docs/phase-c5/report-part-three.md`). Phase C5 is built. What remains is the owner's: Q-C17
-(the licence), the push with the first CI run on Linux, the publication of Reflection, and the release of 1.0.0 by
-`docs/release.md`, after Reflection's 1.0.0 is on Maven Central (`docs/phase-c5/report-part-three.md`, section 5).
+Scala 3.9.0 and 3.10.1, `docs/phase-c5/report-part-three.md`). Phase C5 is built.
+Phase C6 (18.9: M1 to M4, E-C54 to E-C58), the container on Scala.js and Scala Native, is built before 1.0.0 is
+released, without a change of the public API, and is in the working tree after `7fcde63`, not committed: the runtime
+on both platforms (M1), the suites and the test kit there with normal scopes, interceptors and decorators through
+Reflection's generated proxies (M2), `cdiValidate` and `cdiReport` for modules on both platforms (M3: the validator in
+a forked JVM over the module's class files and the JVM variants of its libraries), the close (M4: the bootstrap of
+`ap0/synth` on Node.js and natively as a baseline, the platform rows of the runtime and the test kit published, the
+full verification with Scala 3.9.0 and 3.10.1, `docs/phase-c6/report.md`). The roadmap has no phase after C6. What
+remains is the owner's: the commit of phase C6, Q-C17 (the licence), the push with the first CI run on Linux, the
+publication of Reflection, and the release of 1.0.0 by `docs/release.md`, after Reflection's 1.0.0 is on Maven
+Central (`docs/phase-c6/report.md`, section 5).

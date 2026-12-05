@@ -134,7 +134,7 @@ runs in (§10.1, §12.5, **[D]**).
 
 ### 3.3 The API in Scala types
 
-The API takes Scala types only, so that it also compiles for Scala.js and Scala Native (§11, §13.3, ADR-C01). It is
+The API takes Scala types only, so that it also compiles for Scala.js and Scala Native, where the container runs too (§11, §13.3, ADR-C01, §18.9). It is
 frozen: every public signature is recorded in `scala-ee-cdi-api/api.txt`, which the verification compares (§18.8).
 
 | Topic | In Weld (Jakarta API) | In Scala EE CDI | Why | Id |
@@ -225,7 +225,7 @@ CDI's rules, applied to Reflection's `Type` (§5). What is new:
 
 | Topic | In Weld | In Scala EE CDI | Why | Id |
 |---|---|---|---|---|
-| How proxies are made | Bytecode at run time (`jboss-classfilewriter`, `defineClass`) | Scala source that Reflection generates at build time, the same mechanism on the JVM, in a native image and, planned, on Scala.js and Scala Native. CDI generates none | One mechanism on every platform, no run-time class generation | §3.6, §7.2, ADR-C05, E-C7 |
+| How proxies are made | Bytecode at run time (`jboss-classfilewriter`, `defineClass`) | Scala source that Reflection generates at build time, the same mechanism on the JVM, in a native image, on Scala.js and on Scala Native. CDI generates none | One mechanism on every platform, no run-time class generation | §3.6, §7.2, ADR-C05, E-C7 |
 | Pseudo-scopes | No client proxy | The same: `@Dependent` and `@Singleton` are direct references unless intercepted or decorated | Nothing to look up per call | §7.1 |
 | Normal scopes | A client proxy subclass per bean | A client proxy per bean, looked up in the context on every call. Class proxy **only where Reflection proves construction inert** and every reachable member is a `def` it can delegate; otherwise a proxy over the bean's traits. Final classes and case classes go through traits | A generated subclass would run the class body when it is created | §7.2, Q-C14, E-C27 |
 | An unproxyable type | `UnproxyableResolutionException`, for example `WELD-001437` for a final type or `WELD-001435` for a class without a no-args constructor. Weld SE switches on its non-portable "relaxed construction" workaround by default | Build error `C205`, only for an injection point that resolves to the bean and asks for a type its proxy does not implement. It names Reflection's reason and the ways out: inject a trait, make the bean `@Singleton`, or move derived state into a `lazy val` or `def`. There is no no-argument-constructor rule: in Scala such a constructor calls the primary one, and the class body runs | The proxy's types are known at build time | §7.2, S §3.10, Q-C14, R-C12 |
@@ -395,7 +395,7 @@ Kept although old: `@Named`, `InjectionPoint`, `BeanManager`, `CDI.current`, por
 | Native image | Not officially supported (Helidon runs Weld natively with its own substitutions) | A design goal: only the class path, no hand-written metadata, no agent run, no `beans.xml` **[V]** | Closed world, no run-time reflection | §2.1, §13.1, §13.2, E-C3, E-C39 |
 | Native size | | With Reflection's default scope `All` every class of a module is described. `reflectionScope := Annotated` describes what CDI's discovery needs **[V]**: classes with a bean-defining annotation or a stereotype, the classes their signatures reach, CDI's annotation classes and the extensions (AP0: 29 classes instead of 40, the same results). A class without annotation that you select with `addBeanClasses` must then be admitted with `reflectionInclude` | Reflection's root rules (RR-5) | §12.3, §16.1 R-C6, RR-5, E-C51 |
 | Start-up | Run-time bootstrap | The same run-time bootstrap by default, validating again. **With an opt-in** (one option line of the image build, `--initialize-at-build-time=com.anjunar.scalaee,scala,<your packages>`) the image builder runs the definitions and keeps them in the image; at run time `AfterDeploymentValidation` and the start remain **[V]**, experimental. Your extensions' observers of the definition events then run in the image builder, and your packages are initialised while the image is built | A native start without a bootstrap, without generated code | §13.1, ADR-C18, E-C44 |
-| Scala.js, Scala Native | No | The API compiles and links; **the container is JVM and native image only**. The core on both is after 1.0 | | §13.3, N-C7 |
+| Scala.js, Scala Native | No | **The container runs on both** [V], normal scopes, interceptors and decorators included, with the JVM's results in the conformance suite; `cdiValidate` validates such modules in a forked JVM over their class files. On Scala.js one thread: asynchronous observers run after `fireAsync` returns, and a later task sees the active request (one active request context at a time); the bootstrap of 1,000 beans takes about 150 ms on Node.js and 33 ms natively | Reflection's generated proxies on every platform | §13.3, §12.5, §18.9, E-C55 to E-C58 |
 
 ## Measured against Weld SE
 

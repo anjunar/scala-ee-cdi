@@ -1,0 +1,23 @@
+# The library for the three platforms, published as any library is.
+> greeting/publishLocal
+> greetingJS/publishLocal
+> greetingNative/publishLocal
+> greetingJS/cdiValidate
+> greetingNative/cdiValidate
+# The application for Scala.js and Scala Native: validated in a forked JVM over its class files and greeting_3.
+> appJS/checkClasspath
+> appNative/checkClasspath
+> appJS/cdiValidate
+> appNative/cdiValidate
+> appJS/checkReport
+> appNative/checkReport
+# run validates first, then runs on Node.js and natively.
+> appJS/run
+> appNative/run
+# A missing bean is a deployment problem on both platforms.
+$ copy-file changes/Doorman.scala app/src/main/scala/app/Doorman.scala
+-> appJS/cdiValidate
+-> appNative/cdiValidate
+-> appJS/run
+> appJS/checkUnsatisfied
+> appNative/checkUnsatisfied

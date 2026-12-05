@@ -1,0 +1,78 @@
+E-C55, 2026-12-05, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Scala.js 1.23.0 with
+Node.js v26, Scala Native 0.5.13 with LLVM from C:/Program Files/LLVM/bin (LLVM_BIN). Scala EE Reflection 1.0.0-SNAPSHOT
+from master ac44447 in the private Ivy home of E-C49; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C6, milestone M1 (architecture document 18.9): the runtime for Scala.js and Scala Native, and the AP0
+conformance program with the container on the JVM, on Node.js and natively, its lines compared; built on the probe of
+E-C54.
+
+== 1. The runtime ==
+build.sbt: runtimeMatrix (id runtime; rows runtime, runtimeJS, runtimeNative) as in E-C54 section 1. The JVM row does not
+enable Reflection's plugin and keeps its ServiceLoader file; its JAR changes only by the Platform object below.
+scala-ee-cdi-runtime/src/main/scalajvm, scalajs, scalanative: Platform.scala
+  concurrentMap()   TrieMap on the JVM and Scala Native; on Scala.js a hash map behind concurrent.Map's operations
+  asyncExecutor()   the default executor of asynchronous observers (8.3) and its shutdown, created on the first
+                    asynchronous event as before: virtual threads on the JVM (unchanged); a cached pool of daemon threads
+                    named scala-ee-cdi-async on Scala Native; the event loop (QueueExecutionContext()) on Scala.js
+Uses: Decorators.routes and Interception.State's context data (TrieMap before), Runtime.defaultAsync and its shutdown
+(Executors.newVirtualThreadPerTaskExecutor before). Bootstrap reads com.anjunar.scalaee.cdi.timings with
+Boolean.parseBoolean(System.getProperty(...)), as Boolean.getBoolean does. RuntimeCDIProvider carries @reflect.
+
+== 2. The AP0 program made portable ==
+Three constructs of the JVM (E-C54 F3):
+  java.time.Clock   the producer Config.clock and the library's Stamp: replaced by java.util.UUID, named "node", a JDK
+                    class every platform has, adopted by Reflection as Clock was (types Any, Comparable[UUID], Object,
+                    UUID)
+  Await.result      check 9: Ap0Platform.continueWith(fireAsync(...)) { result => ... }: on the JVM and Scala Native it
+                    waits as before and continues at once; on Scala.js it continues when the future completes. The checks
+                    after check 9 (6, 10, 13, 1) and the shutdown run in the continuation, in the same order
+  Thread.isVirtual  the asynchronous observer's line, "C9 async observer ran asynchronously=": on the JVM still
+                    isVirtual (the default executor's virtual threads); on Scala Native another thread than the one that
+                    fired; on Scala.js not inside the call of fireAsync
+Ap0Platform is in ap0/app/src/main/scalajvm (added to ap0App's sources), scalajs and scalanative. The JVM's lines change
+in four places against ap0/expected/conformance.txt, which records them now:
+  C1 bean Config types=[Any, Comparable[UUID], Object, UUID] qualifiers=[@Default, @Named(value="node"), ...] name=node
+  C3 @Named("node") UUID=00000000-0000-0000-0000-00000000000a
+  C4 @PostConstruct after injection: stamp node=00000000-0000-0000-0000-00000000000a
+  C9 async observer ran asynchronously=true
+build.sbt: ap0PlatformLibMatrix and ap0PlatformsMatrix (rows ap0PlatformLibJS/Native, ap0PlatformsJS/Native), compiled
+from ap0/lib and ap0/app's sources and the platform's Ap0Platform: two modules, so discovery crosses modules as on the
+JVM. The root task ap0Platforms (project/LinkCheck.scala, generalised from the link check of phase C1 M5; the JVM child
+now runs with -Dstdout.encoding=UTF-8, without which the "§" of one line came out in the console's code page) runs
+ap0App's class path on the JVM, main.js of fastLinkJS on Node.js and the executable of nativeLink, and compares.
+
+== 3. The comparison ==
+  sbt --server -batch "ap0Platforms" "linkCheck"      (fresh SBT_LOCAL_CACHE)
+  [ap0-platforms] jvm: exit 0, 82 lines, 446 ms
+  [ap0-platforms] js: exit 0, 82 lines, 177 ms
+  [ap0-platforms] native: exit 0, 82 lines, 67 ms
+  [ap0-platforms] 82 lines identical on the JVM, Node.js and natively
+  [link-check] 33 lines identical on the JVM, Node.js and natively
+The times are the processes' wall clock, the JVM's start included; they are no measurement of the bootstrap (M4).
+A new step of scripts/verify-ap0.sh, "phase C6 platforms", runs ap0Platforms after the link check.
+
+== 4. The full verification ==
+  SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native      (Scala 3.9.0)      exit 0 in 588 s
+    checks 1 to 11 and 13                     82 lines as expected (the four lines of section 2 recorded)
+    check 14                                  summary classes=428 forbidden=0 (426 in E-C52: Platform and Platform$)
+    check 15                                  byte-identical, 29 lines
+    RR-5 (Annotated)                          82 lines as expected
+    suites                                    T summary conformance=191 failed=0 negative=73 failed=0 testkit=5 failed=0
+    plugin                                    5 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+    phase C1 platforms                        33 lines identical on the JVM, Node.js and natively
+    phase C6 platforms                        82 lines identical on the JVM, Node.js and natively
+    API freeze                                7, 481 and 24 lines as recorded (no change of the public API)
+    native image                              82 lines identical to the JVM's
+    native image, bootstrapped at build time  82 lines identical to the JVM's (ADR-C18)
+    suites in a native image                  270 lines as expected
+
+== 5. Findings ==
+F1 The container's core runs on Scala.js and Scala Native with the JVM's results (A-C5 verified for what the AP0
+   program covers: discovery across two modules, a portable extension and its synthetic bean, resolution with
+   qualifiers, @Named, opaque and generic types, every kind of injection, lifecycle callbacks, producers and disposers,
+   synchronous and asynchronous events with a failing asynchronous observer, Instance and destruction, alternatives).
+F2 The runtime's platform dependence is one object of two methods per platform. The JVM's behaviour is unchanged: the
+   full verification passes, natively and with the bootstrap at image build time included.
+F3 On Scala.js asynchronous observers run in a later task of the event loop; a program sees their outcome in the
+   continuation of fireAsync's future, as the AP0 program now does on every platform.
+F4 Normal scopes, interceptors and decorators (A-C11) are not covered by the AP0 program; the suites cover them (M2).

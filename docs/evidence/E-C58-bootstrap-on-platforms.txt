@@ -1,0 +1,102 @@
+E-C58, 2026-12-05, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Scala.js 1.23.0 with
+Node.js v26.4.0, Scala Native 0.5.13 (immix GC) with LLVM from C:/Program Files/LLVM/bin. Scala EE Reflection
+1.0.0-SNAPSHOT from master ac44447 in the private Ivy home of E-C49; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C6, milestone M4 (architecture document 18.9): the bootstrap of ap0/synth (17.5: 1,000 beans, 3,000
+injection points, 100 producers, 100 observers) measured on Node.js and with Scala Native. 17.6 has no budget for these
+platforms: the numbers are the baseline later changes are compared with.
+
+== 1. Setup ==
+build.sbt: ap0SynthPlatformsMatrix (id ap0SynthPlatforms; rows ap0SynthPlatformsJS, ap0SynthPlatformsNative), the
+sources of ap0/synth and the generated module of project/SynthGen.scala, validated by the plugin as ap0Synth is (E-C57).
+The Scala Native row links in releaseFast mode, the Scala.js program is fullLinkJS's: the optimised outputs.
+ap0/synth's Measure is portable: one decimal through BigDecimal instead of String.format with a Locale; the heap through
+SynthPlatform (src/main/scalajvm, scalajs, scalanative):
+  JVM            System.gc(), then Runtime's totalMemory - freeMemory (unchanged)
+  Node.js        V8's process.memoryUsage().heapUsed, after global.gc() (node --expose-gc)
+  Scala Native   System.gc(), then scala.scalanative.runtime.GC.getUsedHeapSize() (Runtime.totalMemory does not link
+                 there; GC.collect is private to the runtime)
+  sbt --server -batch "ap0Synth/run" "ap0SynthPlatformsJS/cdiValidate" "ap0SynthPlatformsJS/fullLinkJS" \
+                      "ap0SynthPlatformsNative/nativeLink"
+  cdiValidate[ap0-synth] (Scala.js): forked JVM in 811 ms, exit 0
+  nativeLink: Optimizing (release-fast mode) 6467 ms, Total 18095 ms
+  outputs: main.js 6,232,103 bytes (fullLinkJS); ap0-synth.exe 8,686,592 bytes
+The JVM run in the same session (ap0Synth/run, one process): registry 132.2 ms, cold bootstrap 617.5 ms (registry
+assembled), 749.7 ms with it, warm 15.2 ms, heap 10.6 MB; classes-in-registry=2155 beans=1110. On the platforms
+classes-in-registry=2156: their runtime describes its provider (@reflect, E-C55); the beans are the same 1,110.
+
+== 2. The measurements (scripts/measure-synth.sh, variants node and scala-native: five cold processes, medians) ==
+  scripts/measure-synth.sh node
+  node registry-ms median=17.9 runs=[17.8 17.8 17.9 18.5 18.7 ]
+  node bootstrap-cold-ms median=134.0 runs=[129.5 131.7 134.0 135.7 136.7 ]
+  node bootstrap-cold-incl-registry-ms median=152.5 runs=[147.4 149.5 152.5 154.4 154.5 ]
+  node first-get-ms median=0.9 runs=[0.8 0.9 0.9 0.9 1.0 ]
+  node first-event-to-100-observers-ms median=11.6 runs=[11.3 11.5 11.6 12.6 12.9 ]
+  node heap-after-bootstrap-mb median=16.5 runs=[16.5 16.5 16.5 16.5 16.6 ]
+  node bootstrap-warm-median-ms median=24.9 runs=[23.8 24.7 24.9 25.0 25.7 ]
+
+  scripts/measure-synth.sh scala-native
+  scala-native registry-ms median=2.8 runs=[2.8 2.8 2.8 3.1 3.1 ]
+  scala-native bootstrap-cold-ms median=29.7 runs=[28.4 29.4 29.7 29.8 30.7 ]
+  scala-native bootstrap-cold-incl-registry-ms median=32.5 runs=[31.5 32.2 32.5 32.6 33.8 ]
+  scala-native first-get-ms median=0.0 runs=[0.0 0.0 0.0 0.0 0.0 ]
+  scala-native first-event-to-100-observers-ms median=6.6 runs=[6.5 6.5 6.6 6.7 6.9 ]
+  scala-native heap-after-bootstrap-mb median=132.3 runs=[132.3 132.3 132.3 132.3 132.3 ]
+  scala-native bootstrap-warm-median-ms median=10.4 runs=[10.4 10.4 10.4 11.0 11.0 ]
+
+== 3. Against the JVM and the native image (E-C53, M14, same machine) ==
+                                       JVM (cold)   native image   Node.js   Scala Native
+  bootstrap, registry included (ms)    662.2        19.4           152.5     32.5
+  registry (ms)                        124.7        2.7            17.9      2.8
+  bootstrap, warm (ms)                 15.3         5.1            24.9      10.4
+  first event to 100 observers (ms)    n/a here     18.1           11.6      6.6
+  heap after bootstrap (MB)            10.6         6.0            16.5      132.3 (see F3)
+
+== 4. Findings ==
+F1 The bootstrap runs on both platforms within the order of magnitude of the native image: Scala Native's cold
+   bootstrap is 1.7 times the native image's (32.5 against 19.4 ms), Node.js's 7.9 times, both far below a cold JVM's.
+F2 Warm, the native image (5.1 ms) leads; Scala Native needs twice as long, Node.js five times. The container's code
+   is the same on all four: the difference is the platforms' compilers and collections, not a platform path of the
+   container.
+F3 Scala Native's figure for the heap is not comparable: GC.getUsedHeapSize counts the heap blocks immix has in use,
+   the same 132.3 MB in every run, not the live objects the JVM's and V8's figures approximate after a collection.
+   It is recorded, not interpreted.
+F4 The Scala.js and Scala Native outputs of 1,000 beans are 6.2 and 8.7 MB; their link took 25 s (fullLinkJS) and 18 s
+   (nativeLink, releaseFast) on this machine.
+F5 No budget is set: 17.6's budgets stay the JVM's and the native image's (Q-C16). A later change of the bootstrap is
+   measured against these numbers with the same two variants of scripts/measure-synth.sh.
+
+== 5. The closing verification of phase C6 ==
+Both runs with a fresh action cache and LLVM_BIN unset (the script sets it), one after the other on this machine.
+  SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native      (Scala 3.9.0)      exit 0 in 586 s
+    checks 1 to 11 and 13                     82 lines as expected
+    check 14                                  summary classes=428 forbidden=0; the agent trace as expected
+    check 15                                  byte-identical, 29 lines
+    RR-5 (Annotated)                          82 lines as expected, only annotated classes described
+    suites                                    T summary conformance=191 failed=0 negative=73 failed=0 testkit=5 failed=0
+    plugin                                    6 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+    phase C1 platforms                        33 lines identical on the JVM, Node.js and natively
+    phase C6 platforms                        82 lines identical on the JVM, Node.js and natively; the deployment
+                                              reports on Scala.js and Scala Native equal the JVM's, 29 lines
+    phase C6 suites                           Scala Native: 270 lines as expected; Node.js: 270 lines as expected
+                                              (expected-js.txt)
+    API freeze                                7, 481 and 24 lines as recorded (no change of the public API)
+    native image                              82 lines identical to the JVM's
+    native image, bootstrapped at build time  82 lines identical to the JVM's (ADR-C18)
+    suites in a native image                  270 lines as expected
+  SCALA_EE_SCALA_VERSION=3.10.1 SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native               exit 0 in 340 s
+    every step as with 3.9.0, the same lines (82, 29, 191/73/5, 33, 82 and 29, 270 and 270, 7/481/24, 82, 82, 270),
+    except the plugin step, left out by design: the plugin and the published artifacts are built with Scala 3.9.0
+    The platform rows of the runtime, the test kit, the suites and the AP0 modules compile, link and run with 3.10.1
+    on Node.js and natively as with 3.9.0.
+
+== 6. The compatibility checks with the platform rows published ==
+publishedProjects now holds 14 projects (the Scala.js and Scala Native rows of the runtime and the test kit added);
+scripts/verify-compatibility.sh expects 14 JARs of a baseline and checks testkitJS with TASTy-MiMa (eleven checks).
+  COMPAT_DIR=<scratch> scripts/verify-compatibility.sh --baseline-dir .                        exit 0 in 202 s
+  # published baseline 1.0.0: 14 JARs
+  PASS the baseline 1.0.0 is in the scratch repository (14 JARs)
+  PASS annotation, api, testkit, sbtScalaEeCdi: mimaReportBinaryIssues and tastyMiMaReportIssues
+  PASS annotationJS, apiJS, testkitJS: tastyMiMaReportIssues
+  # every check passed
+As in E-C52, a baseline built from the working tree proves the wiring, not the compatibility of a release.

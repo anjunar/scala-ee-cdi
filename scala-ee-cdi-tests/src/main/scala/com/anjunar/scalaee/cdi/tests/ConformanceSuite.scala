@@ -1,11 +1,8 @@
 package com.anjunar.scalaee.cdi.tests
 
-import java.util.concurrent.{CountDownLatch, Executors}
-
 import scala.collection.mutable.ArrayBuffer
-import scala.concurrent.{Await, ExecutionContext, Future, Promise}
-import scala.concurrent.duration.*
-import scala.util.Try
+import scala.concurrent.{ExecutionContext, Future, Promise}
+import scala.util.{Success, Try}
 
 import com.anjunar.scalaee.cdi.context.{
   ActivateRequestContext,
@@ -36,23 +33,55 @@ object ConformanceSuite:
   private def descriptor(simpleName: String): ClassDescriptor[?] =
     Reflection.registry.find(Package + simpleName).getOrElse(throw new IllegalStateException("not described: " + simpleName))
 
-  private def deploy[A](classes: String*)(extensions: Extension*)(body: SeContainer => A): A =
+  private def container(classes: Seq[String], extensions: Seq[Extension]): SeContainer =
     Log.take()
-    val c = SeContainerInitializer().disableDiscovery().addBeanClasses(classes.map(descriptor)*).addExtensions(extensions*).initialize()
+    SeContainerInitializer().disableDiscovery().addBeanClasses(classes.map(descriptor)*).addExtensions(extensions*).initialize()
+
+  private[tests] def deploy[A](classes: String*)(extensions: Extension*)(body: SeContainer => A): A =
+    val c = container(classes, extensions)
     try body(c)
     finally c.close()
 
-  private val results = ArrayBuffer.empty[(Boolean, String)]
+  // Phase C6 M2 (18.9): the results in segments, so that a group of checks that completes in a future (an asynchronous
+  // event, a task on another executor) keeps its place in the output. On the JVM and Scala Native it runs at once and
+  // is waited for; on Scala.js, which cannot block, after the synchronous checks, one group after the other
+  // (TestPlatform.later, TestPlatform.drain).
+  private val segments = ArrayBuffer.empty[ArrayBuffer[(Boolean, String)]]
+  private var current  = ArrayBuffer.empty[(Boolean, String)]
 
-  private def check(section: String, rule: String, observed: Any, expected: Any): Unit =
+  private[tests] def check(section: String, rule: String, observed: Any, expected: Any): Unit =
     val ok = observed == expected
-    results += ((ok, "S " + section + " " + (if ok then "ok" else "FAIL") + " " + rule + ": " + observed +
+    current += ((ok, "S " + section + " " + (if ok then "ok" else "FAIL") + " " + rule + ": " + observed +
       (if ok then "" else " (expected " + expected + ")")))
 
-  private def attempt(body: => Any): String = Try(body).fold(e => e.getClass.getSimpleName, String.valueOf)
+  // () is rendered as on the JVM: on Scala.js String.valueOf(()) is "undefined", as () is JavaScript's undefined there.
+  private[tests] def attempt(body: => Any): String =
+    Try(body).fold(e => e.getClass.getSimpleName, { case () => "()"; case v => String.valueOf(v) })
 
-  def run(): Seq[(Boolean, String)] =
-    results.clear()
+  /** A deployment whose checks complete in a future, at its place in the output; the container closes when it has. */
+  private[tests] def laterIn(classes: String*)(extensions: Extension*)(body: SeContainer => Future[Unit]): Unit =
+    val segment = ArrayBuffer.empty[(Boolean, String)]
+    val rest    = ArrayBuffer.empty[(Boolean, String)]
+    segments += segment
+    segments += rest
+    current = rest
+    TestPlatform.later { () =>
+      current = segment
+      val c = container(classes, extensions)
+      TestPlatform
+        .settle(Try(body(c)).fold(Future.failed, identity))
+        .transform { r =>
+          c.close()
+          r.failed.foreach(e => segment += ((false, "S later FAIL " + classes.mkString(",") + ": " + e)))
+          current = rest
+          Success(())
+        }(using ExecutionContext.parasitic)
+    }
+
+  def run(): Future[Seq[(Boolean, String)]] =
+    segments.clear()
+    current = ArrayBuffer.empty
+    segments += current
 
     deploy("JpaUsers")() { c =>
       val b = c.beanManager.getBeans(Reflection.typeOf[JpaUsers]).head
@@ -155,7 +184,7 @@ object ConformanceSuite:
       check("§5.6", "Provider.get creates a dependent instance", { l.provider.get; Log.take() }, Vector("Engine created"))
     }
 
-    deploy("Observers", "Fires")() { c =>
+    laterIn("Observers", "Fires")() { c =>
       val fires = c.select[Fires].get
       fires.event.fire(Placed(1))
       check("§9.5.2", "observers by priority, then by method; @Default only for unqualified events; EventMetadata", Log.take(),
@@ -163,8 +192,9 @@ object ConformanceSuite:
       fires.event.select(Important()).fire(Placed(2))
       check("§9.3", "a qualified event reaches observers of a subset of its qualifiers", Log.take(),
         Vector("priority 1: 2", "supertype: Placed(2)", "@Important: 2", "metadata qualifiers=Any,Important"))
-      Await.result(fires.event.fireAsync(Placed(3)), 10.seconds)
-      check("§9.5.1", "an asynchronous observer", Log.take(), Vector("async: 3"))
+      fires.event.fireAsync(Placed(3)).map { _ =>
+        check("§9.5.1", "an asynchronous observer", Log.take(), Vector("async: 3"))
+      }(using ExecutionContext.parasitic)
     }
 
     deploy("ConditionalReceiver", "Fires")() { c =>
@@ -532,7 +562,7 @@ object ConformanceSuite:
       )
     }
 
-    deploy("PostConstructChecksRequest", "AsyncRequestObserver")() { c =>
+    laterIn("PostConstructChecksRequest", "AsyncRequestObserver")() { c =>
       val reqScope = Reflection.typeOf[RequestScoped].classSymbol.get
       val bean1    = c.select[PostConstructChecksRequest].get
       val after1   = attempt(c.beanManager.getContext(reqScope))
@@ -541,45 +571,17 @@ object ConformanceSuite:
       val bean2    = c.select[PostConstructChecksRequest].get
       val after2   = c.beanManager.getContext(reqScope).isActive
       ctrl.deactivate()
-      Await.result(c.beanManager.getEvent.select[Ping].fireAsync(Ping(9)), 10.seconds)
-      check(
-        "§6.6.1",
-        "request context active during @PostConstruct and @ObservesAsync, destroyed only when created for them",
-        (bean1.activeInPostConstruct, after1, bean2.activeInPostConstruct, after2, Log.take()),
-        (true, "ContextNotActiveException", true, true, Vector("async request active=true:9"))
-      )
-    }
-
-    deploy("ControllerClient")() { c =>
-      val reqScope = Reflection.typeOf[RequestScoped].classSymbol.get
-      val pool     = Executors.newSingleThreadExecutor()
-      try
-        val plainEc = ExecutionContext.fromExecutorService(pool)
-        val propEc  = Contexts.propagating(plainEc)
-        val ctrl    = c.select[RequestContextController].get
-
-        val entry = new Contextual[String]:
-          def create(cc: CreationalContext[String]): String              = "shared-req"
-          def destroy(instance: String, cc: CreationalContext[String]): Unit = ()
-
-        val _       = ctrl.activate()
-        val onMain  = c.beanManager.getContext(reqScope).get(entry, c.beanManager.createCreationalContext(Some(entry)))
-        val unprop  = Await.result(Future(attempt(c.beanManager.getContext(reqScope)))(using plainEc), 10.seconds)
-        val prop    = Await.result(Future(c.beanManager.getContext(reqScope).get(entry).getOrElse("-"))(using propEc), 10.seconds)
-        val snap    = Contexts.snapshot()
-        val viaSnap = Await.result(Future(snap.run(c.beanManager.getContext(reqScope).get(entry).getOrElse("-")))(using plainEc), 10.seconds)
-        val cleaned = Await.result(Future(attempt(c.beanManager.getContext(reqScope)))(using plainEc), 10.seconds)
-        ctrl.deactivate()
-        val stale   = Await.result(Future(snap.run(attempt(c.beanManager.getContext(reqScope))))(using plainEc), 10.seconds)
-
+      c.beanManager.getEvent.select[Ping].fireAsync(Ping(9)).map { _ =>
         check(
-          "7.5, ADR-C14",
-          "Contexts.snapshot and Contexts.propagating share the active request across threads and fail once ended",
-          (onMain, unprop, prop, viaSnap, cleaned, stale),
-          ("shared-req", "ContextNotActiveException", "shared-req", "shared-req", "ContextNotActiveException", "ContextNotActiveException")
+          "§6.6.1",
+          "request context active during @PostConstruct and @ObservesAsync, destroyed only when created for them",
+          (bean1.activeInPostConstruct, after1, bean2.activeInPostConstruct, after2, Log.take()),
+          (true, "ContextNotActiveException", true, true, Vector("async request active=true:9"))
         )
-      finally pool.shutdown()
+      }(using ExecutionContext.parasitic)
     }
+
+    ThreadChecks.requestAcrossTasks()
 
     // ---- Phase C2 M2: client proxies and normal scopes (7.2, S §5.4, §6.5.3)
 
@@ -672,26 +674,7 @@ object ConformanceSuite:
       }
     }
 
-    FinalGreeter.serials.set(0)
-    deploy("FinalGreeter")() { c =>
-      val greeter = c.select[Greeter].get
-      val pool    = Executors.newSingleThreadExecutor()
-      try
-        val plainEc = ExecutionContext.fromExecutorService(pool)
-        val ctrl    = c.select[RequestContextController].get
-        val _       = ctrl.activate()
-        val onMain  = greeter.greet("m")
-        val viaProp = Await.result(Future(greeter.greet("p"))(using Contexts.propagating(plainEc)), 10.seconds)
-        val plain   = Await.result(Future(attempt(greeter.greet("q")))(using plainEc), 10.seconds)
-        ctrl.deactivate()
-        check(
-          "7.5, §6.5.3",
-          "a @RequestScoped client proxy in a Future: the caller's instance with Contexts.propagating, ContextNotActiveException without",
-          (onMain, viaProp, plain),
-          ("hello m from #1", "hello p from #1", "ContextNotActiveException")
-        )
-      finally pool.shutdown()
-    }
+    ThreadChecks.clientProxyInFuture()
 
     locally {
       val selected = Seq("ProxyClient", "FinalGreeter", "ZonedClock", "Zone", "Counter", "Unproxied", "SessionFactory", "Tick", "Tock")
@@ -1060,82 +1043,9 @@ object ConformanceSuite:
       )
     }
 
-    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
-      val web     = c.select[WebStandIn].get
-      val s       = web.sessions.begin("D")
-      val started = new CountDownLatch(1)
-      val release = new CountDownLatch(1)
-      @volatile var seen: Seq[String] = Nil
-      val second = new Thread(
-        () =>
-          web.sessions.run(s) {
-            started.countDown()
-            release.await()
-            web.cart.add("t")
-            seen = web.cart.items
-            Log.add("request 2 of D ends")
-          },
-        "session-d-request-2"
-      )
-      second.start()
-      started.await()
-      web.sessions.run(s) {
-        web.cart.add("m")
-        web.sessions.invalidate(s)
-        Log.add("request 1 of D ends")
-      }
-      val aliveBetween = s.isAlive
-      release.countDown()
-      second.join()
-      check(
-        "P §13.4.3.2, 7.6",
-        "concurrent requests of one session share its instances; the destruction waits for the last of them",
-        (aliveBetween, seen, s.isAlive, Log.take()),
-        (
-          true,
-          Vector("m", "t"),
-          false,
-          Vector(
-            "Initialized(Session D):true",
-            "request 1 of D ends",
-            "request 2 of D ends",
-            "BeforeDestroyed(Session D):true",
-            "cart#4 destroyed with [m,t]",
-            "Destroyed(Session D):false"
-          )
-        )
-      )
-    }
+    ThreadChecks.concurrentSessionRequests()
 
-    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
-      val reqScope     = Reflection.typeOf[RequestScoped].classSymbol.get
-      val sessionScope = Reflection.typeOf[SessionScoped].classSymbol.get
-      val pool         = Executors.newSingleThreadExecutor()
-      try
-        val plainEc = ExecutionContext.fromExecutorService(pool)
-        val propEc  = Contexts.propagating(plainEc)
-        val web     = c.select[WebStandIn].get
-        val s       = web.sessions.begin("E")
-        val observed = web.sessions.run(s) {
-          web.cart.add("e")
-          val prop    = Await.result(Future(web.cart.items)(using propEc), 10.seconds)
-          val unprop  = Await.result(Future(attempt(web.cart.items))(using plainEc), 10.seconds)
-          val _       = web.requests.activate()
-          val both    = (c.beanManager.getContext(reqScope).isActive, c.beanManager.getContext(sessionScope).isActive)
-          val withReq = Await.result(Future(web.cart.items)(using propEc), 10.seconds)
-          web.requests.deactivate()
-          (prop, unprop, both, withReq)
-        }
-        web.sessions.invalidate(s)
-        val _ = Log.take()
-        check(
-          "7.5, 7.6",
-          "Contexts.propagating carries the active session into a Future, with a request context or without",
-          observed,
-          (Vector("e"), "ContextNotActiveException", (true, true), Vector("e"))
-        )
-      finally pool.shutdown()
-    }
+    ThreadChecks.sessionInFuture()
 
     locally {
       deploy("SessionCart", "SessionLifecycleRecorder")() { c =>
@@ -1287,4 +1197,4 @@ object ConformanceSuite:
       }
     }
 
-    results.toVector
+    TestPlatform.drain().map(_ => segments.flatten.toVector)(using ExecutionContext.parasitic)

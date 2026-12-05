@@ -1,0 +1,82 @@
+E-C54, 2026-12-05, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Scala.js 1.23.0 with
+Node.js v26, Scala Native 0.5.13 with LLVM from C:/Program Files/LLVM/bin (LLVM_BIN). Scala EE Reflection 1.0.0-SNAPSHOT
+from master ac44447 in the private Ivy home of E-C49, its api and runtime for _sjs1_3 and _native0.5_3 included; the
+owner's ~/.ivy2/local was left unchanged.
+
+What: the probe that opens phase C6 (architecture document 18.9): does the container, built so far for the JVM and
+native images only, compile, link and run on Scala.js and Scala Native, and what stands in the way (13.3, A-C5)?
+
+== 1. Setup ==
+build.sbt: `runtime` becomes `runtimeMatrix` (projectMatrix with the id runtime, so the JVM row keeps its project id;
+rows runtimeJS and runtimeNative), depending on apiMatrix and on "com.anjunar" %% "scala-ee-reflection-runtime" (sbt 2's
+`platform` adds _sjs1 or _native0.5 to %%; Scala.js's %%% is not needed and not imported in build.sbt). The JS and
+Native rows enable Reflection's plugin with reflectionScope Annotated, and RuntimeCDIProvider carries @reflect: on these
+platforms the API finds its provider through Reflection's discovery (13.3; ProviderDiscovery in src/main/scalajs and
+scalanative of the API, since phase C1), and the linker keeps only what is reachable, so the provider must be described.
+A scratch project cdiPlatformProbe (platforms/container-probe, removed again in M1) compiled the AP0 program's sources
+(ap0/lib, ap0/app) for the three platforms.
+
+== 2. Compiling the runtime ==
+  sbt --server -batch "runtimeJS/compile; runtimeNative/compile"          exit 0 (56 s and 25 s, fresh cache)
+  reflectionGenerate[com_anjunar_scala_ee_cdi_runtime]: classes=1 written=5 ... encoded-bytes=1059 (the provider only;
+  R122 info: Level, Validation, ValidationResult outside the selection)
+Compiling proves little on these platforms: the compiler checks against the JDK's classes, the linker against the
+platform's library.
+
+== 3. Linking the AP0 program for Scala.js (fastLinkJS) ==
+First run: the only missing references are the nodes of scala.collection.concurrent.TrieMap (MainNode, BasicNode,
+INodeBase, Gen, and CAS_PREV/WRITE_PREV of LNode, TNode, FailedNode): they are Java sources of the standard library,
+which Scala.js does not compile. The linker's chain names Resolver.candidates (mutable.HashMap.updateWith dispatches
+MapOps.remove, which TrieMap overrides); TrieMap is instantiated by the container's two uses of it, Decorators.routes
+and the context data of an interceptor chain (Interception.State), whose API type is scala.collection.concurrent.Map
+(frozen in phase C5 M7).
+Change: an object Platform per platform in the runtime (src/main/scalajvm, scalajs, scalanative): concurrentMap()
+(TrieMap on the JVM and Scala Native, a hash map behind concurrent.Map's operations on Scala.js, where one thread makes
+each operation atomic) and asyncExecutor() (8.3: virtual threads on the JVM as before; a cached pool of daemon threads
+on Scala Native; the event loop, QueueExecutionContext(), on Scala.js), each with its shutdown.
+Second run, missing:
+  java.time.Clock, ZoneId (Clock.systemUTC, getZone, getId)          the AP0 program (Config.clock, Stamp.zone)
+  AbstractQueuedSynchronizer, CompletionLatch.*                      the AP0 program's Await.result (check 9)
+  java.lang.Thread.isVirtual                                         the AP0 program (AsyncObservers.ok)
+  java.lang.Boolean.getBoolean                                       the runtime: Bootstrap's timing property
+Change: Bootstrap reads the property with Boolean.parseBoolean(System.getProperty(...)), what getBoolean does.
+
+== 4. Linking the AP0 program for Scala Native (nativeLink) ==
+  "Found 3 unreachable symbols": java.time.Clock, ZoneId, Clock.systemUTC (the AP0 program). Nothing of the runtime:
+  TrieMap, Thread.isVirtual, Await and Executors link on Scala Native 0.5.
+
+== 5. Running the program on the three platforms ==
+The probe's copy of the AP0 sources (platforms/container-probe) replaced java.time.Clock with java.lang.StringBuilder (a
+JDK class every platform has, adopted by Reflection like Clock; its producer returns "Z", Clock.systemUTC's zone), and
+moved Await.result and Thread.isVirtual behind an object ProbePlatform (JVM and Native: Await.result and isVirtual;
+Scala.js: the future's value if it is complete, else IllegalStateException, and false).
+  sbt --server -batch "cdiPlatformProbe/run" "cdiPlatformProbeJS/run" "cdiPlatformProbeNative/run"     exit 0
+  lines: JVM 82, Node.js 81, Scala Native 82
+  JVM against ap0/expected/conformance.txt: only the bean line of the clock producer differs (its types: StringBuilder's
+    AbstractStringBuilder, Any, Appendable, CharSequence, Comparable[StringBuilder], Object, StringBuilder instead of
+    Clock's Any, Clock, InstantSource, Object)
+  Scala Native against the JVM: one line
+    < C9 async observer ran on a virtual thread=true
+    > C9 async observer ran on a virtual thread=false
+  Node.js against the JVM: lines 60 and 61 against one line
+    < C9 async failed with ObserverException, suppressed=1
+    < C9 async observer ran on a virtual thread=true
+    > C9 async unexpected Failure(java.lang.IllegalStateException: not completed in the current task)
+Every other line is identical: the bootstrap with the portable extension's lifecycle events, the 21 beans with their
+types, qualifiers and scopes, resolution, @Named, opaque and generic types, injection and lifecycle callbacks,
+producers and disposers, synchronous events with observer ordering, Instance and destruction, BeanManager.
+
+== 6. Findings ==
+F1 The container runs on Scala.js and Scala Native with three changes of the runtime: the TrieMaps behind a platform
+   method (Scala.js only), Boolean.getBoolean (Scala.js only), and the executor of asynchronous observers (virtual
+   threads exist on the JVM only). Reflection's registry, descriptors, dispatchers and discovery need nothing (Refl.
+   13.7, E-50). A-C5 holds for what the AP0 program covers.
+F2 The AP0 program covers the core without proxies: it predates phase C2 and has no normal scope, interceptor or
+   decorator. A-C11 (proxies on both platforms) is not shown by this probe; the conformance suites cover it (M2).
+F3 The AP0 program has three constructs of the JVM: java.time.Clock (missing on Scala.js and Scala Native), Await
+   (missing on Scala.js) and Thread.isVirtual (missing on Scala.js, false on Scala Native). The first is an arbitrary
+   choice of a JDK class; the second and third test the JVM's executor of asynchronous observers.
+F4 On Scala.js asynchronous observers run after the current task of the event loop (QueueExecutionContext): a program
+   that waits for them in the same task cannot see them; a portable program continues in the future that fireAsync
+   returns. This is the single-threaded model 13.3 recorded (A-C5), not a defect.
+F5 TrieMap links and runs on Scala Native 0.5, which Reflection's 6a-X had left untried (Refl. 16.6).

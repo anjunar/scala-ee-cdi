@@ -9,11 +9,12 @@ It is built on [Scala EE Reflection](https://github.com/anjunar/scala-ee-reflect
 classes at build time. The container therefore scans no class path, invokes no member reflectively and generates no
 bytecode: it calls application code through Reflection's generated dispatchers, and its proxies are Scala source that
 Reflection generates at build time. The same program runs on the JVM and as a GraalVM native image without
-reachability metadata. The build fails when the deployment is wrong: an unsatisfied dependency is a build error, not a
-start-up error.
+reachability metadata, and on Node.js and natively with Scala.js and Scala Native. The build fails when the deployment
+is wrong: an unsatisfied dependency is a build error, not a start-up error.
 
 **Status: not released.** Version `1.0.0-SNAPSHOT`. The container covers CDI 4.1 as this project defines it (legacy
-removed, see below), its public API is frozen, and it is verified on Windows, on the JVM and in native images, by a
+removed, see below), its public API is frozen, and it is verified on Windows, on the JVM, in native images, on Node.js
+and with Scala Native, by a
 conformance suite organised by CDI section, a suite of negative cases, the test kit's checks and the sbt plugin's
 scripted tests, and its releases are checked for binary and TASTy compatibility ([docs/compatibility.md](docs/compatibility.md)).
 It is built on Scala EE Reflection at its 1.0 freeze. The first CI run on Linux and Windows is open; version 1.0.0
@@ -43,7 +44,7 @@ Not offered, by decision: `beans.xml` and discovery mode `all`, `@New`, `@Specia
 `@Interceptors`, EJB timers, annotation literals, abstract decorators and `@ConversationScoped` (section 11.4 of the
 architecture document); build compatible extensions (Q-C7); and in 1.0 the additions of CDI 5.0, which may follow
 after it (Q-C11). Only Scala annotations count: `jakarta.*` annotations mean nothing to the container. The
-API module also compiles for Scala.js and Scala Native; the container runs on the JVM and in GraalVM native images.
+container runs on the JVM, in GraalVM native images, on Scala.js and on Scala Native (see below).
 
 ## Requirements
 
@@ -261,6 +262,40 @@ bootstrap falls from about 20 ms to 0.4 ms (E-C44). What changes for the applica
 
 The opt-in is experimental (ADR-C18).
 
+## Scala.js and Scala Native
+
+The same application runs on Node.js with Scala.js and natively with Scala Native. Add the platform's sbt plugin to
+`project/plugins.sbt` and build the module for the platform, for example as a project matrix; the plugin adds the
+container's artifacts of that platform:
+
+```scala
+// project/plugins.sbt, besides the plugin of Scala EE CDI
+addSbtPlugin("org.scala-js"     % "sbt-scalajs"      % "1.23.0")
+addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.13")
+```
+
+```scala
+lazy val app = projectMatrix
+  .in(file("app"))
+  .enablePlugins(ScalaEeCdiPlugin)
+  .settings(cdiApplication := true)
+  .jsPlatform(scalaVersions = Seq("3.9.0"), settings = Seq(scalaJSUseMainModuleInitializer := true))
+  .nativePlatform(scalaVersions = Seq("3.9.0"))
+```
+
+`cdiValidate` and `cdiReport` work as on the JVM, and `run` validates first. The validator still runs in a forked JVM,
+over the module's class files and the JVM variants of its libraries, so a library the beans use needs a JVM artifact
+too, which a cross-built library has. What differs from the JVM:
+
+* Scala.js has one thread. Asynchronous observers run in a later task of the event loop, after `fireAsync` has
+  returned; a program sees their outcome in the future `fireAsync` returns. A task that runs while a request context is
+  active sees it, since one thread has one active request context at a time; `Contexts.propagating` and
+  `Contexts.snapshot` carry a request or session into a task that runs after it was unbound.
+* Scala Native has threads and behaves as the JVM; the default executor of asynchronous observers is a pool of daemon
+  threads instead of virtual threads.
+* Normal scopes, interceptors and decorators work through the same generated proxies as on the JVM.
+* The bootstrap of the 1,000 beans of `ap0/synth` takes about 150 ms on Node.js and 33 ms natively (E-C58).
+
 ## Coming from Weld
 
 [`docs/differences-from-weld.md`](docs/differences-from-weld.md) is the guide for a Weld user: what stays the same,
@@ -300,22 +335,22 @@ AOT cache. A native image has no Weld counterpart.
 |---|---|
 | `scala-ee-annotation` | `@Priority`, `@PostConstruct`, `@PreDestroy`: the Jakarta Annotations of the Scala EE family |
 | `scala-ee-cdi-api` | The CDI 4.1 API in Scala types, also for Scala.js and Scala Native |
-| `scala-ee-cdi-runtime` | The container |
+| `scala-ee-cdi-runtime` | The container, for the JVM, Scala.js and Scala Native |
 | `scala-ee-cdi-validator` | The validation that `cdiValidate` runs in a forked JVM |
-| `scala-ee-cdi-testkit` | A container per test |
+| `scala-ee-cdi-testkit` | A container per test, for the JVM, Scala.js and Scala Native |
 | `sbt-scala-ee-cdi` | The sbt plugin and its scripted tests |
-| `scala-ee-cdi-tests` | The conformance suite by CDI section and the negative suite |
-| `ap0` | The proof of concept's fixture, its broken deployment, and the 1,000 beans the budgets are measured on |
+| `scala-ee-cdi-tests` | The conformance suite by CDI section and the negative suite, on the JVM, in a native image, on Node.js and natively |
+| `ap0` | The proof of concept's fixture, its broken deployment, and the 1,000 beans the budgets are measured on; `ap0/platforms` builds them for Scala.js and Scala Native |
 | `samples/hello` | An external build that uses the published plugin |
 | `platforms/link-check` | The API linked and run on the JVM, Node.js and Scala Native |
 | `spikes` | Experiments, among them the comparison with Weld SE (`spikes/weld-compare`) |
 | `tools/api-listing` | Writes and checks the listings of the public API |
-| `scripts/verify-ap0.sh` | The full verification: the suites, the plugin, the sample, the link check, the API listings |
+| `scripts/verify-ap0.sh` | The full verification: the suites, the plugin, the sample, the link check, the platforms, the API listings |
 | `scripts/verify-compatibility.sh` | MiMa and TASTy-MiMa against the released versions ([docs/compatibility.md](docs/compatibility.md)) |
 | `docs/release.md` | How a release is published |
 
 `scripts/verify-ap0.sh` verifies on the JVM; `scripts/verify-ap0.sh --native` adds the native images. It runs in Git
-Bash on Windows and needs Node.js, LLVM's clang (for the Scala Native link check) and GraalVM's `native-image`.
+Bash on Windows and needs Node.js, LLVM's clang (for Scala Native) and GraalVM's `native-image`.
 
 Organisation `com.anjunar`, root package `com.anjunar.scalaee.cdi`.
 

@@ -4,7 +4,7 @@
 
 The first release, built on Scala EE Reflection 1.0.0. A dependency-injection container for Scala 3 with the concepts,
 names and semantics of CDI 4.1, without CDI's legacy (architecture document 11.4), validated in the build and running
-on the JVM and in native images without reachability metadata.
+on the JVM and in native images without reachability metadata, and on Scala.js and Scala Native.
 
 * **Beans:** managed beans with the primary constructor as bean constructor (`@Inject` selects a secondary one),
   objects, producer methods and properties with disposers, synthetic beans; qualifiers, alternatives, stereotypes,
@@ -24,7 +24,10 @@ on the JVM and in native images without reachability metadata.
 * **Native image:** no reachability metadata, no agent run; with an opt-in, the container's definitions are bootstrapped
   at image build time (0.4 ms for 1,000 beans).
 * **Testing:** `scala-ee-cdi-testkit`, a container per test with chosen beans, alternatives and mocks.
-* **Platforms:** the annotation and API modules also for Scala.js and Scala Native.
+* **Platforms:** the container, the test kit, the annotation and API modules also for Scala.js and Scala Native, with
+  normal scopes, interceptors and decorators through the same generated proxies; on Scala.js asynchronous observers run
+  in a later task of the event loop. The plugin validates modules for both platforms in a forked JVM, over their class
+  files and the JVM variants of their libraries.
 * **Compatibility:** semantic versioning from 1.0.0 on; the annotation, API and test-kit modules and the plugin are
   checked for binary (MiMa) and TASTy (TASTy-MiMa) compatibility with every earlier 1.x release
   ([docs/compatibility.md](docs/compatibility.md)).

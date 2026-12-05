@@ -22,7 +22,9 @@ import com.anjunar.scalaee.reflection.sbt.ScalaEeReflectionPlugin
   * `test`, `package` and `run` depend on it (`cdiValidateOn`); a library module gets definition checks only and runs it
   * on request. A client of sbt's build server (an IDE) gets its problems as diagnostics, can have its compile validated
   * (`bspCompile` in `cdiValidateOn`), and runs the application on the Runtime class path, validated first (12.4,
-  * [[CdiBuildServer]]).
+  * [[CdiBuildServer]]). On Scala.js and Scala Native the plugin adds the container's artifacts of that platform, and
+  * the validator still runs in a forked JVM, over the module's class files and the JVM variants of its libraries
+  * ([[CdiPlatforms]], 18.9 phase C6 M3).
   */
 object ScalaEeCdiPlugin extends AutoPlugin:
 
@@ -82,7 +84,21 @@ object ScalaEeCdiPlugin extends AutoPlugin:
     // The class path the application runs with, the module's own JAR included, as sbt has already content-hashed it.
     // Reflection's second pass compiles against that JAR anyway; hashing the class directories again cost 436 ms per
     // cache hit for the synthetic module (E-C13). `packageBin` must therefore never depend on cdiValidate (E-C11).
-    cdiRuntimeClasspath := Def.uncached((Runtime / fullClasspath).value.map(_.data).distinctBy(_.id).toVector),
+    // On Scala.js and Scala Native the module's class files and the JVM variants of its libraries (CdiPlatforms).
+    cdiRuntimeClasspath := Def.uncached {
+      val full = (Runtime / fullClasspath).value
+      if platform.value == Platform.jvm then full.map(_.data).distinctBy(_.id).toVector
+      else
+        CdiPlatforms.validationClasspath(
+          full,
+          (Runtime / externalDependencyClasspath).value,
+          dependencyResolution.value,
+          updateConfiguration.value,
+          (update / unresolvedWarningConfiguration).value,
+          fileConverter.value,
+          streams.value.log
+        )
+    },
     // The forked run is cached and never fails; cdiValidate logs and publishes its lines on every run, also on a cache
     // hit, and fails afterwards, so that a client of sbt's build server gets the problems again (12.4, E-C37).
     cdiValidation := {

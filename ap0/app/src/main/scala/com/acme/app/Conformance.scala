@@ -2,9 +2,7 @@ package com.acme.app
 
 import java.util.UUID
 
-import scala.concurrent.Await
-import scala.concurrent.duration.*
-import scala.util.{Failure, Success, Try, Using}
+import scala.util.{Failure, Success, Try}
 
 import com.acme.lib.*
 import com.anjunar.scalaee.cdi.event.ObserverException
@@ -14,7 +12,8 @@ import com.anjunar.scalaee.cdi.spi.{Bean, CDI}
 import com.anjunar.scalaee.reflection.{Reflection, Type}
 
 /** The AP0 conformance program (architecture document 17.4): one line per finding, through the public API only, so
-  * that the JVM and the native image can be compared line by line.
+  * that the JVM, the native image, Node.js and Scala Native can be compared line by line (phase C6 M1). After check 9's
+  * asynchronous event the checks continue in its future ([[Ap0Platform]]): Scala.js cannot block for it.
   */
 object Conformance:
 
@@ -32,14 +31,15 @@ object Conformance:
       " scope=" + b.scope.simpleName + (if b.isAlternative then " alternative" else "") + b.name.map(" name=" + _).getOrElse("")
 
   def main(args: Array[String]): Unit =
-    Using.resource(SeContainerInitializer().initialize()) { container =>
-      out("C0 bootstrap ok")
-      drain()
-      report(container)
-      checks(container)
-    }
+    val container = SeContainerInitializer().initialize()
+    out("C0 bootstrap ok")
     drain()
-    out("C0 shutdown done")
+    report(container)
+    checks(container) { () =>
+      container.close()
+      drain()
+      out("C0 shutdown done")
+    }
 
   /** Check 1, 2 and 15: the deployment through `BeanManager`, in a stable order. */
   private def report(container: SeContainer): Unit =
@@ -48,7 +48,7 @@ object Conformance:
     out("C1 beans " + beans.size)
     beans.foreach(b => out("C1 bean " + b))
 
-  private def checks(container: SeContainer): Unit =
+  private def checks(container: SeContainer)(done: () => Unit): Unit =
     // check 2: bean types
     out("C2 Typed LoudSpeaker as Speaker resolvable=" + container.select[Speaker].isResolvable)
     out("C2 Typed LoudSpeaker as Loud unsatisfied=" + container.select[Loud].isUnsatisfied)
@@ -58,7 +58,7 @@ object Conformance:
 
     // check 3: qualifiers
     out("C3 @Premium PaymentGateway=" + outcome(container.select[PaymentGateway].select(Premium()).get.charge(3)))
-    out("C3 @Named(\"clock\") Clock zone=" + outcome(container.select[java.time.Clock].select(Named("clock")).get.getZone))
+    out("C3 @Named(\"node\") UUID=" + outcome(container.select[UUID].select(Named("node")).get))
     out("C3 @Region(eu, note ignored)=" + outcome(container.select[Warehouse].select(Region("eu", "anything")).get.code))
     out("C3 @Region(us)=" + outcome(container.select[Warehouse].select(Region("us")).get.code))
     out("C3 @Region(asia) unsatisfied=" + container.select[Warehouse].select(Region("asia")).isUnsatisfied)
@@ -76,12 +76,18 @@ object Conformance:
     drain()
     container.beanManager.getEvent.select[String].fire("late")
     drain()
-    val async = service.fireAsync(OrderPlaced(UUID.fromString("00000000-0000-0000-0000-000000000008"), 8, "async"))
-    Try(Await.result(async, 10.seconds)) match
-      case Failure(e: ObserverException) => out("C9 async failed with ObserverException, suppressed=" + e.getSuppressed.length)
-      case other                         => out("C9 async unexpected " + other)
-    drain()
+    val async = Ap0Platform.firing(service.fireAsync(OrderPlaced(UUID.fromString("00000000-0000-0000-0000-000000000008"), 8, "async")))
+    Ap0Platform.continueWith(async) { result =>
+      result match
+        case Failure(e: ObserverException) => out("C9 async failed with ObserverException, suppressed=" + e.getSuppressed.length)
+        case other                         => out("C9 async unexpected " + other)
+      drain()
+      afterAsync(container)
+      done()
+    }
 
+  /** The checks after check 9's asynchronous event. */
+  private def afterAsync(container: SeContainer): Unit =
     // check 6: Instance
     val orders = container.select[OrderRepository]
     out("C6 OrderRepository ambiguous=" + orders.isAmbiguous + " unsatisfied=" + orders.isUnsatisfied)

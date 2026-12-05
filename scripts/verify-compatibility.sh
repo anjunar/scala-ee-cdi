@@ -3,8 +3,8 @@
 # compatibility of this build with its published releases, the baselines of project/compatibility-baselines.txt.
 #
 # Checked: scala-ee-annotation and scala-ee-cdi-api (JVM rows: MiMa and TASTy-MiMa; Scala.js rows: TASTy-MiMa),
-# scala-ee-cdi-testkit (MiMa and TASTy-MiMa) and the plugin sbt-scala-ee-cdi (MiMa and TASTy-MiMa). The container and the
-# validator are no API (build.sbt, "Compatibility").
+# scala-ee-cdi-testkit (JVM row: MiMa and TASTy-MiMa; Scala.js row: TASTy-MiMa, since phase C6 M4) and the plugin
+# sbt-scala-ee-cdi (MiMa and TASTy-MiMa). The container and the validator are no API (build.sbt, "Compatibility").
 #
 # 1. Each baseline is built from the tag v<version>. Without the tag:
 #    - while this checkout's version (version.sbt) is not above the baseline (1.0.0-SNAPSHOT, or 1.0.0 on the release
@@ -124,7 +124,7 @@ for b in "${baselines[@]}"; do
   if ( cd "$work" && SBT_LOCAL_CACHE="$dir/cache-baseline-$b-$stamp" $SBT publishAllLocal ) > "$dir/baseline-$b-publish.log" 2>&1; then
     jars="$(find "$ivy/local/com.anjunar" -path "*/$b/jars/*.jar" ! -name '*-sources.jar' ! -name '*-javadoc.jar' | wc -l | tr -d ' ')"
     say "# published baseline $b: $jars JARs"
-    if [ "$jars" -ge 10 ]; then result ok "the baseline $b is in the scratch repository ($jars JARs)"; else result fail "the baseline $b has $jars JARs, not 10 (see $dir/baseline-$b-publish.log)"; fi
+    if [ "$jars" -ge 14 ]; then result ok "the baseline $b is in the scratch repository ($jars JARs)"; else result fail "the baseline $b has $jars JARs, not 14 (see $dir/baseline-$b-publish.log)"; fi
   else
     tail -30 "$dir/baseline-$b-publish.log"
     result fail "publishing the baseline $b (see $dir/baseline-$b-publish.log)"
@@ -134,7 +134,7 @@ done
 checks=(
   "annotation/mimaReportBinaryIssues" "api/mimaReportBinaryIssues" "testkit/mimaReportBinaryIssues" "sbtScalaEeCdi/mimaReportBinaryIssues"
   "annotation/tastyMiMaReportIssues" "api/tastyMiMaReportIssues" "testkit/tastyMiMaReportIssues" "sbtScalaEeCdi/tastyMiMaReportIssues"
-  "annotationJS/tastyMiMaReportIssues" "apiJS/tastyMiMaReportIssues"
+  "annotationJS/tastyMiMaReportIssues" "apiJS/tastyMiMaReportIssues" "testkitJS/tastyMiMaReportIssues"
 )
 # One sbt process for all of them; sbt stops at the first check that fails, and its errors name the problems.
 if [ "$failures" -eq 0 ]; then

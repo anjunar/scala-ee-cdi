@@ -20,9 +20,9 @@ tested with; a later Reflection 1.x is compatible by Reflection's own rule (its 
 |---|---|---|
 | `scala-ee-annotation` (JVM, Scala.js, Scala Native) | yes | the listing `api.txt`; MiMa and TASTy-MiMa (JVM), TASTy-MiMa (Scala.js) |
 | `scala-ee-cdi-api` (JVM, Scala.js, Scala Native) | yes, `spi` included: extensions compile against it | the same |
-| `scala-ee-cdi-testkit` | yes | the listing; MiMa and TASTy-MiMa |
+| `scala-ee-cdi-testkit` (JVM, Scala.js, Scala Native) | yes | the listing; MiMa and TASTy-MiMa (JVM), TASTy-MiMa (Scala.js) |
 | `sbt-scala-ee-cdi` | yes: its keys and tasks are a build's API | MiMa and TASTy-MiMa |
-| `scala-ee-cdi-runtime` | no: an application reaches the container through `SeContainerInitializer` and the API's provider lookup | the suites |
+| `scala-ee-cdi-runtime` (JVM, Scala.js, Scala Native) | no: an application reaches the container through `SeContainerInitializer` and the API's provider lookup | the suites |
 | `scala-ee-cdi-validator` | no: the plugin runs the validator of its own release | the scripted tests |
 
 The Scala Native rows are compiled from the same sources as the JVM and Scala.js rows and are not checked separately,

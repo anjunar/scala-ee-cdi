@@ -1,0 +1,122 @@
+E-C57, 2026-12-05, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Scala.js 1.23.0 with
+Node.js v26, Scala Native 0.5.13 with LLVM from C:/Program Files/LLVM/bin (LLVM_BIN). Scala EE Reflection 1.0.0-SNAPSHOT
+from master ac44447 in the private Ivy home of E-C49; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C6, milestone M3 (architecture document 18.9): cdiValidate and cdiReport for application modules on
+Scala.js and Scala Native, decided after a probe; the plugin's dependencies for the platform rows; an external build
+for both platforms that consumes the published plugin.
+
+== 1. The probe ==
+Setup: ScalaEeCdiPlugin enabled on ap0PlatformLibJS/Native and ap0PlatformsJS/Native (the AP0 modules for Scala.js
+and Scala Native of E-C55, until then with Reflection's plugin only), with this build's wiring (cdiWiring: the
+validator's JVM class path), ap0Platforms as the application (cdiApplication := true).
+
+Attempt 1, the plugin unchanged: the validator in a forked JVM over the module's run-time class path, which on these
+platforms holds the platform variants of every library.
+  ap0App/cdiValidate                forked JVM in 445 ms, exit 0
+  ap0PlatformLibJS/cdiValidate      forked JVM in 257 ms, exit 2
+    crash com.anjunar.scalaee.reflection.ReflectionException: No com.anjunar.scalaee.reflection.spi.ReflectionProvider
+    found: scala-ee-reflection-runtime must be on the run-time classpath
+  The Scala.js variant of Reflection's API comes first on that class path and finds its provider as on Scala.js, through
+  the linked program's module list, not through ServiceLoader: the platform variants of the libraries cannot run on the
+  JVM. The class files are there: a Scala.js or Scala Native JAR holds .class files besides its IR (the Scala.js JAR of
+  Reflection's runtime: 79 .sjsir, 79 .class, 57 .tasty).
+
+Attempt 2: cdiRuntimeClasspath restricted to the two modules' own JARs (ap0-app_sjs1_3, ap0-lib_sjs1_3, and the
+_native0.5_3 ones); the validator's class path brings the JVM variants of the container, Reflection and the Scala
+library.
+  ap0PlatformLibJS/cdiValidate      exit 0        ap0PlatformsJS/cdiValidate      exit 0
+  ap0PlatformLibNative/cdiValidate  exit 0        ap0PlatformsNative/cdiValidate  exit 0
+  summary level=application beans=24 errors=0 warnings=2, as ap0App's
+  cdiReport of ap0App, ap0PlatformsJS and ap0PlatformsNative: 29 lines each, byte-identical (the two warnings C301 and
+  C302 with their source positions included)
+The validator loads the modules' classes and their descriptors in the JVM and runs none of their platform code but a
+portable extension's observers; Ap0Platform's Scala.js variant (QueueExecutionContext) is never loaded.
+
+Decision [D]: the validator runs in a forked JVM on every platform (ADR-C03 unchanged), over the module's class files
+and the JVM variants of its libraries. The other option of 18.9, validating the JVM row of a cross-built module, would
+require every application for Scala.js or Scala Native to be cross-built for the JVM.
+
+== 2. The plugin ==
+sbt-scala-ee-cdi/src/main/scala/com/anjunar/scalaee/cdi/sbt/CdiPlatforms.scala (new), used by cdiRuntimeClasspath when
+sbt's platform is not jvm; on the JVM the class path is unchanged. The class path of a Scala.js or Scala Native module:
+  own classes        the entries of Runtime / fullClasspath that are not libraries (the module's products and those of
+                     the modules of the build it depends on); the container's own modules are left out (this build only)
+  container          com.anjunar's scala-ee-annotation, -cdi-api, -cdi-runtime, -cdi-testkit, -cdi-validator,
+                     -reflection-api, -reflection-runtime: left out, the validator's class path has their JVM variants
+  platform's own     org.scala-js, org.scala-native and org.scala-lang artifacts: left out
+  cross-built        a library whose name carries _sjs1_ or _native0.N_: its JVM variant (same organisation and version,
+                     the platform segment removed), resolved with its dependencies in one resolution
+  no JVM variant     a library whose JVM variant does not resolve: its platform JAR, with a warning
+  Java libraries     the same JAR
+The dependencies the plugin adds were already platform-aware: %% gives scala-ee-cdi-api_sjs1_3 and
+scala-ee-cdi-runtime_sjs1_3 (or _native0.5_3) on those platforms, the validator stays scala-ee-cdi-validator_3.
+`run` on Scala.js and Scala Native validates first, as on the JVM (cdiValidateOn).
+
+In this build: ap0PlatformLibMatrix and ap0PlatformsMatrix enable ScalaEeCdiPlugin with cdiWiring;
+show ap0PlatformsJS/cdiRuntimeClasspath gives the two JARs ap0-app_sjs1_3 and ap0-lib_sjs1_3 (ap0PlatformsNative the
+_native0.5_3 ones); ap0App's is unchanged. scriptedDependencies also publishes annotationJS/Native, apiJS/Native and
+runtimeJS/Native into the local Ivy repository (the private one here), for the scripted test below only;
+publishedProjects is unchanged until M4.
+
+== 3. The external build: the scripted test platforms ==
+sbt-scala-ee-cdi/src/sbt-test/cdi/platforms: a fresh build that consumes the published plugin, with the plugins of
+Scala.js and Scala Native. greeting is a library cross-built for the JVM, Scala.js and Scala Native (one @Dependent
+bean); app is an application for Scala.js and Scala Native that depends on it as on any library
+("com.example" %% "greeting"), with a normal-scoped bean behind a trait (a client proxy generated by Reflection), a
+producer of a singleton object and a platform object per platform.
+  sbt --server -batch "sbtScalaEeCdi/scripted cdi/platforms"
+  greeting/publishLocal, greetingJS/publishLocal, greetingNative/publishLocal
+  greetingJS/cdiValidate, greetingNative/cdiValidate     summary level=library beans=1 errors=0
+  appJS/checkClasspath, appNative/checkClasspath          the validator's class path: the application's JAR and
+                                                          greeting_3; no platform variant of greeting, no Scala.js or
+                                                          Scala Native library, no platform variant of the container
+  appJS/cdiValidate, appNative/cdiValidate                summary level=application beans=4 errors=0 warnings=0
+  appJS/checkReport, appNative/checkReport                "bean managed bean greeting.Greeting [Greeting, Object, Any]",
+                                                          found through greeting_3, and no error
+  appJS/run                                               validated first, then on Node.js:
+                                                            Hello, Scala EE CDI on Node.js!
+  appNative/run                                           validated first, then natively:
+                                                            Hello, Scala EE CDI on Scala Native!
+  copy-file changes/Doorman.scala (a bean injecting a type no bean has)
+  -> appJS/cdiValidate, -> appNative/cdiValidate, -> appJS/run
+                                                          C201 error app.Doorman(bell): unsatisfied dependency: no bean
+                                                          has the type Bell and the qualifiers @Default
+                                                          summary level=application beans=5 errors=1
+  appJS/checkUnsatisfied, appNative/checkUnsatisfied      C201 in both reports
+  + cdi/platforms                                          90 s (the native link of app included)
+The first run of the test showed the JVM variant's resolution bringing its dependencies, the JVM variants of the
+container and the Scala library among them; they are left out of the resolved files, so that the container on the
+class path is the validator's, in the plugin's version, which is the version the module runs with.
+scriptedDependencies publishes annotationJS/Native, apiJS/Native and runtimeJS/Native as well (section 2).
+scripts/verify-ap0.sh sets LLVM_BIN and checks for Node.js before its first step now, since the scripted tests need
+them; its step "phase C6 platforms" also compares the cdiReport of ap0PlatformsJS and ap0PlatformsNative with ap0App's.
+
+== 4. The full verification ==
+  SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native      (Scala 3.9.0; LLVM_BIN unset, set by the script)
+  exit 0 in 752 s
+    checks 1 to 11 and 13                     82 lines as expected
+    check 14                                  summary classes=428 forbidden=0
+    check 15                                  byte-identical, 29 lines
+    RR-5 (Annotated)                          82 lines as expected
+    suites                                    T summary conformance=191 failed=0 negative=73 failed=0 testkit=5 failed=0
+    plugin                                    6 scripted tests passed (platforms new); samples/hello: Hello, Scala EE CDI!
+    phase C1 platforms                        33 lines identical on the JVM, Node.js and natively
+    phase C6 platforms                        82 lines identical on the JVM, Node.js and natively
+                                              the deployment reports on Scala.js and Scala Native equal the JVM's, 29 lines
+    phase C6 suites                           Scala Native: 270 lines as expected; Node.js: 270 lines as expected
+    API freeze                                7, 481 and 24 lines as recorded (no change of the public API)
+    native image                              82 lines identical to the JVM's
+    native image, bootstrapped at build time  82 lines identical to the JVM's (ADR-C18)
+    suites in a native image                  270 lines as expected
+
+== 5. Findings ==
+F1 cdiValidate and cdiReport work for modules on Scala.js and Scala Native with the JVM's validator and results: the AP0
+   modules give the JVM's report byte for byte, and an external application validates over a cross-built library's
+   JVM variant and fails on a deployment problem as on the JVM.
+F2 The platform variants of the container and of Reflection cannot run in a JVM; the modules' class files can, since
+   the Scala.js and Scala Native compilers write them besides their IR.
+F3 The plugin's dependencies needed no change: %% resolves the platform's artifacts of the API and the runtime, the
+   validator is _3 on every platform; `run` validates first on both platforms, as on the JVM.
+F4 Open for M4: publishing the platform rows of the runtime and the test kit (publishedProjects), and the user
+   documentation (README, 12.4's table of settings needs no new setting).

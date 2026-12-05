@@ -1,24 +1,25 @@
-# Handover: Scala EE CDI after phase C5
+# Handover: Scala EE CDI after phase C6
 
 Working notes for the agent that continues this project. Written on 2026-12-03 by the session that built AP0 and phase
 C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4, part one of phase C5, its M6 to
 M9 and the two gaps after it, and the owner's decisions on Q-C11 and Q-C16, and on 2026-12-05 by the session that
-built part three of phase C5 (Reflection 1.0, M10 to M14). The binding sources stay `CLAUDE.md` (the
-owner's rules) and `docs/ARCHITECTURE.md` (draft 0.32); this file collects what they do not say: the state of the
-repository, how the build is worked with, and what was learned on the way. Where it repeats a rule, the rule's own
-document wins.
+built part three of phase C5 (Reflection 1.0, M10 to M14) and phase C6 (the container on Scala.js and Scala Native, M1
+to M4). The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.36); this file
+collects what they do not say: the state of the repository, how the build is worked with, and what was learned on the
+way. Where it repeats a rule, the rule's own document wins.
 
 ## 1. State
 
 | | |
 |---|---|
-| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04); the owner's decisions on Q-C11 and Q-C16 in `3dbea7c`. Part three of phase C5 (M10 to M14, E-C49 to E-C53) is committed in `44e69f4` (2026-12-05), after `3dbea7c`. Nothing is pushed: the owner pushes |
-| Architecture document | Draft 0.32; the change log (Appendix C) says what each draft changed |
+| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04); the owner's decisions on Q-C11 and Q-C16 in `3dbea7c`. Part three of phase C5 (M10 to M14, E-C49 to E-C53) is committed in `44e69f4` (2026-12-05), after `3dbea7c`. Phase C6 (M1 to M4, E-C54 to E-C58) is in the working tree after `7fcde63`, not committed. Nothing is pushed: the owner pushes |
+| Architecture document | Draft 0.36; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
 | Phase C3 | Built, milestones M1 to M4 (18.6, E-C30 to E-C34): resolution stage 2, decorators, `InterceptionFactory`, the budgets re-measured and met. Report: `docs/phase-c3/report.md` |
 | Phase C4 | Built, milestones M1 to M4 (18.7, E-C35 to E-C38): `@SessionScoped` through a web SPI (7.6), `scala-ee-cdi-testkit` (12.1), `cdiValidate` in IDEs and BSP (12.4), the budgets re-measured and met. Source positions of members wait for Reflection's RR-12. Report: `docs/phase-c4/report.md` |
-| Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 and 3.10.1 (E-C53, the close of part three; E-C52 after M13): checks 1 to 15 of AP0 (check 12 with source positions), the AP0 program also under `reflectionScope Annotated` and as a native image bootstrapped at image build time (ADR-C18), 191 conformance checks, 73 negative cases and 5 test-kit checks on the JVM and in a native image (270 lines), five scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines), the public API against the listings `api.txt` (M7). `scripts/verify-compatibility.sh --baseline-dir .` green (MiMa and TASTy-MiMa, ten checks, E-C52) |
+| Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 and 3.10.1 (E-C58, the close of phase C6; E-C53 the close of part three of phase C5): checks 1 to 15 of AP0 (check 12 with source positions), the AP0 program also under `reflectionScope Annotated` and as a native image bootstrapped at image build time (ADR-C18), 191 conformance checks, 73 negative cases and 5 test-kit checks on the JVM and in a native image (270 lines), six scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines), the AP0 program on the JVM, Node.js and Scala Native (82 lines) with the platform modules' deployment reports equal to the JVM's, the suites on Scala Native (`expected.txt`) and Node.js (`expected-js.txt`), the public API against the listings `api.txt` (M7). `scripts/verify-compatibility.sh --baseline-dir .` green (MiMa and TASTy-MiMa, eleven checks since phase C6 M4) |
+| Phase C6 | Built, milestones M1 to M4 (18.9, E-C54 to E-C58), before 1.0.0 is released and without a change of the public API: the runtime, the test kit and the suites as project matrices for the JVM, Scala.js and Scala Native (`Platform` per platform in the runtime; `TestPlatform` and `ThreadChecks` in the suites); normal scopes, interceptors and decorators through Reflection's generated proxies on both platforms (A-C11); `cdiValidate` and `cdiReport` for application modules on both, the validator in a forked JVM over the module's class files and the JVM variants of its libraries (`CdiPlatforms` in the plugin, 12.5); the bootstrap of `ap0/synth` on Node.js and natively as a baseline (152.5 and 32.5 ms, registry included); the platform rows of the runtime and the test kit in `publishedProjects`. Report: `docs/phase-c6/report.md` |
 | Reflection consumed | 1.0.0-SNAPSHOT from its `master` `ac44447` (its 1.0 freeze: phases 6a-P, 6b and 6c on top of the generated proxies, ABI 4, phase 4, 6a-X and 6a-T; since phase C5 M10, E-C49), **published from a clone into a private Ivy home** in the scratchpad (`-Dsbt.ivy.home=<scratchpad>/ivy-10`; part one and two used `a5ecf08` in `<scratchpad>/ivy-a5`, phases C2 to C4 `5345ed4` in `<scratchpad>/ivy`), because this project must not publish into `~/.ivy2/local`. The owner's `~/.ivy2/local` still holds `f40e476`, against which phases C2 to C5 do not compile. CI pins `ac44447` and builds it on the runner (E-C49) |
 | Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two built (18.8, working plan M6 to M9): M6 built, the bootstrap at image build time as an opt-in of the application (ADR-C18, E-C44: `--initialize-at-build-time=com.anjunar.scalaee,scala,<app packages>`, `ap0/synth` natively 0.4 ms), S §23.3's order of `BeanManager` operations enforced. M7 built, the API freeze (E-C45): the public API of the annotation, API and test-kit modules recorded in `<module>/api.txt` and compared by `verify-ap0.sh`; `Unmanaged` built, `createInstance()` with parentheses. M8 built (E-C46): Q-C11 reviewed against CDI 5.0 and recorded under its working assumption (16.4: stay on CDI 4.1 for 1.0; decided so by the owner on 2026-12-04, E-C7), the README rewritten as the entry for a user, its examples run against the published artifacts. M9 built (E-C47), the close: every budget of 17.6 met on a quiet machine (cold JVM 667.1 ms, warm 14.9 ms, native 19.8 ms, with the opt-in 0.4 ms; `cdiValidate` 775 and 30 ms), the full verification green with Scala 3.9.0 and 3.10.1. Report of part two: `docs/phase-c5/report-part-two.md`. Part two is built. After M9, at the owner's request, the two gaps left for later are built (E-C48): a container lifecycle event's methods throw `IllegalStateException` outside the notification of its observers (S §23.6, 10.1), and bean metadata is found through `Instance` (6.5). Part three built (18.8, working plan M10 to M14, E-C49 to E-C53): M10 Reflection 1.0 (`ac44447`) consumed; M11 source positions in `cdiValidate`'s diagnostics, in the log and through BSP (RR-12, 12.4); M12 RR-28 (S4 through an `@Inject` secondary constructor), RR-30 (a normal scope asks for the delegating forms only; a decorated class no interceptor binds has no S4, 9.4), RR-29 (a test), RR-5 (`Annotated` describes what CDI discovers; `@reflect` on `trait Extension`); M13 the release preparation (version `1.0.0-SNAPSHOT`, POM, licence Q-C17 as a working assumption, signing and staging, MiMa and TASTy-MiMa with `scripts/verify-compatibility.sh` and a CI job, `docs/release.md`, `docs/compatibility.md`, `CHANGELOG.md`); M14 the close. Report: `docs/phase-c5/report-part-three.md`. What remains is the owner's (section 2) |
 
@@ -26,11 +27,12 @@ document wins.
 
 From the phase reports and the architecture document:
 
-0. **Since part three of phase C5 (E-C49 to E-C53), first:** the licence, Q-C17 (16.4), open with the working assumption
-   MIT (`LICENSE`, `ThisBuild / licenses`, the README's last line), the owner's before the release commit; then 1.0.0
-   by `docs/release.md`: Reflection 1.0.0 on Maven Central, this build moved to it, the release commit and the tag
-   `v1.0.0`, `publishAllSigned` and `sonaUpload` with the owner's credentials and key. No session publishes, signs,
-   uploads or tags. Once 1.0.0 is published, `scripts/verify-compatibility.sh` compares with the tag (or with
+0. **Since phase C6 (E-C54 to E-C58), first:** the commit of phase C6, which is in the working tree, when the owner
+   asks for it. **Since part three of phase C5 (E-C49 to E-C53):** the licence, Q-C17 (16.4), open with the working
+   assumption MIT (`LICENSE`, `ThisBuild / licenses`, the README's last line), the owner's before the release commit;
+   then 1.0.0 by `docs/release.md`: Reflection 1.0.0 on Maven Central, this build moved to it, the release commit and
+   the tag `v1.0.0`, `publishAllSigned` and `sonaUpload` with the owner's credentials and key. No session publishes,
+   signs, uploads or tags. Once 1.0.0 is published, `scripts/verify-compatibility.sh` compares with the tag (or with
    `--use-published`), and every later release stays compatible with it (`docs/compatibility.md`).
 1. **The owner publishes Reflection `ac44447` or later into `~/.ivy2/local`** (or this build moves to Reflection 1.0.0
    from Maven Central, `docs/release.md` section 3). Until then a build with his Ivy repository fails to compile the
@@ -38,8 +40,9 @@ From the phase reports and the architecture document:
    plugin and the validator need Reflection 1.0's `SourcePositions` (E-C50) and the API its `@proxiedConstructor`
    (E-C51).
 2. **The first CI run**, on Linux and Windows, for Scala 3.9.0 and 3.10.1 (`.github/workflows/ci.yml`). It runs when the
-   owner pushes; phases C1 to C4 and part one of phase C5 count as complete on Linux only after it. If it fails, the
-   uploaded artifact `verify-ap0-<os>-scala-<version>` holds `target/verify-ap0/`.
+   owner pushes; phases C1 to C6 count as complete on Linux only after it (the steps of phase C6 need Node.js and clang,
+   which the runner images carry, as for the link check). If it fails, the uploaded artifact
+   `verify-ap0-<os>-scala-<version>` holds `target/verify-ap0/`.
 3. **Q-C16, the native bootstrap budget.** Met after phases C3 and C4 (19.8 and 19.7 ms, E-C34, E-C38); after part
    one of phase C5 20.1 ms on a quiet machine, 0.1 ms over, and 0.2 to 0.3 ms more than phase C4's image in
    alternation (E-C43): Reflection `a5ecf08` costs nothing, part one's code the 0.2 to 0.3 ms, in no particular phase
@@ -58,19 +61,20 @@ From the phase reports and the architecture document:
    described module that MiMa can read; until then `keepGeneratedTasty` in `build.sbt`), and from Reflection's own list
    protected primary constructors for S4 and positions of parameters. For sbt, not a requirement:
    its BSP run and JVM environment take `Compile / fullClasspath`, which the plugin corrects for its modules (E-C37 F4).
-5. **Not built, for later phases:** the runtime on Scala.js and Scala Native (after 1.0, N-C7); CDI 5.0's
-   `@Reserve`, `@Eager` and `@AutoClose` after 1.0 (Q-C11). The two gaps the phase reports had left are built after M9 (E-C48): bean metadata
+5. **Not built, for later phases:** CDI 5.0's `@Reserve`, `@Eager` and `@AutoClose` after 1.0 (Q-C11). The runtime on
+   Scala.js and Scala Native, once after 1.0 (N-C7, withdrawn), is phase C6's, built before the release. The two gaps the phase reports had left are built after M9 (E-C48): bean metadata
    through `Instance` (6.5) and the `IllegalStateException` of S §23.6 for a container event's methods called
    outside the notification of its observer (10.1).
-6. **This build's Scala.js and Scala Native rows** (`annotationJS`, `apiJS`, `annotationNative`, `apiNative`) are
-   among `publishedProjects` since M13 (`publishAllLocal`, `publishAllSigned`); nothing in this repository consumes
-   them but the link check.
+6. **This build's Scala.js and Scala Native rows** of the annotations and the API are among `publishedProjects` since
+   phase C5 M13 (`publishAllLocal`, `publishAllSigned`), those of the runtime and the test kit since phase C6 M4: 14
+   artifacts. The scripted test `platforms` consumes them through `scriptedDependencies`, which publishes them into the
+   (private) local Ivy repository.
 7. **Q-C11, decided by the owner on 2026-12-04 as recommended (E-C7): 1.0 stays on CDI 4.1.** Reviewed in M8 (E-C46):
    of CDI 5.0 only `@Reserve`, `@Eager` and `@AutoClose` would be new. Each may follow after 1.0, when a Scala EE module
    needs one or the owner asks for it, as an addition (an annotation class, a member of `BeanAttributes` with the
    default `false`, one rule), recorded in `scala-ee-cdi-api/api.txt`.
 
-## 3. Repository layout after phase C5
+## 3. Repository layout after phase C6
 
 ```text
 scala-ee-cdi/
@@ -90,22 +94,28 @@ scala-ee-cdi/
 │                                      (each library module keeps its frozen public API in api.txt, M7)
 ├── scala-ee-cdi-api/                  the CDI API in Scala types; projectMatrix; src/main/scala{jvm,js,native} hold the
 │                                      provider lookup of CDIProvider (ProviderDiscovery)
-├── scala-ee-cdi-runtime/              the container (JVM): Bootstrap, Model, Lifecycle (events, overlay,
-│                                      configurators), Runtime (BeanManager, Instance, Event), Resolver, Contexts
+├── scala-ee-cdi-runtime/              the container, projectMatrix JVM, JS, Native (since C6): Bootstrap, Model,
+│                                      Lifecycle (events, overlay, configurators), Runtime (BeanManager, Instance,
+│                                      Event), Resolver, Contexts
 │                                      (application, request, session, propagation), Proxies (client proxies), Interception
 │                                      (chains, business interception), Decoration (decorators), Products
-│                                      (InterceptionFactory), Annotations, Types (stage 2), Symbols, Problems, Provider
+│                                      (InterceptionFactory), Annotations, Types (stage 2), Symbols, Problems, Provider;
+│                                      src/main/scala{jvm,js,native}: Platform (concurrent map, executor), C6 M1
 ├── scala-ee-cdi-validator/            the forked entry point of cdiValidate (12.5)
-├── scala-ee-cdi-testkit/              CdiTestKit, TestContainer, TestKitExtension: a container per test (12.1, C4 M2)
+├── scala-ee-cdi-testkit/              CdiTestKit, TestContainer, TestKitExtension: a container per test (12.1, C4 M2);
+│                                      projectMatrix JVM, JS, Native since C6 M2
 ├── sbt-scala-ee-cdi/                  the published plugin ScalaEeCdiPlugin, CdiBuildServer (BSP diagnostics, C4 M3);
-│                                      src/sbt-test/cdi/{basic,three-modules,normal-scopes,signature-skeletons,positions}
+│                                      src/sbt-test/cdi/{basic,three-modules,normal-scopes,signature-skeletons,positions,platforms};
+│                                      CdiPlatforms: the validation class path on Scala.js and Scala Native (C6 M3)
 ├── scala-ee-cdi-tests/                the conformance suite, the negative suite and the test kit's checks, one program;
-│                                      expected.txt
+│                                      expected.txt (JVM, native image, Scala Native), expected-js.txt (Node.js);
+│                                      src/main/scalathreads (JVM, Native) and scalajs: TestPlatform, ThreadChecks (C6 M2)
 ├── platforms/link-check/              the API's link-check program (C1 M5)
 ├── tools/api-listing/                 lists the public API from TASTy and compares it with the api.txt files (C5 M7)
 ├── samples/hello/                     an external build with one addSbtPlugin line (C1 M4)
 ├── ap0/{lib,app,broken,synth,bench,expected}  the AP0 fixture, its expected lines, the bootstrap and per-call
-│                                      measuring modules
+│                                      measuring modules; app and synth with src/main/scala{jvm,js,native} (C6);
+│                                      their platform rows ap0PlatformLib, ap0Platforms, ap0SynthPlatforms (build.sbt)
 ├── scripts/                           verify-ap0.sh, forbidden-api.sh, measure-synth.sh, measure-bench.sh,
 │                                      verify-compatibility.sh (MiMa and TASTy-MiMa against the baselines, C5 M13)
 ├── spikes/                            experiments: registry-probe (E-C1), lang-facts, select-overload, bsp-probe (E-C37),
@@ -113,7 +123,7 @@ scala-ee-cdi/
 ├── .github/workflows/ci.yml           Linux and Windows, Scala 3.9.0 and 3.10.1, Reflection pinned to ac44447; the job
 │                                      compatibility (Linux)
 └── docs/                              ARCHITECTURE.md, differences-from-weld.md, compatibility.md, release.md,
-                                       phase-c{1,2,3,4,5}/report.md, phase-c5/report-part-{two,three}.md,
+                                       phase-c{1,2,3,4,5,6}/report.md, phase-c5/report-part-{two,three}.md,
                                        evidence/E-C*.txt, this file
 ```
 
@@ -133,13 +143,22 @@ scala-ee-cdi/
   publishes it into a scratch Ivy home under `COMPAT_DIR` (default `target/compatibility`) and runs MiMa and TASTy-MiMa;
   about 3 to 4 minutes. It copies Reflection's artifacts from the Ivy home of `SBT_OPTS` (or `REFLECTION_IVY_HOME`). A
   negative run is a copy of the tree with one public definition more, given as `--baseline-dir` (E-C52 section 6).
-* **Full verification**: `scripts/verify-ap0.sh --native`, 5 to 6 minutes; logs in `target/verify-ap0/`. Environment:
-  `SBT`, `NATIVE_IMAGE`, `SCALA_EE_SCALA_VERSION` (3.10.1 for the Next release; then the plugin step is left out, because
-  `scripted` would publish 3.10 TASTy over the 3.9 artifacts), `LLVM_BIN` (set by the script from
-  `C:/Program Files/LLVM/bin` when clang is not on the path). Node.js v26 and LLVM are installed on this machine.
+* **Full verification**: `scripts/verify-ap0.sh --native`, 10 to 13 minutes since phase C6 (the platform links); logs
+  in `target/verify-ap0/`. Environment: `SBT`, `NATIVE_IMAGE`, `SCALA_EE_SCALA_VERSION` (3.10.1 for the Next release;
+  then the plugin step is left out, because `scripted` would publish 3.10 TASTy over the 3.9 artifacts), `LLVM_BIN`
+  (set by the script from `C:/Program Files/LLVM/bin` when clang is not on the path). Node.js v26 and LLVM are installed
+  on this machine; the script stops before its first step without Node.js.
 * **Quick loop**: `sbt --server -batch "tests/run"`, then compare `^(S|N|K|T) ` lines with
   `scala-ee-cdi-tests/expected.txt`; a new or changed case means updating that file with the program's lines, which the
-  native image must then reproduce (the script checks both).
+  native image, Scala Native and Node.js must then reproduce (the script checks all of them; Node.js against
+  `expected-js.txt`, which differs in two lines of 7.5 and must get the same new lines).
+* **Scala.js and Scala Native** (since phase C6): the matrices' rows are `<id>JS` and `<id>Native` (`runtimeJS`,
+  `testsNative`, `ap0PlatformsJS`, ...). `testsJS/fastLinkJS` writes
+  `target/out/sjs1/scala-3.9.0/scala-ee-cdi-tests/scala-ee-cdi-tests-fastopt/main.js`, run with `node`;
+  `testsNative/nativeLink` writes `target/out/native0.5/scala-3.9.0/scala-ee-cdi-tests/scala-ee-cdi-tests.exe`. A row's
+  `baseDirectory` is `.sbt/matrix/<id>`: add source directories through `(Compile / sourceDirectory).value`. The
+  measurements of `ap0/synth` there: `sbt "ap0SynthPlatformsJS/fullLinkJS" "ap0SynthPlatformsNative/nativeLink"`, then
+  `scripts/measure-synth.sh node` and `scripts/measure-synth.sh scala-native` (E-C58).
 * **Changing the public API** (since M7): `sbt --server -batch "apiListing/run check"` names every difference between
   the build and `scala-ee-annotation/api.txt`, `scala-ee-cdi-api/api.txt` and `scala-ee-cdi-testkit/api.txt`;
   `apiListing/run write` records a deliberate change, whose diff belongs in the same commit and in the report of the
@@ -156,7 +175,7 @@ scala-ee-cdi/
   row in the table of 12.5, a negative case. C119 is not assigned; codes are never renumbered.
 * **Evidence**: every experiment gets `docs/evidence/E-Cn-<topic>.txt` (setup, command, output, findings), usually a
   `E-Cn-verify-local.txt` with the verification log, a row in Appendix A, a row in the change log, a draft number.
-  E-C53 is the last; evidence files are records of their day and are not edited afterwards.
+  E-C58 is the last; evidence files are records of their day and are not edited afterwards.
 * **Measuring** (17.5, 17.6): `sbt ap0Synth/writeClasspath`; `scripts/measure-synth.sh jvm`; for native
   `native-image.cmd -cp "$(cat target/native/ap0-synth.cp)" -J-Xmx8g --exact-reachability-metadata -o target/native/synth
   synth.Measure` and `scripts/measure-synth.sh native`; phase timings with `-Dcom.anjunar.scalaee.cdi.timings=true`;
@@ -183,7 +202,9 @@ scala-ee-cdi/
   or a throw-away `git clone --no-hardlinks` into the scratchpad where only read-only sbt commands run (`projects`,
   `show`), never `publishLocal`, and which is deleted afterwards (E-C22).
 * **Publishing**: `publishLocal` of this build's own modules only (owner's decision, E-C7); `sbtScalaEeCdi/scripted`
-  does it for annotation, api, runtime, validator and the plugin. Never with another Scala version than 3.9.0.
+  does it for annotation, api, runtime, validator and the plugin, and since phase C6 M3 for the Scala.js and Scala
+  Native rows of annotation, api and runtime (for the scripted test `platforms`). Never with another Scala version than
+  3.9.0.
 
 ## 5. Lessons
 
@@ -291,6 +312,25 @@ Added in part three of phase C5 (E-C49 to E-C53):
   with `addBeanClasses` and therefore run under `All`; a user names them in `reflectionInclude` (E-C51).
 * The positions Reflection records name files relative to the build root; resolve them against
   `ThisBuild / baseDirectory`, not the module's (E-C50).
+
+Added in phase C6 (E-C54 to E-C58):
+
+* **The platform variants of the container and of Reflection do not run in a JVM**: Reflection finds its provider
+  there through the linked program's module list ("No ReflectionProvider found"). The class files the Scala.js and
+  Scala Native compilers write besides their IR do run; `CdiPlatforms` builds the validator's class path from them and
+  the JVM variants of the libraries (E-C57).
+* **The module's own classes come from `fullClasspath` minus `externalDependencyClasspath`**: `exportedProducts` and
+  `internalDependencyClasspath` together held the module's JAR twice (E-C57). Resolving a library's JVM variant brings
+  the container's and the platforms' modules with it; filter them out of the result.
+* **Scala.js has no `TrieMap`, `Await`, threads or `Runtime` memory methods**, and `String.valueOf(())` is `undefined`
+  there (the suites' `attempt` renders `()` as on the JVM). Scala Native has `TrieMap`, `Await` and threads, but no
+  `Runtime.totalMemory`, and `GC.collect` is private: `System.gc()` and `GC.getUsedHeapSize()` (E-C56, E-C58).
+* **On Scala.js a group of checks that completes in a future keeps its place** only if the suite writes into segments;
+  a check that waits for an asynchronous observer in the same task never sees it (E-C54 F4, E-C56).
+* **sbt 2's `platform` key** takes `"jvm"`, `"sjs1"` and `"native0.5"` (`Platform.jvm`); an attributed class-path entry
+  carries its module in `Keys.moduleIDStr`, read with `Classpaths.moduleIdJsonKeyFormat.read`.
+* A Scala Native link of 1,000 beans in `releaseFast` takes about 18 s, `fullLinkJS` about 25 s (E-C58 F4); the
+  verification links the suites and the AP0 program for both platforms, which is most of its added time.
 
 ## 6. Working with the owner
 

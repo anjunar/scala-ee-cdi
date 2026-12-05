@@ -27,9 +27,11 @@ trait PaymentGateway:
 @Dependent @Premium class PremiumGateway extends PaymentGateway:
   def charge(amount: Int): String = "premium:" + amount
 
-/** Depends on a bean only the application provides (check 12): library validation must not report it. */
-@Dependent class Stamp(@Named("clock") clock: java.time.Clock):
-  def zone: String = clock.getZone.getId
+/** Depends on a bean only the application provides (check 12): library validation must not report it. Its type is a
+  * JDK class that Scala.js and Scala Native have too (phase C6 M1; `java.time.Clock` before, which they do not have).
+  */
+@Dependent class Stamp(@Named("node") id: java.util.UUID):
+  def node: String = id.toString
 
 /** The trace the checks print; both modules write to it. */
 object Trace:

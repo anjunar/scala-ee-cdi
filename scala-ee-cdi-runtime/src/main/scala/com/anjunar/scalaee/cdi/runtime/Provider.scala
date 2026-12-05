@@ -6,11 +6,14 @@ import com.anjunar.scalaee.cdi.context.Contexts
 import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
 import com.anjunar.scalaee.cdi.spi.*
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
+import com.anjunar.scalaee.reflection.annotation.reflect
 
-/** The runtime's provider for the API's seam (architecture document 12.2), registered in
-  * `META-INF/services/com.anjunar.scalaee.cdi.spi.CDIProvider`. `CDI.current` is the container started last that is
+/** The runtime's provider for the API's seam (architecture document 12.2, 13.3), registered in
+  * `META-INF/services/com.anjunar.scalaee.cdi.spi.CDIProvider` for the JVM and described for Reflection's discovery on
+  * Scala.js and Scala Native (`@reflect`, phase C6). `CDI.current` is the container started last that is
   * still running.
   */
+@reflect
 final class RuntimeCDIProvider extends CDIProvider:
   def getCDI: Option[CDI]                                  = RuntimeCDIProvider.current
   def newSeContainerInitializer(): SeContainerInitializer = SeContainerInitializerImpl()

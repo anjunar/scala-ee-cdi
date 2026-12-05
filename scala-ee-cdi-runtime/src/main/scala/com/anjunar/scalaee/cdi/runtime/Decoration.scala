@@ -1,7 +1,5 @@
 package com.anjunar.scalaee.cdi.runtime
 
-import scala.collection.concurrent.TrieMap
-
 import com.anjunar.scalaee.reflection.{Member, Method, Property, SymbolId, Type}
 import com.anjunar.scalaee.reflection.intercept.{Interceptor as ProxyInterceptor, InvocationContext as ProxyInvocation, ProxyHandler, ProxyShape}
 
@@ -48,7 +46,7 @@ private[runtime] final class Route(val index: Int, val member: Member)
   */
 private[runtime] final class Decorators(val infos: IndexedSeq[DecoratorInfo]):
 
-  private val routes = TrieMap.empty[(Int, String), Route]
+  private val routes = Platform.concurrentMap[(Int, String), Route]()
 
   private def key(m: Member): String = m match
     case p: Property[?, ?] => "def " + p.name

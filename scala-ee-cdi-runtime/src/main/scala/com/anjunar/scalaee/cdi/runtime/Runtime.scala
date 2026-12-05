@@ -1,7 +1,5 @@
 package com.anjunar.scalaee.cdi.runtime
 
-import java.util.concurrent.{ExecutorService, Executors}
-
 import scala.collection.mutable.ArrayBuffer
 import scala.concurrent.{ExecutionContext, Future}
 import scala.util.control.NonFatal
@@ -73,21 +71,20 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
 
   val beanManager: BeanManagerImpl = BeanManagerImpl(this)
 
-  // Asynchronous observers run on virtual threads unless the caller passes an ExecutionContext (8.3). The executor is
-  // created on the first asynchronous event, never while the bootstrap runs: a runtime prepared at image build time
-  // (Prepared) must hold no executor in the image heap.
-  @volatile private var asyncExecutor: Option[(ExecutorService, ExecutionContext)] = None
-  @volatile private var asyncClosed: Boolean                                        = false
+  // Asynchronous observers run on the platform's executor (Platform: virtual threads on the JVM, the event loop on
+  // Scala.js) unless the caller passes an ExecutionContext (8.3). The executor is created on the first asynchronous
+  // event, never while the bootstrap runs: a runtime prepared at image build time (Prepared) must hold no executor in
+  // the image heap.
+  @volatile private var asyncExecutor: Option[(ExecutionContext, () => Unit)] = None
+  @volatile private var asyncClosed: Boolean                                 = false
 
   private def defaultAsync: Option[ExecutionContext] =
     if mode == BootstrapMode.Validate then None
     else
       asyncExecutor.orElse(synchronized {
-        if asyncExecutor.isEmpty && !asyncClosed then
-          val executor = Executors.newVirtualThreadPerTaskExecutor()
-          asyncExecutor = Some((executor, ExecutionContext.fromExecutorService(executor)))
+        if asyncExecutor.isEmpty && !asyncClosed then asyncExecutor = Some(Platform.asyncExecutor())
         asyncExecutor
-      }).map(_._2)
+      }).map(_._1)
 
   def requireRun(what: String): Unit =
     if mode == BootstrapMode.Validate then
@@ -398,7 +395,7 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
             synchronized {
               asyncClosed = true
               asyncExecutor
-            }.foreach(_._1.shutdown())
+            }.foreach(_._2())
 
 private[runtime] object Runtime:
   val Noop: () => Unit           = () => ()

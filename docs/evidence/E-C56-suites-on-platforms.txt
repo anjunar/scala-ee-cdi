@@ -1,0 +1,114 @@
+E-C56, 2026-12-05, Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Scala.js 1.23.0 with
+Node.js v26, Scala Native 0.5.13 with LLVM from C:/Program Files/LLVM/bin (LLVM_BIN). Scala EE Reflection 1.0.0-SNAPSHOT
+from master ac44447 in the private Ivy home of E-C49; the owner's ~/.ivy2/local was left unchanged.
+
+What: phase C6, milestone M2 (architecture document 18.9): the conformance, negative and test-kit suites and
+scala-ee-cdi-testkit for Scala.js and Scala Native, their lines compared with the JVM's; normal scopes, interceptors and
+decorators through Reflection's generated proxies on both platforms (A-C11).
+
+== 1. The build ==
+build.sbt: testkitMatrix (id testkit; rows testkit, testkitJS, testkitNative) and testsMatrix (id tests; rows tests,
+testsJS, testsNative), both depending on apiMatrix and runtimeMatrix. The JVM rows keep their ids and settings (the test
+kit's jvmCompatibility, the suites' fixtureRun). The Scala.js row of the suites links with
+scalaJSUseMainModuleInitializer; the Scala.js and Scala Native rows of the test kit are not published yet (M4).
+The JVM and Scala Native rows of the suites add the source directory src/main/scalathreads (threadedChecks); the Scala.js
+row has its own sources in src/main/scalajs (section 3).
+
+== 2. Scala Native: the suites unchanged ==
+Before any change of the suites' sources, testsNative linked (nativeLink) and its executable gave the 270 lines of
+scala-ee-cdi-tests/expected.txt, identical to the JVM's, in 171 ms (wall clock of the process):
+  191 conformance lines (S), 73 negative lines (N), 5 test-kit lines (K), the summary (T)
+That covers on Scala Native what the AP0 program does not (E-C55 F4): @RequestScoped, @ApplicationScoped and
+@SessionScoped (the web SPI) through client proxies, S4 subclasses with self-invocation intercepted, S5 class proxies and
+trait proxies, @AroundInvoke interceptors and decorators, InterceptionFactory, the method invokers of S ch. 10, bean
+metadata, the container lifecycle events, Contexts.snapshot and Contexts.propagating on a second thread, two requests of
+one session on two threads, and every definition error and deployment problem of the negative suite, reported by the
+same bootstrap and validator. Threads, CountDownLatch, Executors and Await link and work there.
+
+== 3. Scala.js: the platform seam of the suites ==
+What did not link (fastLinkJS) or cannot work with one thread:
+  conformance/Fixtures.scala   an interceptor's context data in a TrieMap: now a ConcurrentHashMap seen as a
+                               concurrent.Map (asScala), which Scala.js has
+  groups A and B               asynchronous events, checked after Await.result on fireAsync's future
+  groups C to F                Executors.newSingleThreadExecutor, CountDownLatch, Thread and Await: the checks of 7.5 and
+                               7.6 that need a second thread
+The seam, in the suites' own sources (nothing of the runtime or the API changes):
+  ConformanceSuite             the results go into segments; laterIn(classes)(extensions)(body: SeContainer => Future[Unit])
+                               runs a deployment whose checks complete in a future and keeps their lines at its place in
+                               the output; run() returns Future[Seq[(Boolean, String)]]; groups A and B check in the
+                               continuation of fireAsync's future; groups C to F call ThreadChecks
+  Suite                        prints when the conformance suite's future completes, then the negative and test-kit
+                               suites; exit through TestPlatform
+  src/main/scalathreads        (JVM, Scala Native) TestPlatform: a later group is waited for at once (Await), so the
+                               order of execution is the one before; ThreadChecks: groups C to F, their code unchanged
+  src/main/scalajs             TestPlatform: later groups are queued and run one after the other by drain() after the
+                               synchronous checks; exit sets process.exitCode. ThreadChecks: single-threaded counterparts
+                               of groups C to F (below)
+  attempt(...)                 renders () as "()" on every platform: on Scala.js String.valueOf(()) is "undefined", as ()
+                               is JavaScript's undefined there; three checks compare that text (the first run on Node.js
+                               failed exactly these three, nothing else)
+The counterparts on Scala.js run their later tasks on an executor (Later) whose queue the check runs at a chosen point:
+the order of the event loop made explicit, so that the outcome is known in place. The container's behaviour is the
+JVM's; what differs is that no task runs on another thread, so the request and session bound on the one thread are seen
+by every task that runs while they are bound (13.3: one active request context at a time).
+  C (7.5, ADR-C14)       activate a request; a plain later task, a task on Contexts.propagating and one in
+                         Contexts.snapshot's run, all run while the request is active, see its instance; after
+                         deactivate a plain task and the snapshot fail with ContextNotActiveException
+                         JVM:   (shared-req,ContextNotActiveException,shared-req,shared-req,ContextNotActiveException,
+                                 ContextNotActiveException)
+                         JS:    (shared-req,shared-req,shared-req,shared-req,ContextNotActiveException,
+                                 ContextNotActiveException)
+  D (7.5, §6.5.3)        a client proxy of a @RequestScoped bean in later tasks: the active request's instance with
+                         Contexts.propagating and without it; ContextNotActiveException once the request ended
+                         JVM:   (hello m from #1,hello p from #1,ContextNotActiveException)
+                         JS:    (hello m from #1,hello p from #1,hello q from #1,ContextNotActiveException)
+  E (P §13.4.3.2, 7.6)   two overlapping requests of one session: on one thread request 1 runs within request 2 (the
+                         session counts running requests, so this is the same overlap); request 1 invalidates, the
+                         session lives until request 2 ends: the JVM's line, unchanged
+  F (7.5, 7.6)           the session carried into a later task by Contexts.propagating, the task running after the
+                         session's request ended; a plain task fails: the JVM's line, unchanged
+scala-ee-cdi-tests/expected-js.txt records the lines on Node.js: expected.txt with the lines of C and D replaced.
+
+== 4. The comparison ==
+  sbt --server -batch "tests/run" "testsNative/nativeLink" "testsJS/fastLinkJS"     (SBT_LOCAL_CACHE of its own)
+  tests/run                      270 lines identical to scala-ee-cdi-tests/expected.txt (the JVM unchanged by the seam)
+  scala-ee-cdi-tests.exe         exit 0, 270 lines identical to expected.txt, 176 ms
+  node .../main.js               exit 0, 270 lines identical to expected-js.txt, 421 ms; against expected.txt:
+                                   97c97   S 7.5, ADR-C14 ...      (C above)
+                                   106c106 S 7.5, §6.5.3 ...       (D above)
+  T summary conformance=191 failed=0 negative=73 failed=0 testkit=5 failed=0     on all three
+The times are the processes' wall clock, start included; no measurement (M4).
+A new step of scripts/verify-ap0.sh, "phase C6 suites", links testsNative and testsJS, runs both and compares their
+lines with expected.txt and expected-js.txt.
+
+== 5. Findings ==
+F1 A-C11 holds on Scala Native and on Scala.js: normal scopes, @AroundInvoke interceptors and decorators behave as on the
+   JVM through Reflection's generated proxies; every proxy check of the conformance suite gives the JVM's line on both.
+F2 Scala Native needed no change at all: threads, the per-thread context seam (ThreadLocal) and the session's request
+   counting behave as on the JVM.
+F3 On Scala.js the container's thread-bound contexts are bound on the one thread: a task that runs while a request is
+   active sees it, with or without Contexts.propagating. Contexts.propagating and Contexts.snapshot remain the way to
+   carry a context into a task that runs after it was unbound (a session after its request), and a destroyed context
+   stays inactive in them, as on the JVM.
+F4 The negative suite's 73 definition errors and deployment problems are reported identically on both platforms: the
+   bootstrap's validation runs there; cdiValidate for an application module on these platforms is M3's.
+F5 The suites' platform dependence is two small objects per platform kind (TestPlatform, ThreadChecks) and the Unit
+   rendering of attempt; the runtime and the API are unchanged by M2.
+
+== 6. The full verification ==
+  SBT_LOCAL_CACHE=<fresh> scripts/verify-ap0.sh --native      (Scala 3.9.0)      exit 0 in 696 s
+    checks 1 to 11 and 13                     82 lines as expected
+    check 14                                  summary classes=428 forbidden=0
+    check 15                                  byte-identical, 29 lines
+    RR-5 (Annotated)                          82 lines as expected
+    suites                                    T summary conformance=191 failed=0 negative=73 failed=0 testkit=5 failed=0
+    plugin                                    5 scripted tests passed; samples/hello: Hello, Scala EE CDI!
+    phase C1 platforms                        33 lines identical on the JVM, Node.js and natively
+    phase C6 platforms                        82 lines identical on the JVM, Node.js and natively
+    phase C6 suites (new)                     Scala Native: 270 lines as expected; Node.js: 270 lines as expected
+                                              (expected-js.txt)
+    API freeze                                7, 481 and 24 lines as recorded (no change of the public API)
+    native image                              82 lines identical to the JVM's
+    native image, bootstrapped at build time  82 lines identical to the JVM's (ADR-C18)
+    suites in a native image                  270 lines as expected
+The 108 s more than E-C55's 588 s are the new step (two links and two runs) and a fresh cache.

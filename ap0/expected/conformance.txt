@@ -8,7 +8,7 @@ C1 bean AsyncObservers types=[Any, AsyncObservers, Object] qualifiers=[@Default,
 C1 bean AuditLog types=[Any, AuditLog, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
 C1 bean Config types=[Any, AutoCloseable, Connection, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
 C1 bean Config types=[Any, CharSequence, Comparable[String], Constable, ConstantDesc, Object, String] qualifiers=[@Default, @Named(value="db"), @Qualifiers.Any] scope=Dependent name=db
-C1 bean Config types=[Any, Clock, InstantSource, Object] qualifiers=[@Default, @Named(value="clock"), @Qualifiers.Any] scope=Dependent name=clock
+C1 bean Config types=[Any, Comparable[UUID], Object, UUID] qualifiers=[@Default, @Named(value="node"), @Qualifiers.Any] scope=Dependent name=node
 C1 bean Config types=[Any, Config.type, Object] qualifiers=[@Default, @Qualifiers.Any] scope=Singleton
 C1 bean Config types=[Any, DatabaseUrl] qualifiers=[@Default, @Qualifiers.Any] scope=Dependent
 C1 bean EuWarehouse types=[Any, EuWarehouse, Object, Warehouse] qualifiers=[@Qualifiers.Any, @Region(code = Str(eu), note = Str(Frankfurt))] scope=Dependent
@@ -32,7 +32,7 @@ C2 opaque DatabaseUrl=jdbc:h2:mem:ap0
 C2 String beans=jdbc:h2:mem:ap0 (@Named(db) has @Default too, S §2.3.1; the opaque DatabaseUrl is not a String)
 C2 generic MemoryStore as Store[String]=memory
 C3 @Premium PaymentGateway=premium:3
-C3 @Named("clock") Clock zone=Z
+C3 @Named("node") UUID=00000000-0000-0000-0000-00000000000a
 C3 @Region(eu, note ignored)=eu
 C3 @Region(us)=us
 C3 @Region(asia) unsatisfied=true
@@ -42,7 +42,7 @@ C5 producer method made a connection to jdbc:h2:mem:ap0
 C4 constructor of OrderService: gateway, Instance and using clause injected, connection=jdbc:h2:mem:ap0
 C7 AuditLog created, injection point member=audit
 C4 initializer method after fields: audit set=true, events set=true
-C4 @PostConstruct after injection: stamp zone=Z
+C4 @PostConstruct after injection: stamp node=00000000-0000-0000-0000-00000000000a
 C8 same OrderService instance=true
 C4 secondary @Inject constructor=secondary:fast:1
 C9 place=premium:7
@@ -58,7 +58,7 @@ C9 Metrics(default priority) observed DomainEvent premium:7/premium amount=70
 C9 Metrics observed @Premium OrderPlaced premium:7/premium amount=70
 C9 conditional observer got late
 C9 async failed with ObserverException, suppressed=1
-C9 async observer ran on a virtual thread=true
+C9 async observer ran asynchronously=true
 C6 OrderRepository ambiguous=true unsatisfied=false
 C6 iteration=InMemoryOrders,JournalOrders
 C6 handles=InMemoryOrders,JournalOrders

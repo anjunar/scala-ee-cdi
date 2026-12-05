@@ -4,16 +4,18 @@ import com.anjunar.scalaee.cdi.se.SeContainerInitializer
 import com.anjunar.scalaee.reflection.Reflection
 
 /** The measurements of 17.5 over the generated module (project/SynthGen.scala): one cold bootstrap per process (run the
-  * program five times for the median), then warm bootstraps in the same process. One line per number, prefix `M`.
+  * program five times for the median), then warm bootstraps in the same process. One line per number, prefix `M`. The
+  * same program on the JVM, in a native image, on Node.js and with Scala Native (phase C6 M4); `SynthPlatform` measures
+  * the heap.
   */
 object Measure:
 
-  private def ms(nanos: Long): String = String.format(java.util.Locale.ROOT, "%.1f", nanos / 1e6)
+  // One decimal on every platform (String.format with a Locale is not portable to Scala.js).
+  private def oneDecimal(x: Double): String = BigDecimal(x).setScale(1, BigDecimal.RoundingMode.HALF_UP).toString
 
-  private def usedHeap(): Long =
-    val rt = java.lang.Runtime.getRuntime
-    System.gc()
-    rt.totalMemory() - rt.freeMemory()
+  private def ms(nanos: Long): String = oneDecimal(nanos / 1e6)
+
+  private def usedHeap(): Long = SynthPlatform.usedHeap()
 
   def main(args: Array[String]): Unit =
     val heapBefore = usedHeap()
@@ -46,7 +48,7 @@ object Measure:
     println("M bootstrap-cold-incl-registry-ms=" + ms(t2 - t0))
     println("M first-get-ms=" + ms(t3 - t2))
     println("M first-event-to-100-observers-ms=" + ms(t4 - t3))
-    println("M heap-after-bootstrap-mb=" + String.format(java.util.Locale.ROOT, "%.1f", (heapAfter - heapBefore) / 1048576.0))
+    println("M heap-after-bootstrap-mb=" + oneDecimal((heapAfter - heapBefore) / 1048576.0))
 
     // --warm <n>: more warm bootstraps, for sampling with Java Flight Recorder (E-C14); 10 by default.
     val rounds = args.sliding(2).collectFirst { case Array("--warm", n) => n.toInt }.getOrElse(10)

@@ -1151,7 +1151,7 @@ final class FixedContext(result: Any) extends InvocationContext:
   def parameters: Seq[Any]                                       = Seq.empty
   def proceed(): Any                                             = result
   def proceedWith(parameters: Seq[Any]): Any                     = result
-  val contextData: scala.collection.concurrent.Map[String, Any]  = scala.collection.concurrent.TrieMap.empty
+  val contextData: scala.collection.concurrent.Map[String, Any]  = scala.jdk.CollectionConverters.ConcurrentMapHasAsScala(new java.util.concurrent.ConcurrentHashMap[String, Any]()).asScala // TrieMap does not link on Scala.js
   def interceptorBindings: Set[com.anjunar.scalaee.reflection.Annotation] = Set.empty
 
 /** A decorator that receives its own metadata (S §16.4.2). */
