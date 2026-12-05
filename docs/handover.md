@@ -12,7 +12,7 @@ way. Where it repeats a rule, the rule's own document wins.
 
 | | |
 |---|---|
-| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04); the owner's decisions on Q-C11 and Q-C16 in `3dbea7c`. Part three of phase C5 (M10 to M14, E-C49 to E-C53) is committed in `44e69f4` (2026-12-05), after `3dbea7c`. Phase C6 (M1 to M4, E-C54 to E-C58) is in the working tree after `7fcde63`, not committed. Nothing is pushed: the owner pushes |
+| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04); the owner's decisions on Q-C11 and Q-C16 in `3dbea7c`. Part three of phase C5 (M10 to M14, E-C49 to E-C53) is committed in `44e69f4` (2026-12-05), after `3dbea7c`. Phase C6 (M1 to M4, E-C54 to E-C58) is committed in `8209343` (2026-12-05), after `7fcde63`. Nothing is pushed: the owner pushes |
 | Architecture document | Draft 0.36; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
@@ -27,8 +27,7 @@ way. Where it repeats a rule, the rule's own document wins.
 
 From the phase reports and the architecture document:
 
-0. **Since phase C6 (E-C54 to E-C58), first:** the commit of phase C6, which is in the working tree, when the owner
-   asks for it. **Since part three of phase C5 (E-C49 to E-C53):** the licence, Q-C17 (16.4), open with the working
+0. **Since part three of phase C5 (E-C49 to E-C53), first:** the licence, Q-C17 (16.4), open with the working
    assumption MIT (`LICENSE`, `ThisBuild / licenses`, the README's last line), the owner's before the release commit;
    then 1.0.0 by `docs/release.md`: Reflection 1.0.0 on Maven Central, this build moved to it, the release commit and
    the tag `v1.0.0`, `publishAllSigned` and `sonaUpload` with the owner's credentials and key. No session publishes,

@@ -166,12 +166,12 @@ RR-28, RR-30, RR-29 and RR-5 put to use (M12), the release preparation (M13: ver
 TASTy-MiMa, `docs/release.md`, `docs/compatibility.md`), the close (M14: the budgets of 17.6, the full verification with
 Scala 3.9.0 and 3.10.1, `docs/phase-c5/report-part-three.md`). Phase C5 is built.
 Phase C6 (18.9: M1 to M4, E-C54 to E-C58), the container on Scala.js and Scala Native, is built before 1.0.0 is
-released, without a change of the public API, and is in the working tree after `7fcde63`, not committed: the runtime
+released, without a change of the public API, and is committed in `8209343` (after `7fcde63`), not pushed: the runtime
 on both platforms (M1), the suites and the test kit there with normal scopes, interceptors and decorators through
 Reflection's generated proxies (M2), `cdiValidate` and `cdiReport` for modules on both platforms (M3: the validator in
 a forked JVM over the module's class files and the JVM variants of its libraries), the close (M4: the bootstrap of
 `ap0/synth` on Node.js and natively as a baseline, the platform rows of the runtime and the test kit published, the
 full verification with Scala 3.9.0 and 3.10.1, `docs/phase-c6/report.md`). The roadmap has no phase after C6. What
-remains is the owner's: the commit of phase C6, Q-C17 (the licence), the push with the first CI run on Linux, the
+remains is the owner's: Q-C17 (the licence), the push with the first CI run on Linux, the
 publication of Reflection, and the release of 1.0.0 by `docs/release.md`, after Reflection's 1.0.0 is on Maven
 Central (`docs/phase-c6/report.md`, section 5).

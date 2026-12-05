@@ -4,10 +4,10 @@
 |---|---|
 | Date | 2026-12-05 |
 | Phase | C6 of the roadmap (architecture document 18.1), working plan 18.9: milestones M1 to M4 |
-| Commits | None yet: the phase is in the working tree after `7fcde63` on `master`. Not committed, not pushed |
+| Commits | `8209343` on `master` (2026-12-05), after `7fcde63` (the record of phase C5's commit); the commit reference recorded after it. Not pushed |
 | Builds on | Scala EE Reflection 1.0.0-SNAPSHOT `ac44447`, its 1.0 freeze, with its api and runtime for `_sjs1_3` and `_native0.5_3`, published from a clone into a private Ivy home, as for phase C5. The owner's `~/.ivy2/local` was left unchanged |
 | Evidence | E-C54 to E-C58 (`docs/evidence/`), Appendix A of the architecture document |
-| Result | Phase C6 built as planned (18.9 [D]), before 1.0.0 is released and without a change of the public API. The container runs on Node.js (Scala.js) and natively (Scala Native) with the JVM's results. That covers the AP0 program, the conformance, negative and test-kit suites, and normal scopes, interceptors and decorators through Reflection's generated proxies. `cdiValidate` and `cdiReport` work for application modules on both platforms. The platform rows of the runtime and the test kit are published with the rest. The bootstrap of `ap0/synth` is measured on both platforms as a baseline. The full verification passes with Scala 3.9.0 and 3.10.1 on Windows; the Linux CI run waits for the owner's push. Open for the owner: the commit, the items of phase C5's report, section 5 (section 5 here) |
+| Result | Phase C6 built as planned (18.9 [D]), before 1.0.0 is released and without a change of the public API. The container runs on Node.js (Scala.js) and natively (Scala Native) with the JVM's results. That covers the AP0 program, the conformance, negative and test-kit suites, and normal scopes, interceptors and decorators through Reflection's generated proxies. `cdiValidate` and `cdiReport` work for application modules on both platforms. The platform rows of the runtime and the test kit are published with the rest. The bootstrap of `ap0/synth` is measured on both platforms as a baseline. The full verification passes with Scala 3.9.0 and 3.10.1 on Windows; the Linux CI run waits for the owner's push. Open for the owner: the push and the items of phase C5's report, section 5 (section 5 here) |
 
 ## 1. What phase C6 built
 
@@ -106,8 +106,8 @@ compatibility script did not yet list `testkitJS` and counted ten published JARs
 
 ## 5. Open items for the owner
 
-1. **The commit.** Phase C6 is in the working tree after `7fcde63`, not committed. The owner decides when it is
-   committed; it is ready.
+1. **Committed, not pushed.** Phase C6 is committed in `8209343` on `master`, after `7fcde63`; the owner pushes
+   (item 2).
 2. Unchanged from phase C5 (`docs/phase-c5/report-part-three.md`, section 5):
    * Q-C17, the licence, on the working assumption MIT.
    * The publication of Reflection `ac44447` or later into the local Ivy repository. Its platform rows (`_sjs1_3`,
@@ -125,6 +125,6 @@ compatibility script did not yet list `testkitJS` and counted ten published JARs
 
 Phase C6 is built: the container, its suites and its build integration run on the JVM, in native images, on Node.js
 and natively with Scala Native, verified on Windows. The roadmap (18.1) has no phase after C6. What remains is the
-owner's: the commit, Q-C17, the push with the first CI run on Linux, the publication of Reflection, and the release of
+owner's: Q-C17, the push with the first CI run on Linux, the publication of Reflection, and the release of
 1.0.0 by `docs/release.md`, which now carries the platforms. After 1.0, CDI 5.0's `@Reserve`, `@Eager` and
 `@AutoClose` may follow as additions (Q-C11), and parameter positions in diagnostics whenever Reflection records them.
