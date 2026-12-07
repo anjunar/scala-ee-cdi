@@ -1,0 +1,13 @@
+E-C59: Scala EE UI's XR-UI9, 2026-12-07 (approved by the owner).
+
+Setup: the plugin's dependency settings put scala-ee-cdi-runtime in Runtime on the JVM, as before, and in Compile on
+Scala.js and Scala Native (platform.value). The scripted test cdi/platforms gains checkLinked: the runtime is on
+`Compile / fullClasspath` of appJS and appNative, which the Scala.js and Scala Native linkers link.
+
+Command (PowerShell, LLVM_BIN set): sbt --server "sbtScalaEeCdi/scripted cdi/platforms"
+(scripted publishes the plugin and the container's artifacts to ~/.ivy2/local first; 1.0.0-SNAPSHOT)
+
+Output: [info] + cdi/platforms   (also cdi/basic passed in the first run)
+
+Finding: before, an application on Scala.js that links with fastLinkJS outside `run` (Scala EE UI's browser-tests,
+its UI5 report F2) found no CDIProvider and moved the dependency itself; it no longer needs to.

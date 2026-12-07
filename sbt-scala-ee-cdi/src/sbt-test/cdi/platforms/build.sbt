@@ -10,6 +10,7 @@ ThisBuild / version      := "0.1.0-SNAPSHOT"
 
 lazy val checkReport      = taskKey[Unit]("The deployment report lists the library's bean, found through its JVM variant.")
 lazy val checkUnsatisfied = taskKey[Unit]("The deployment report shows the unsatisfied dependency C201.")
+lazy val checkLinked      = taskKey[Unit]("XR-UI9: the container's runtime is on the compile class path, which the linker links.")
 lazy val checkClasspath   = taskKey[Unit]("The validator's class path holds greeting_3, not the platform variant, and no Scala.js or Scala Native library.")
 
 lazy val greeting = projectMatrix
@@ -33,6 +34,10 @@ lazy val app = projectMatrix
     checkUnsatisfied := {
       val lines = IO.readLines(cdiReport.value)
       if !lines.exists(_.startsWith("C201 error app.Doorman(bell)")) then sys.error("no C201 in the report:\n" + lines.mkString("\n"))
+    },
+    checkLinked := Def.uncached {
+      val names = (Compile / fullClasspath).value.map(_.data.id.split(Array('/', '\\')).last)
+      if !names.exists(_.startsWith("scala-ee-cdi-runtime")) then sys.error("no scala-ee-cdi-runtime on the compile class path: " + names.mkString(", "))
     },
     checkClasspath := Def.uncached {
       val names = cdiRuntimeClasspath.value.map(_.id.split(Array('/', '\\')).last)

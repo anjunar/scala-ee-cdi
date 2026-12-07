@@ -13,7 +13,8 @@ import com.anjunar.scalaee.reflection.sbt.ScalaEeReflectionPlugin
 
 /** Scala EE CDI's sbt plugin (architecture document 12.4), published as `com.anjunar:sbt-scala-ee-cdi`. Every module
   * that declares beans enables it; the module that assembles the application sets `cdiApplication := true` (Q-C3). It
-  * requires Reflection's plugin, adds `scala-ee-cdi-api` (compile) and `scala-ee-cdi-runtime` (run time), and resolves
+  * requires Reflection's plugin, adds `scala-ee-cdi-api` (compile) and `scala-ee-cdi-runtime` (run time on the JVM,
+  * compile on Scala.js and Scala Native, whose linkers read the compile class path: XR-UI9), and resolves
   * `scala-ee-cdi-validator` for the validation run in a configuration of its own.
   *
   * `cdiValidate` runs the validator in a forked JVM over the module's run-time class path (12.5, ADR-C03): the same
@@ -178,7 +179,9 @@ object ScalaEeCdiPlugin extends AutoPlugin:
     inConfig(Runtime)(sbt.internal.server.BuildServerProtocol.configSettings.filter(s => keys.contains(s.key.key)))
 
   /** The container of the plugin's version: api on the compile class path, runtime on the run-time class path, the
-    * validator in `CdiTool` (12.1).
+    * validator in `CdiTool` (12.1). On Scala.js and Scala Native the runtime goes on the compile class path: their
+    * linkers link `Compile`'s class path, and a program linked without it finds no `CDIProvider` (Scala EE UI's
+    * XR-UI9, its UI5 report F2).
     */
   private def dependencySettings: Seq[Setting[?]] = Seq(
     ivyConfigurations += CdiTool,
@@ -187,10 +190,11 @@ object ScalaEeCdiPlugin extends AutoPlugin:
     libraryDependencies ++= {
       if !cdiManagedDependencies.value then Nil
       else
-        val v = cdiVersion.value
+        val v       = cdiVersion.value
+        val runtime = PluginInfo.organization %% "scala-ee-cdi-runtime" % v
         Seq(
-          PluginInfo.organization %% "scala-ee-cdi-api"     % v,
-          PluginInfo.organization %% "scala-ee-cdi-runtime" % v % Runtime,
+          PluginInfo.organization %% "scala-ee-cdi-api" % v,
+          if platform.value == Platform.jvm then runtime % Runtime else runtime,
           // The validator runs on the JVM whatever the project's platform: `_3`, not `%%`.
           PluginInfo.organization % "scala-ee-cdi-validator_3" % v % CdiTool
         )

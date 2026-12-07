@@ -5,6 +5,9 @@
 > greetingJS/cdiValidate
 > greetingNative/cdiValidate
 # The application for Scala.js and Scala Native: validated in a forked JVM over its class files and greeting_3.
+# The container's runtime is linked: on the compile class path (XR-UI9).
+> appJS/checkLinked
+> appNative/checkLinked
 > appJS/checkClasspath
 > appNative/checkClasspath
 > appJS/cdiValidate

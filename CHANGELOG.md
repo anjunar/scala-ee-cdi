@@ -20,7 +20,8 @@ on the JVM and in native images without reachability metadata, and on Scala.js a
   method invokers (CDI 4.1 chapter 10), `Unmanaged`.
 * **Build integration:** the sbt plugin `sbt-scala-ee-cdi`: `cdiValidate` fails the build on definition errors and
   deployment problems, at the source position of the declaration (Reflection 1.0's positions), in the log and in IDEs
-  through sbt's build server; the deployment report.
+  through sbt's build server; the deployment report. On Scala.js and Scala Native the plugin puts the runtime on the
+  compile class path, which their linkers link.
 * **Native image:** no reachability metadata, no agent run; with an opt-in, the container's definitions are bootstrapped
   at image build time (0.4 ms for 1,000 beans).
 * **Testing:** `scala-ee-cdi-testkit`, a container per test with chosen beans, alternatives and mocks.
