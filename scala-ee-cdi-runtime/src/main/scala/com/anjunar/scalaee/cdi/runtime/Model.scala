@@ -582,6 +582,11 @@ private[runtime] abstract class ObserverBase(
   @volatile var conditional: Boolean                  = initialConditional
   @volatile var priority: Int                         = initialPriority
 
+  /** `during` of `@Observes`, or what a configurator set (S §9.4.5, 8.4): a phase other than `InProgress` waits for the
+    * transaction through `TransactionServices`.
+    */
+  @volatile var phase: TransactionPhase = TransactionPhase.InProgress
+
   /** Whether a configurator set the observed type; a synthetic observer needs it (S §11.5.3). */
   @volatile var observedTypeSet: Boolean = false
 
@@ -612,7 +617,7 @@ private[runtime] abstract class ObserverBase(
   final def beanClass: ClassDescriptor[?]       = beanClassOverride.getOrElse(declaring.beanClass)
   final def observedQualifiers: Set[Annotation] = qualifierAnnotations.toSet
   final def reception: Reception                = if conditional then Reception.IfExists else Reception.Always
-  final def transactionPhase: TransactionPhase  = TransactionPhase.InProgress
+  final def transactionPhase: TransactionPhase  = phase
   final def isAsync: Boolean                    = async
 
   override def toString: String = "observer " + id + "(" + observedType.show + ")"

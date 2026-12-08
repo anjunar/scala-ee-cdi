@@ -13,7 +13,7 @@ import com.anjunar.scalaee.cdi.context.{
   Initialized,
   RequestScoped
 }
-import com.anjunar.scalaee.cdi.event.{NotificationOptions, ObserverException, Shutdown, Startup}
+import com.anjunar.scalaee.cdi.event.{NotificationOptions, ObserverException, Shutdown, Startup, TransactionPhase}
 import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Instance, UnproxyableResolutionException, UnsatisfiedResolutionException}
 import com.anjunar.scalaee.cdi.se.SeContainer
 import com.anjunar.scalaee.cdi.spi.*
@@ -337,7 +337,50 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     val (eventTypes0, runtimeClass) = eventTypes(event, specified)
     val effective                   = eventKeys(keys)
     val metadata                    = EventMetadataImpl(eventQualifiers(keys, anns), ip, eventTypes0.head)
-    observerResolver.resolve(eventTypes0, effective, async = false, runtimeClass).foreach(_.notify(event, metadata))
+    val observers                   = observerResolver.resolve(eventTypes0, effective, async = false, runtimeClass)
+    // A transactional observer (S §9.4.5, 8.4) waits for the transaction that is active when the event is fired, asked
+    // once per event; without one it is notified with the others.
+    var transaction: Option[TransactionServices] = None
+    var asked                                    = false
+    observers.foreach { o =>
+      if o.phase == TransactionPhase.InProgress then o.notify(event, metadata)
+      else
+        if !asked then
+          asked = true
+          transaction = transactionServices().filter(_.isActive)
+        transaction match
+          case None => o.notify(event, metadata)
+          case Some(ts) =>
+            val phase = o.phase
+            ts.register(phase, () => notifyDeferred(o, phase, event, metadata))
+    }
+
+  /** A transactional observer's notification in its phase (S §9.4.5): in a request context, which is activated for it
+    * if none is active, as Weld does; its failure is caught and written to the standard error stream, and reaches neither
+    * the transaction nor the other observers (S §9.5).
+    */
+  private def notifyDeferred(o: ObserverBase, phase: TransactionPhase, event: Any, metadata: EventMetadata): Unit =
+    try withRequestContext(o.notify(event, metadata))
+    catch
+      case NonFatal(t) =>
+        System.err.println("[scala-ee-cdi] the transactional observer " + o.id + " (" + phase + ") failed, which is ignored (S §9.5): " + t)
+
+  // ---- transactional observers (8.4, ADR-C10)
+
+  /** The `TransactionServices` bean, resolved by the bootstrap where transactional observers exist (C209). */
+  @volatile var transactionServicesBean: Option[BeanImpl[?]] = None
+
+  /** Its contextual reference, created on the first event that has a transactional observer. */
+  @volatile private var transactionServicesReference: Option[TransactionServices] = None
+
+  private def transactionServices(): Option[TransactionServices] =
+    transactionServicesBean.map { b =>
+      transactionServicesReference.getOrElse {
+        val ts = reference(b, rootContext, emptyInjectionPoint(Sym.TransactionServicesType)).asInstanceOf[TransactionServices]
+        transactionServicesReference = Some(ts)
+        ts
+      }
+    }
 
   def fireAsync[U](event: U, specified: Type, keys: Set[QualifierKey], anns: Seq[Annotation], ip: Option[InjectionPoint], options: NotificationOptions): Future[U] =
     requireRun("Firing an event")

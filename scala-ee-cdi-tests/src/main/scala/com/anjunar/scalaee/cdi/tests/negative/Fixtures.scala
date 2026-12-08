@@ -3,7 +3,7 @@ package com.anjunar.scalaee.cdi.tests.negative
 import com.anjunar.scalaee.annotation.PostConstruct
 import com.anjunar.scalaee.cdi.context.{ApplicationScoped, Dependent, RequestScoped}
 import com.anjunar.scalaee.cdi.decorator.{Decorator, Delegate}
-import com.anjunar.scalaee.cdi.event.{Observes, Reception}
+import com.anjunar.scalaee.cdi.event.{Observes, Reception, TransactionPhase}
 import com.anjunar.scalaee.cdi.inject.*
 import com.anjunar.scalaee.annotation.Priority
 import com.anjunar.scalaee.cdi.interceptor.{AroundInvoke, Interceptor, InterceptorBinding, InvocationContext}
@@ -281,6 +281,26 @@ final class C131DelegateElsewhere(@Delegate inner: Decorable) extends Decorable:
 // C132: InterceptionFactory without a class or trait as its type argument (S §23.8)
 @Singleton object C132Wildcard:
   @Produces def make(factory: InterceptionFactory[?]): Decorable = DecorableImpl()
+
+// C133: an asynchronous observer made transactional by a configurator (S §9.4.5)
+final class C133AsyncTransactionalExtension extends Extension:
+  def on(@Observes event: AfterBeanDiscovery): Unit =
+    val _ = event
+      .addObserverMethod[String]()
+      .observedType(com.anjunar.scalaee.reflection.Reflection.typeOf[String])
+      .async(true)
+      .transactionPhase(TransactionPhase.AfterSuccess)
+      .notifyWith((_, _) => ())
+
+// C209: two TransactionServices beans where a transactional observer waits through one (S §9.4.5, 8.4)
+@Singleton class C209Observer:
+  def on(@Observes(during = TransactionPhase.AfterSuccess) s: String): Unit = ()
+@Singleton class C209One extends TransactionServices:
+  def isActive: Boolean                                          = false
+  def register(phase: TransactionPhase, notify: () => Unit): Unit = ()
+@Singleton class C209Two extends TransactionServices:
+  def isActive: Boolean                                          = false
+  def register(phase: TransactionPhase, notify: () => Unit): Unit = ()
 
 // C207: InterceptionFactory[T] where no module registered a proxy of T (9.6, RR-33)
 trait Unshaped:

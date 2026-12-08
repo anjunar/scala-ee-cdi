@@ -1,0 +1,125 @@
+E-C62: transactional observers through TransactionServices, 2026-12-08 (architecture draft 0.41; 8.4, 16.7; 1.1 on
+master).
+
+Setup: Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Node.js 26.4.0, LLVM
+23.1.6 (LLVM_BIN set), Git Bash, repository root. The request: A-C2 of the Anjunar stack plan
+(IdeaProjects/ANJUNAR-STACK-PLAN.md, approved by the owner on 2026-12-08), its design in Scala EE ORM's
+docs/uow/design.md 6.3 (the ORM's WP10 implements the SPI in scala-ee-orm-cdi).
+
+1. What was built
+-----------------
+
+  SPI       com.anjunar.scalaee.cdi.spi.TransactionServices, a @reflect trait: isActive: Boolean and
+            register(phase, notify: () => Unit). The integration that owns transactions declares one bean of that type,
+            in any scope. The bootstrap resolves it where an observer is transactional; more than one is the deployment
+            problem C209. Its reference is created on the first event that has a transactional observer.
+  Firing    For each synchronous event the notifier asks isActive once, at the first transactional observer it reaches.
+            In an active transaction each transactional observer (during other than InProgress) is registered with its
+            phase, in the observers' order (S §9.5.2), and the others are notified as before; otherwise every observer
+            is notified at once, in that order (S §9.4.5: "If no transaction is in progress when the event is fired,
+            they are notified at the same time as other observers").
+  Deferred  A deferred notification runs in a request context, activated for it if none is active, as Weld's
+            DeferredEventNotification does. Its failure is caught and written to the standard error stream; it reaches
+            neither the transaction nor the other observers (S §9.5). A transactional observer notified at once,
+            without a transaction, fails as any observer does (8.2).
+  Metadata  ObserverMethod.transactionPhase reports the declared phase (S §23.1.3); the new
+            ObserverMethodConfigurator.transactionPhase(phase) sets it (S §23.6.3.2). A configurator that makes an
+            asynchronous observer transactional is the definition error C133.
+
+The public API, `sbt "apiListing/run write"`, scala-ee-cdi-api/api.txt (scala-ee-annotation and scala-ee-cdi-testkit
+unchanged), four lines added, none removed:
+
+  trait com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  +  abstract def transactionPhase(phase: com.anjunar.scalaee.cdi.event.TransactionPhase): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  +@com.anjunar.scalaee.reflection.annotation.reflect trait com.anjunar.scalaee.cdi.spi.TransactionServices
+  +  abstract def isActive: scala.Boolean
+  +  abstract def register(phase: com.anjunar.scalaee.cdi.event.TransactionPhase, notify: () => scala.Unit): scala.Unit
+
+ObserverMethodConfigurator gains an abstract member. It is implemented by the runtime only: an extension receives it
+from AfterBeanDiscovery.addObserverMethod and never implements it (a search of scala-ee-*/**/src for "extends
+ObserverMethodConfigurator": the runtime's one class). The compatibility check against 1.0.0 (section 3) reports it.
+
+2. The conformance checks (scala-ee-cdi-tests)
+-----------------------------------------------
+
+Nine checks in ConformanceSuite, after the event checks, with a test transaction manager (conformance/Fixtures.scala,
+`Transactions`: one transaction at a time, its registrations run in their order, BeforeCompletion first and only on a
+commit, then those of the outcome and of AfterCompletion) and an extension that records the phases ProcessObserverMethod
+reports and adds a synthetic AfterSuccess observer. Two negative cases, C133 and C209. 196 conformance checks before,
+205 after; 73 negative cases before, 75 after. expected.txt and expected-js.txt gain the same eleven lines:
+
+  S §9.4.5 ok without TransactionServices every transactional observer is notified at once, by priority: Vector(before completion: 1, after success: 1, after failure: 1, after completion: 1, in progress: 1)
+  S §11.5.12, §23.1.3 ok ProcessObserverMethod reports each observer's phase, a synthetic one's as configured: AfterCompletion,AfterFailure,AfterSuccess,AfterSuccess,AfterSuccess,BeforeCompletion,InProgress
+  S §9.4.5 ok no active transaction: every observer at once, by priority: Vector(before completion: 2, after success: 2, synthetic after success: 2, after failure: 2, after completion: 2, in progress: 2)
+  S §9.4.5 ok an active transaction: each transactional observer registered by priority, the others notified: Vector(registered BeforeCompletion, registered AfterSuccess, registered AfterSuccess, registered AfterSuccess, registered AfterFailure, registered AfterCompletion, in progress: 3)
+  S §9.4.5 ok a commit: BeforeCompletion, then AfterSuccess and AfterCompletion: Vector(before completion: 3, after success: 3, synthetic after success: 3, after completion: 3)
+  S §9.4.5 ok a rollback: AfterFailure and AfterCompletion: Vector(after failure: 4, after completion: 4)
+  S §9.5 ok a transactional observer's failure is caught: the commit completes, the other observers are notified: ((),Vector(before completion: 5, after success: 5, synthetic after success: 5, after completion: 5))
+  S §9.4.5, 8.2 ok without a transaction it is notified at once, and its failure propagates as any observer's: IllegalStateException
+  S §9.4.5 ok a deferred notification runs in a request context, activated for it if none is active: Vector(registered AfterSuccess, request-scoped after success: 7)
+  N C133 ok asynchronous observer made transactional by a configurator (S §9.4.5) bootstrap=[C133] validate=[C133] subject=com.anjunar.scalaee.cdi.tests.negative.C133AsyncTransactionalExtension.addObserverMethod[0]
+  N C209 ok two TransactionServices beans and a transactional observer (S §9.4.5, 8.4) bootstrap=[C209] validate=[C209] subject=TransactionServices
+
+What they show: (1) without a TransactionServices bean every transactional observer is notified at once, by priority;
+(2) ProcessObserverMethod reports each declared phase and the configured one of a synthetic observer; (3) with the bean
+but no active transaction, every observer at once; (4) in an active transaction each transactional observer is
+registered by priority and only the InProgress observer is notified; (5) the commit runs BeforeCompletion, then
+AfterSuccess (the synthetic one in its priority's place) and AfterCompletion; (6) the rollback AfterFailure and
+AfterCompletion; (7) a transactional observer that throws during the commit is caught, the commit completes and the
+other observers are notified; (8) the same observer without a transaction is notified at once and its exception
+propagates to the firer; (9) a request-scoped transactional observer is notified in a request context activated for
+the deferred notification.
+
+3. The full verification
+------------------------
+
+  scripts/verify-ap0.sh --native        (Scala 3.9.0; 34 min 2 s, on the efficiency cores only)
+
+  == compile every module
+  == checks 1 to 11 and 13: the conformance program on the JVM
+     82 lines as expected
+  == check 11: the broken application's bootstrap
+  == check 12: build-time validation
+  == check 14: forbidden-API scan
+  summary classes=433 forbidden=0
+  == check 15: the deployment report, twice
+     byte-identical, 29 lines
+  == phase C5 RR-5: the conformance program with reflectionScope Annotated (18.8 M12)
+     82 lines as expected, only annotated classes described
+  == phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)
+     T summary conformance=205 failed=0 negative=75 failed=0 testkit=5 failed=0
+  == phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)
+     6 scripted tests passed
+     samples/hello: Hello, Scala EE CDI!
+  == phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)
+     33 lines identical on the JVM, Node.js and natively
+  == phase C6 platforms: the AP0 program with the container on the JVM, Node.js and Scala Native (18.9 M1)
+     82 lines identical on the JVM, Node.js and natively
+     the deployment reports on Scala.js and Scala Native equal the JVM's, 29 lines
+  == phase C6 suites: the test suites on Scala Native and on Node.js (18.9 M2)
+     Scala Native: 286 lines as expected; Node.js: 286 lines as expected (expected-js.txt)
+  == phase C5 API freeze: the public API equals the recorded listings (18.8 M7)
+     scala-ee-annotation: 7 lines as recorded
+     scala-ee-cdi-api: 494 lines as recorded
+     scala-ee-cdi-testkit: 24 lines as recorded
+  == native image of the conformance program (no metadata file)
+     82 lines identical to the JVM's
+  == native image of the conformance program, its container bootstrapped at image build time (ADR-C18)
+     82 lines identical to the JVM's (bootstrapped at image build time)
+  == check 14: agent trace of the JVM run
+  == native image of the test suites
+     286 lines as expected
+  verify-ap0: every check passed (with the native image)
+  verify exit 0
+
+The run with Scala 3.10.1 and the compatibility check against 1.0.0 follow after the commit (the ORM's WP10 waits for
+it) and are added below.
+
+Findings
+--------
+
+* Transactional observers are an addition: nothing of the API was removed or changed, and every check of the
+  verification before them passes unchanged with the nine new ones and the two negative cases, on the JVM, in native
+  images, on Node.js and on Scala Native.
+* Without a TransactionServices bean the container behaves as 1.0 did, now by the specification's rule rather than by
+  ignoring the phase; a deployment that has one bean defers. Scala EE ORM's CDI module provides the bean (its WP10).

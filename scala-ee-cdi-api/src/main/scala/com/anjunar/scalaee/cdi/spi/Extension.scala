@@ -296,6 +296,12 @@ trait ObserverMethodConfigurator[T]:
   def async(value: Boolean): ObserverMethodConfigurator[T]
   def reception(reception: Reception): ObserverMethodConfigurator[T]
 
+  /** When the observer is notified (S §9.4.5, 8.4): through [[TransactionServices]] for a phase other than
+    * `InProgress`. An asynchronous observer cannot be transactional (C133). Added in 1.1: the container implements
+    * this trait, an application does not.
+    */
+  def transactionPhase(phase: TransactionPhase): ObserverMethodConfigurator[T]
+
   /** What a notification does: a Scala function, called with the event and its metadata. */
   def notifyWith(callback: (T, EventMetadata) => Unit): ObserverMethodConfigurator[T]
 

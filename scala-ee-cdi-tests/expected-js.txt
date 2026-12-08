@@ -37,6 +37,15 @@ S §9.3 ok a qualified event reaches observers of a subset of its qualifiers: Ve
 S §9.5.1 ok an asynchronous observer: Vector(async: 3)
 S §9.4.4 ok a conditional observer without an instance is not notified: Vector()
 S §9.4.4 ok and is notified once its instance exists: Vector(conditional receiver created, conditional: 2)
+S §9.4.5 ok without TransactionServices every transactional observer is notified at once, by priority: Vector(before completion: 1, after success: 1, after failure: 1, after completion: 1, in progress: 1)
+S §11.5.12, §23.1.3 ok ProcessObserverMethod reports each observer's phase, a synthetic one's as configured: AfterCompletion,AfterFailure,AfterSuccess,AfterSuccess,AfterSuccess,BeforeCompletion,InProgress
+S §9.4.5 ok no active transaction: every observer at once, by priority: Vector(before completion: 2, after success: 2, synthetic after success: 2, after failure: 2, after completion: 2, in progress: 2)
+S §9.4.5 ok an active transaction: each transactional observer registered by priority, the others notified: Vector(registered BeforeCompletion, registered AfterSuccess, registered AfterSuccess, registered AfterSuccess, registered AfterFailure, registered AfterCompletion, in progress: 3)
+S §9.4.5 ok a commit: BeforeCompletion, then AfterSuccess and AfterCompletion: Vector(before completion: 3, after success: 3, synthetic after success: 3, after completion: 3)
+S §9.4.5 ok a rollback: AfterFailure and AfterCompletion: Vector(after failure: 4, after completion: 4)
+S §9.5 ok a transactional observer's failure is caught: the commit completes, the other observers are notified: ((),Vector(before completion: 5, after success: 5, synthetic after success: 5, after completion: 5))
+S §9.4.5, 8.2 ok without a transaction it is notified at once, and its failure propagates as any observer's: IllegalStateException
+S §9.4.5 ok a deferred notification runs in a request context, activated for it if none is active: Vector(registered AfterSuccess, request-scoped after success: 7)
 S Interceptors 2.2 §2.4, §2.6 ok @AroundConstruct around the constructor, then @PostConstruct of the interceptor before the target's: Vector(around construct: target before=false, constructor=true, target constructed, around construct: target after=true, interceptor @PostConstruct, member=init, target @PostConstruct)
 S Interceptors 2.2 §2.6 ok @PreDestroy of the interceptor before the target's: Vector(interceptor @PreDestroy, target @PreDestroy)
 S §7.2, Interceptors 2.2 §5 ok an observer call is intercepted: interceptors by priority, shared contextData, proceedWith: Vector(first around on(1 argument(s)), bindings=Invoked, second around on, contextData=first, observed ABC)
@@ -234,6 +243,7 @@ N C131 ok abstract decorator (ADR-C09) bootstrap=[C131] validate=[C131] subject=
 N C131 ok @Delegate on a method parameter, outside the bean constructor (9.4) bootstrap=[C131] validate=[C131] subject=com.anjunar.scalaee.cdi.tests.negative.C131DelegateElsewhere
 N C132 ok InterceptionFactory injected into a bean constructor (S §23.8) bootstrap=[C132] validate=[C132] subject=com.anjunar.scalaee.cdi.tests.negative.C132Constructor(factory)
 N C132 ok InterceptionFactory with a wildcard as its type argument (S §23.8) bootstrap=[C132] validate=[C132] subject=com.anjunar.scalaee.cdi.tests.negative.C132Wildcard.make(factory)
+N C133 ok asynchronous observer made transactional by a configurator (S §9.4.5) bootstrap=[C133] validate=[C133] subject=com.anjunar.scalaee.cdi.tests.negative.C133AsyncTransactionalExtension.addObserverMethod[0]
 N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validate=[C191] subject=com.anjunar.scalaee.cdi.tests.NegativeSuite$$anon$1
 N C192 ok lifecycle observer that injects something else than BeanManager (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192InjectingExtension.on(text)
 N C192 ok lifecycle observer that throws (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ThrowingExtension.on
@@ -262,6 +272,7 @@ N C208 ok invoker whose target bean is an interceptor (S §10.1) bootstrap=[C208
 N C208 ok instance lookup through a client proxy that implements no declaration of the method (10.6) bootstrap=[C208] validate=[C208] subject=com.anjunar.scalaee.cdi.tests.negative.C208Hidden.hidden
 N C201 ok invoker argument lookup without a bean (S §10.3.1) bootstrap=[C201] validate=[C201] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.needs(missing)
 N C202 ok invoker argument lookup with two beans (S §10.3.1) bootstrap=[C202] validate=[C202] subject=com.anjunar.scalaee.cdi.tests.negative.C208Target.picks(wheel)
+N C209 ok two TransactionServices beans and a transactional observer (S §9.4.5, 8.4) bootstrap=[C209] validate=[C209] subject=TransactionServices
 N C299 ok deployment problem added by an extension (S §11.5.4) bootstrap=[C299] validate=[C299] subject=com.anjunar.scalaee.cdi.tests.negative.C299Extension
 N C301 ok CDI annotation on a trait, warning (4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301AnnotatedTrait
 N C301 ok interceptor binding on a trait method, warning (Q-C9, 4.8) bootstrap=started validate=[C301] subject=com.anjunar.scalaee.cdi.tests.negative.C301TraitMethodBinding.run
@@ -272,4 +283,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=196 failed=0 negative=73 failed=0 testkit=5 failed=0
+T summary conformance=205 failed=0 negative=75 failed=0 testkit=5 failed=0

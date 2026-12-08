@@ -43,7 +43,8 @@ import com.anjunar.scalaee.cdi.spi.{
   Extension,
   InjectionPoint,
   ProcessAnnotatedType,
-  ProcessBean
+  ProcessBean,
+  TransactionServices
 }
 import com.anjunar.scalaee.reflection.{Reflection, SymbolId, Type}
 
@@ -159,6 +160,8 @@ private[runtime] object Sym:
   val ShutdownType: Type = Reflection.typeOf[Shutdown]
   /** The payload type of the session context's lifecycle events (7.6). */
   val SessionStateType: Type = Reflection.typeOf[SessionState]
+  /** The SPI of transactional observers (8.4). */
+  val TransactionServicesType: Type = Reflection.typeOf[TransactionServices]
 
   // ---- Scala and Java types
   val AnyType: Type    = Type.Class(Type.AnySymbol)

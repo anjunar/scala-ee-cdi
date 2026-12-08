@@ -4,7 +4,7 @@ import scala.annotation.StaticAnnotation
 import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
 
-import com.anjunar.scalaee.cdi.event.Reception
+import com.anjunar.scalaee.cdi.event.{Reception, TransactionPhase}
 import com.anjunar.scalaee.cdi.inject.Instance
 import com.anjunar.scalaee.cdi.spi.*
 import com.anjunar.scalaee.reflection.{Annotation, ClassDescriptor, Executable, Member, Parameter, SymbolId, Type, TypeToken}
@@ -551,6 +551,10 @@ private[runtime] final class ObserverMethodConfiguratorImpl[T](o: ObserverBase, 
 
   def reception(reception: Reception): ObserverMethodConfigurator[T] =
     o.conditional = reception == Reception.IfExists
+    this
+
+  def transactionPhase(phase: TransactionPhase): ObserverMethodConfigurator[T] =
+    o.phase = phase
     this
 
   def notifyWith(callback: (T, EventMetadata) => Unit): ObserverMethodConfigurator[T] =

@@ -213,6 +213,55 @@ object ConformanceSuite:
       check("§9.4.4", "and is notified once its instance exists", Log.take(), Vector("conditional receiver created", "conditional: 2"))
     }
 
+    // Transactional observers through TransactionServices (8.4, ADR-C10; 1.1).
+    deploy("TxObservers", "PaidFires")() { c =>
+      c.select[PaidFires].get.event.fire(Paid(1))
+      check("§9.4.5", "without TransactionServices every transactional observer is notified at once, by priority", Log.take(),
+        Vector("before completion: 1", "after success: 1", "after failure: 1", "after completion: 1", "in progress: 1"))
+    }
+
+    val txPhases = TxPhases()
+    deploy("TxObservers", "PaidFires", "Transactions")(txPhases) { c =>
+      check("§11.5.12, §23.1.3", "ProcessObserverMethod reports each observer's phase, a synthetic one's as configured",
+        txPhases.seen.sorted.mkString(","), "AfterCompletion,AfterFailure,AfterSuccess,AfterSuccess,AfterSuccess,BeforeCompletion,InProgress")
+      val paid = c.select[PaidFires].get.event
+      val tx   = c.select[Transactions].get
+      paid.fire(Paid(2))
+      check("§9.4.5", "no active transaction: every observer at once, by priority", Log.take(),
+        Vector("before completion: 2", "after success: 2", "synthetic after success: 2", "after failure: 2", "after completion: 2", "in progress: 2"))
+      tx.begin()
+      paid.fire(Paid(3))
+      check("§9.4.5", "an active transaction: each transactional observer registered by priority, the others notified", Log.take(),
+        Vector("registered BeforeCompletion", "registered AfterSuccess", "registered AfterSuccess", "registered AfterSuccess",
+          "registered AfterFailure", "registered AfterCompletion", "in progress: 3"))
+      tx.commit()
+      check("§9.4.5", "a commit: BeforeCompletion, then AfterSuccess and AfterCompletion", Log.take(),
+        Vector("before completion: 3", "after success: 3", "synthetic after success: 3", "after completion: 3"))
+      tx.begin()
+      paid.fire(Paid(4))
+      Log.take()
+      tx.rollback()
+      check("§9.4.5", "a rollback: AfterFailure and AfterCompletion", Log.take(), Vector("after failure: 4", "after completion: 4"))
+      tx.begin()
+      paid.fire(Paid(5, fail = true))
+      Log.take()
+      check("§9.5", "a transactional observer's failure is caught: the commit completes, the other observers are notified",
+        (attempt(tx.commit()), Log.take()),
+        ("()", Vector("before completion: 5", "after success: 5", "synthetic after success: 5", "after completion: 5")))
+      check("§9.4.5, 8.2", "without a transaction it is notified at once, and its failure propagates as any observer's",
+        attempt(paid.fire(Paid(6, fail = true))), "IllegalStateException")
+      Log.take()
+    }
+
+    deploy("TxRequestObserver", "PaidFires", "Transactions")() { c =>
+      val tx = c.select[Transactions].get
+      tx.begin()
+      c.select[PaidFires].get.event.fire(Paid(7))
+      tx.commit()
+      check("§9.4.5", "a deferred notification runs in a request context, activated for it if none is active", Log.take(),
+        Vector("registered AfterSuccess", "request-scoped after success: 7"))
+    }
+
     deploy("LifecycleTarget", "LifecycleInterceptor", "Engine")() { c =>
       val t = c.select[LifecycleTarget].get
       check("Interceptors 2.2 §2.4, §2.6", "@AroundConstruct around the constructor, then @PostConstruct of the interceptor before the target's",

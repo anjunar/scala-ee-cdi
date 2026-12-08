@@ -21,7 +21,7 @@ import com.anjunar.scalaee.cdi.context.{
   SessionState
 }
 import com.anjunar.scalaee.cdi.decorator.{Decorator, Delegate}
-import com.anjunar.scalaee.cdi.event.{Event, Observes, ObservesAsync, Reception, Shutdown, Startup}
+import com.anjunar.scalaee.cdi.event.{Event, Observes, ObservesAsync, Reception, Shutdown, Startup, TransactionPhase}
 import com.anjunar.scalaee.cdi.inject.*
 import com.anjunar.scalaee.cdi.interceptor.{AroundConstruct, AroundInvoke, Interceptor, InterceptorBinding, InvocationContext, Nonbinding}
 import com.anjunar.scalaee.cdi.spi.*
@@ -164,6 +164,57 @@ final case class Placed(n: Int) extends DomainEvent
   def on(@Observes(notifyObserver = Reception.IfExists) e: Placed): Unit = Log.add("conditional: " + e.n)
 
 @Dependent class Fires(val event: Event[Placed])
+
+// ---- S §9.4.5 transactional observers through TransactionServices (8.4, 1.1) ------------------------------------------
+
+final case class Paid(n: Int, fail: Boolean = false)
+
+/** A transaction manager for the tests: one transaction at a time; its registrations run in their order, those of
+  * `BeforeCompletion` first and only on a commit, then those of the outcome and of `AfterCompletion`.
+  */
+@Singleton class Transactions extends TransactionServices:
+  private var open       = false
+  private val registered = ArrayBuffer.empty[(TransactionPhase, () => Unit)]
+  def begin(): Unit      = open = true
+  def isActive: Boolean  = open
+  def register(phase: TransactionPhase, notify: () => Unit): Unit =
+    Log.add("registered " + phase)
+    registered += ((phase, notify))
+  def commit(): Unit   = complete(TransactionPhase.AfterSuccess)
+  def rollback(): Unit = complete(TransactionPhase.AfterFailure)
+  private def complete(outcome: TransactionPhase): Unit =
+    val all = registered.toVector
+    registered.clear()
+    if outcome == TransactionPhase.AfterSuccess then all.filter(_._1 == TransactionPhase.BeforeCompletion).foreach(_._2())
+    open = false
+    all.filter(r => r._1 == outcome || r._1 == TransactionPhase.AfterCompletion).foreach(_._2())
+
+@Singleton class TxObservers:
+  def before(@Observes(during = TransactionPhase.BeforeCompletion) @Priority(10) e: Paid): Unit = Log.add("before completion: " + e.n)
+  def failing(@Observes(during = TransactionPhase.AfterSuccess) @Priority(15) e: Paid): Unit =
+    if e.fail then throw IllegalStateException("failing observer")
+  def success(@Observes(during = TransactionPhase.AfterSuccess) @Priority(20) e: Paid): Unit = Log.add("after success: " + e.n)
+  def failure(@Observes(during = TransactionPhase.AfterFailure) @Priority(30) e: Paid): Unit = Log.add("after failure: " + e.n)
+  def completion(@Observes(during = TransactionPhase.AfterCompletion) @Priority(40) e: Paid): Unit =
+    Log.add("after completion: " + e.n)
+  def now(@Observes @Priority(50) e: Paid): Unit = Log.add("in progress: " + e.n)
+
+/** Its instance exists only in a request context, which nothing activates around the commit of the tests. */
+@RequestScoped class TxRequestObserver:
+  def on(@Observes(during = TransactionPhase.AfterSuccess) e: Paid): Unit = Log.add("request-scoped after success: " + e.n)
+
+@Dependent class PaidFires(val event: Event[Paid])
+
+/** The phases `ProcessObserverMethod` reports, and a synthetic transactional observer (S §11.5.12, §23.6.3.2). */
+final class TxPhases extends Extension:
+  val seen = ArrayBuffer.empty[String]
+  def pom(@Observes e: ProcessObserverMethod[Paid, ?]): Unit = seen += e.observerMethod.transactionPhase.toString
+  def abd(@Observes e: AfterBeanDiscovery): Unit =
+    e.addObserverMethod[Paid]()
+      .observedType(Reflection.typeOf[Paid])
+      .priority(25)
+      .transactionPhase(TransactionPhase.AfterSuccess)
+      .notifyWith((p, _) => Log.add("synthetic after success: " + p.n))
 
 // ---- S §11 extensions, §25 SE -----------------------------------------------------------------------------------------
 

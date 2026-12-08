@@ -6,6 +6,7 @@ import scala.util.control.NonFatal
 
 import com.anjunar.scalaee.cdi.context.{ActivateRequestContext, NormalScope}
 import com.anjunar.scalaee.cdi.decorator.Decorator
+import com.anjunar.scalaee.cdi.event.TransactionPhase
 import com.anjunar.scalaee.cdi.inject.{Scope, Stereotype}
 import com.anjunar.scalaee.cdi.interceptor.{Interceptor, InterceptorBinding}
 import com.anjunar.scalaee.cdi.spi.*
@@ -388,6 +389,8 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
           problems.error(Codes.ConditionalDependent, o.id, "a conditional observer (Reception.IfExists) cannot belong to a @Dependent bean (S §9.4.4)")
         if types.containsUnsupported(o.observedType) then
           problems.error(Codes.Undecidable, o.id, unsupportedObserved(o.observedType))
+        if o.async && o.phase != TransactionPhase.InProgress then
+          problems.error(Codes.TransactionalAsync, o.id, "an asynchronous observer cannot be transactional (S §9.4.5)")
       !event.vetoed
     }
 
@@ -399,6 +402,9 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       ok = false
     if o.replacement.isEmpty then
       problems.error(Codes.ExtensionDefinition, o.id, "a synthetic observer method needs notifyWith (S §11.5.3)")
+      ok = false
+    if o.async && o.phase != TransactionPhase.InProgress then
+      problems.error(Codes.TransactionalAsync, o.id, "an asynchronous observer cannot be transactional (S §9.4.5)")
       ok = false
     if ok && types.containsUnsupported(o.observedType) then
       problems.error(Codes.Undecidable, o.id, unsupportedObserved(o.observedType))
@@ -1297,6 +1303,9 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
         case AnnotationValue.EnumCase(_, name) => name == "IfExists"
         case _                                 => false
       }
+      val phase = annotation.values.get("during") match
+        case Some(AnnotationValue.EnumCase(_, name)) => TransactionPhase.values.find(_.toString == name).getOrElse(TransactionPhase.InProgress)
+        case _                                       => TransactionPhase.InProgress
       val priority   = v.find(m, event, Sym.Priority).flatMap(Meta.intValue(_, "value")).getOrElse(Sym.DefaultObserverPriority)
       val qualifiers = v.of(m, event).filter(meta.isQualifier)
       val keys       = qualifiers.map(a => meta.key(a)).toSet
@@ -1332,6 +1341,7 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       else
         val o = ObserverImpl(rt, declaring, m, event.tpe, keys, qualifiers, async, conditional, priority, parameters, event.runtimeClass)
         o.withAnnotations = withAnnotations.toSeq.flatMap(classesOf)
+        o.phase = phase
         Some(o)
 
   // ---- synthetic beans (10.3)
@@ -1573,6 +1583,26 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     for i <- invokers; ip <- i.lookups.flatten do resolveTarget(ip, None)
     if level == Level.Deployment then invokers.filter(_.instanceLookup).foreach(referenceType)
     if level == Level.Deployment then cycles(beans)
+    if observers.exists(_.phase != TransactionPhase.InProgress) then transactionServices()
+
+  /** The `TransactionServices` bean through which transactional observers wait (8.4): without one they are notified at
+    * once; more than one is a deployment problem (C209).
+    */
+  private def transactionServices(): Unit =
+    val subject = "TransactionServices"
+    rt.resolver.resolve(Sym.TransactionServicesType, Set(QualifierKey.Default)) match
+      case Resolution.Resolved(b) => rt.transactionServicesBean = Some(b)
+      case Resolution.Unsatisfied => ()
+      case Resolution.Ambiguous(bs) =>
+        if level == Level.Deployment then
+          problems.error(
+            Codes.TransactionServicesAmbiguous,
+            subject,
+            "transactional observers wait through at most one TransactionServices bean, found " + bs.size + ": " +
+              bs.map(_.toString).mkString(", ") + "; select one with @Alternative @Priority (S §9.4.5, 8.4)"
+          )
+      case Resolution.Undecidable(reasons) =>
+        if level == Level.Deployment then problems.error(Codes.Undecidable, subject, "not decidable: " + reasons.mkString("; "))
 
   private def builtInArgument(ip: InjectionPointImpl, what: String)(found: Type => Target): Unit =
     ip.tpe.typeArguments.headOption match

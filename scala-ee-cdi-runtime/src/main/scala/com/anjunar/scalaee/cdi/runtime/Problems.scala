@@ -41,6 +41,7 @@ private[runtime] object Codes:
   final val InjectionPointVariable  = "C130" // S §5.2.3: an injection point whose type is a type variable
   final val DecoratorDefinition     = "C131" // S §20.1, §20.1.1, §20.1.3: one @Delegate constructor parameter of a trait type that implements every decorated type, decorated types, @Dependent, no producers or observers
   final val InterceptionFactoryUse  = "C132" // S §23.8: InterceptionFactory injected elsewhere than into a producer method parameter, or without a class or trait as its type argument
+  final val TransactionalAsync      = "C133" // S §9.4.5: an asynchronous observer that a configurator made transactional
   // C190 (a feature of a later phase: normal scopes) is retired since phase C2 M2 and not reused.
   final val ExtensionInstance       = "C191" // 10.1
   final val ExtensionObserver       = "C192" // S §11.5
@@ -54,6 +55,7 @@ private[runtime] object Codes:
   final val NotDecoratable          = "C206" // S §20.3, 9.4: a decorated bean Reflection cannot proxy, or a decorated method its intercepted subclass cannot override
   final val NoProductProxy          = "C207" // S §23.8, 9.6: InterceptionFactory[T] where no registered proxy implements T (RR-33)
   final val InvalidInvoker          = "C208" // S §10.1, §22.1, 10.6: an invoker whose target method or target bean is not valid
+  final val TransactionServicesAmbiguous = "C209" // S §9.4.5, 8.4: more than one TransactionServices bean where transactional observers exist
   final val ExtensionDeployment     = "C299" // added by an extension
   // warnings
   final val TraitAnnotation         = "C301" // 4.8: CDI ignores type-level annotations on traits

@@ -420,6 +420,7 @@ trait com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
   abstract def priority(priority: scala.Int): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
   abstract def qualifiers(qualifiers: scala.annotation.StaticAnnotation*): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
   abstract def reception(reception: com.anjunar.scalaee.cdi.event.Reception): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
+  abstract def transactionPhase(phase: com.anjunar.scalaee.cdi.event.TransactionPhase): com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator[T]
 trait com.anjunar.scalaee.cdi.spi.ProcessAnnotatedType[X]
   abstract def annotatedType: com.anjunar.scalaee.cdi.spi.AnnotatedType[X]
   abstract def configureAnnotatedType(): com.anjunar.scalaee.cdi.spi.AnnotatedTypeConfigurator[X]
@@ -476,6 +477,9 @@ enum com.anjunar.scalaee.cdi.spi.Severity extends scala.reflect.Enum
   case Error
   case Info
   case Warning
+@com.anjunar.scalaee.reflection.annotation.reflect trait com.anjunar.scalaee.cdi.spi.TransactionServices
+  abstract def isActive: scala.Boolean
+  abstract def register(phase: com.anjunar.scalaee.cdi.event.TransactionPhase, notify: () => scala.Unit): scala.Unit
 final class com.anjunar.scalaee.cdi.spi.Unmanaged[T]
   def newInstance(): com.anjunar.scalaee.cdi.spi.Unmanaged.UnmanagedInstance[T]
   def this(beanManager: com.anjunar.scalaee.cdi.spi.BeanManager, descriptor: com.anjunar.scalaee.reflection.ClassDescriptor[T])

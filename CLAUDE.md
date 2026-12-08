@@ -7,7 +7,7 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-08): architecture draft 0.40, the family's requests of 16.7 built (`Contexts.unbound`, `Contexts.capturing`,
+State (2026-12-08): `master` is 1.1.0-SNAPSHOT, `1.0.x` the 1.0 line. Architecture draft 0.41: transactional observers for 1.1 through the SPI `TransactionServices`, which the owner of transactions (the ORM) declares as one bean (8.4, ADR-C10, A-C2 of the stack plan, C133, C209, E-C62). Draft 0.40: the family's requests of 16.7 built (`Contexts.unbound`, `Contexts.capturing`,
 `SessionContextController.enter` with `SessionRequest`, `attach`; E-C61, decided by the owner, E-C7); AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
 decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,

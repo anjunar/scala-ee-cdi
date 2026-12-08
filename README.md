@@ -30,7 +30,10 @@ follows Scala EE Reflection's 1.0.0 on Maven Central ([docs/release.md](docs/rel
   for the normal scopes; custom scopes from extensions; `RequestContextController`, `@ActivateRequestContext`, and the
   propagation of the request and session contexts to other threads and `Future`s (`Contexts`).
 * **Events:** `Event[T]`, synchronous and asynchronous observers (`Future`, a Scala `ExecutionContext`), ordering by
-  `@Priority`, `Startup` and `Shutdown`, the context lifecycle events.
+  `@Priority`, `Startup` and `Shutdown`, the context lifecycle events. Transactional observers
+  (`@Observes(during = TransactionPhase.AfterSuccess)`) wait for the transaction from 1.1, through the SPI
+  `TransactionServices` that the owner of transactions implements (Scala EE ORM's CDI module); without it they are
+  notified at once.
 * **Interception:** interceptors (`@AroundInvoke`, `@AroundConstruct`, lifecycle callbacks), decorators,
   `InterceptionFactory`.
 * **Programmatic access:** `Instance[T]` with `select` and handles, `InjectionPoint`, `CDI.current`, `Unmanaged`, and
