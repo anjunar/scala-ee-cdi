@@ -168,6 +168,27 @@ lazy val app = project
 `cdiStrict := true` turns warnings into errors; `sbt cdiReport` writes the deployment report: every bean with its
 types, qualifiers and scope, what each injection point resolves to, the observers, interceptors, decorators and proxies.
 
+## Contexts in asynchronous code
+
+A request or session context is active on the thread that activated it, and nowhere else. `Contexts.snapshot()`
+captures the contexts active now, and `snapshot.run { … }` makes them active for its body and restores the thread's
+previous state afterwards. `Contexts.propagating(ec)` wraps an execution context so that every task captures a snapshot
+**when it is submitted** and runs inside it.
+
+When that happens matters for a `Future`'s callbacks. A callback registered on a completed future is submitted at once,
+by the code that registers it, and gets that code's contexts. A callback registered on a pending future is submitted
+when the future completes, by the code that completes it: it runs with the completing code's contexts, which in a
+server may be another request's. To give a callback the contexts of the code that registers it, take the snapshot
+there:
+
+```scala
+val request = Contexts.snapshot()
+pending.map(result => request.run(render(result)))
+```
+
+A context destroyed before the callback runs is inactive inside it, and a client proxy called there raises
+`ContextNotActiveException`.
+
 ## Tests
 
 The test kit comes as a dependency of the tests:
@@ -291,6 +312,12 @@ too, which a cross-built library has. What differs from the JVM:
   returned; a program sees their outcome in the future `fireAsync` returns. A task that runs while a request context is
   active sees it, since one thread has one active request context at a time; `Contexts.propagating` and
   `Contexts.snapshot` carry a request or session into a task that runs after it was unbound.
+* A request whose work spans several event-loop turns stays bound to the thread after the turn that activated it, so
+  the next turn, which may belong to another request, would see it. A platform that serves interleaved requests on
+  Node.js therefore runs the first turn of each request inside a snapshot taken while no context was active (an empty
+  snapshot), which restores that empty state when the turn ends, and every later turn of the request inside the
+  request's own snapshot. Scala EE Servlet and Scala EE UI's server render do so; an application that carries a
+  request across turns itself does the same.
 * Scala Native has threads and behaves as the JVM; the default executor of asynchronous observers is a pool of daemon
   threads instead of virtual threads.
 * Normal scopes, interceptors and decorators work through the same generated proxies as on the JVM.

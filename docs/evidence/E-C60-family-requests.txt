@@ -1,0 +1,31 @@
+E-C60: the requests of the family's other members, 2026-12-08 (architecture draft 0.39, section 16.7).
+
+Setup: the family's architecture documents read at their state of 2026-12-08 for every request addressed to this
+container (ids XR-*). Where each is stated:
+
+  XR-S1, XR-S2, XR-S4   scala-ee-servlet/docs/ARCHITECTURE.md 17.4 (draft 0.12); reproductions in its S0
+                        (docs/s0/report.md, exp5-*), the two session gaps of XR-S2 documented in docs/s5/report.md
+  XR-RS2                scala-ee-jax-rs/docs/ARCHITECTURE.md 12.3 and 17.4 (C55, C58; RS0 experiment 3,
+                        docs/rs0/exp3.md); "proposed by RS0 and not sent"
+  XR-UI2, XR-UI6, XR-UI9  scala-ee-ui/docs/ARCHITECTURE.md 21.4 (draft 0.11); XR-UI6 from its U0 part two (F18)
+  XR-J3, XR-PP3, XR-RS4 the JSON mapper, the Property Policy and JAX-RS: "none"
+
+What draft 0.39 wrote, documentation only (no signature changed; scala-ee-cdi-api/api.txt unchanged):
+
+  XR-UI6 and XR-RS2 (1)  README "Contexts in asynchronous code" (new section): propagating captures when a task is
+                         submitted; a Future submits a callback at registration if complete, else at completion from
+                         the completing code; take Contexts.snapshot() at registration for the registrant's contexts.
+                         README "Scala.js and Scala Native": a request spanning several turns stays bound after the
+                         turn that activated it unless that turn runs inside an empty snapshot.
+                         Scaladoc of Contexts.propagating; architecture 7.5.
+  XR-S4                  Scaladoc of SessionState.id and architecture 7.6: the id is the one the session began with
+                         and does not follow Servlet's changeSessionId; the platform finds the state by its own
+                         bookkeeping (scala-ee-servlet's servlet-cdi/ServletCdi.scala keys the states by the HTTP
+                         session's id and re-keys them in sessionIdChanged), so nothing needs the state's id to follow.
+
+Behaviour behind the documentation (not re-measured here): the completer's contexts in a callback on a pending future
+were observed by JAX-RS's RS0 experiment 3 (C55: "B's callback saw A's bean") and by Scala EE UI's U0 (F18); the
+empty snapshot on Scala.js by Scala EE Servlet's S0 (E-S9, A-S5 there).
+
+Open for the owner (additions to the public API, so api.txt would change): Contexts.unbound (XR-S1), a capturing
+execution context (XR-RS2 (1)), the session half of XR-S2. After 1.0: XR-UI2 (Android).

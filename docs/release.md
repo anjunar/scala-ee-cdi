@@ -11,7 +11,8 @@ of the project has published, uploaded or tagged anything.
 | Version `1.0.0-SNAPSHOT`, one version for every artifact and the plugin, until the release commit sets `1.0.0` | `version.sbt` |
 | POM metadata: description, home page, SCM (`https://github.com/anjunar/scala-ee-cdi`), developer (`anjunar`, the repository's `git config user.name`, no e-mail address), licence, `versionScheme := "early-semver"` | `build.sbt`, `ThisBuild / ...` |
 | Signing: `sbt-pgp` 2.4.0 (`publishSigned`) | `project/plugins.sbt` |
-| Central Portal: `publishTo` is sbt's `localStaging` for releases and Central's snapshot repository for snapshots; sbt 2's `sonaUpload` and `sonaRelease` upload the staged bundle | `build.sbt` |
+| Central Portal: `publishTo` is sbt's `localStaging` for releases and Central's snapshot repository for snapshots | `build.sbt` |
+| The upload: zips `target/sona-staging`, uploads it to the Central Portal API, waits for its state; refuses snapshots and a checkout other than the clean tag `v<version>`. The same script as the family's other members (2026-12-08); sbt 2's `sonaUpload` and `sonaRelease` remain an alternative | `scripts/publish-central.ps1`, ported from Scala EE Validation |
 | The published artifacts and one command for all of them: `publishAllLocal`, `publishAllSigned` | `publishedProjects` in `build.sbt`: annotation, API, runtime and test kit for the JVM, Scala.js and Scala Native, validator, plugin |
 | The compatibility baselines (1.0.0) and their check | `project/compatibility-baselines.txt`, `scripts/verify-compatibility.sh`, [compatibility.md](compatibility.md) |
 
@@ -23,7 +24,10 @@ of the project has published, uploaded or tagged anything.
 2. **The namespace.** `com.anjunar` in the Central Portal, as for Scala EE Reflection: registered and verified once for
    both.
 3. **Credentials and a signing key**, as for Scala EE Reflection: a user token of the Central Portal as
-   `SONATYPE_USERNAME` and `SONATYPE_PASSWORD` (never committed), and a GPG key whose public part is on a key server.
+   `SONATYPE_CENTRAL_USERNAME` and `SONATYPE_CENTRAL_PASSWORD`, or the lines `user=...` and `password=...` of
+   `~/.sbt/sonatype_central_credentials`, which `scripts/publish-central.ps1` reads (sbt's `sonaUpload` reads
+   `SONATYPE_USERNAME` and `SONATYPE_PASSWORD` instead); never committed. And a GPG key whose public part is on a key
+   server.
 
 ## 3. Before the release: Scala EE Reflection 1.0.0 on Maven Central
 
@@ -51,20 +55,27 @@ Reflection's tag `v1.0.0`. The owner publishes the Scala EE family to Maven Cent
 4. The next commit sets `version.sbt` to the next snapshot, `1.0.1-SNAPSHOT` (or `1.1.0-SNAPSHOT`), and the sample's
    fallback with it.
 
-**Publishing** (the owner): check out the tag `v1.0.0`, then
+**Publishing** (the owner), from PowerShell and a clean checkout of the tag, as for the family's other members:
 
 ```powershell
-sbt --server -batch clean publishAllSigned
+git checkout v1.0.0
+```
+
+```powershell
+sbt --server -batch "clean; publishAllSigned"
 ```
 
 The bundle is in sbt's local staging directory (`target/sona-staging`): every artifact with `.jar`, `-sources.jar`,
 `-javadoc.jar`, `.pom` and an `.asc` per file; the POM with licence, SCM and developer. Then
 
 ```powershell
-sbt --server -batch sonaUpload
+pwsh -File scripts/publish-central.ps1 -SkipPublishSigned -PublishingType USER_MANAGED
 ```
 
-uploads it for a manual release in the Portal's web interface (`sonaRelease` releases it at once). Afterwards:
+uploads it as the deployment `com.anjunar:scala-ee-cdi:1.0.0`, waits until the Portal has validated it, and leaves the
+release to the Portal's web interface. Central may stay in PUBLISHING longer than the script polls; a timeout is not a
+failed release, so check the deployment's state and never upload twice. sbt's own `sonaUpload` (`sonaRelease`
+releases at once) does the same with `SONATYPE_USERNAME` and `SONATYPE_PASSWORD`. Afterwards:
 
 1. When the artifacts are on Maven Central (up to an hour), check them as a user would: copy `samples/hello` into an
    empty directory and run `sbt -Dplugin.version=1.0.0 run` there with an empty Coursier cache.

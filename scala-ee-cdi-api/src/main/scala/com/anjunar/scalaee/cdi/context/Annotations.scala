@@ -91,7 +91,10 @@ trait RequestContextController:
   */
 trait SessionState:
 
-  /** The id the platform gave the session when it began it. */
+  /** The id the platform gave the session when it began it. It stays that id when the platform later changes the HTTP
+    * session's id (Servlet's `changeSessionId`): the platform finds the state by its own bookkeeping, which follows the
+    * change, so the id here names the session for its observers and diagnostics only.
+    */
   def id: String
 
   /** `false` once the session's context has been destroyed. */
@@ -146,6 +149,12 @@ object Contexts:
 
   /** Wraps `ec` so each submitted task captures [[snapshot]] on the submitting thread and runs inside `snapshot.run`,
     * propagating active contexts into `Future` callbacks (7.5).
+    *
+    * The snapshot is taken when a task is submitted, not when `propagating` is called. A `Future` submits a callback
+    * when it is registered on a completed future, and otherwise when the future completes, from the code that completes
+    * it: a callback registered on a pending future runs with the completing code's contexts, which in a server may be
+    * another request's. To run a callback with the contexts of the code that registers it, take a [[snapshot]] there
+    * and run the callback inside it.
     */
   def propagating(ec: ExecutionContext): ExecutionContext = new Propagating(ec)
 
