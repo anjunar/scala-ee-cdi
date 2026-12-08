@@ -133,8 +133,9 @@ scala-ee-cdi/
 * **sbt** from Git Bash: `sbt --server -batch "<command>" ...`, always with a private action cache
   (`export SBT_LOCAL_CACHE=<a fresh directory in the scratchpad>`): sbt 2 replays cached results, failures included,
   and a fresh cache is what makes a verification trustworthy.
-* **Reflection from Maven Central** since 2026-12-08 (1.0.1) on `1.0.x`: no private Ivy home is needed. `master` (1.1)
-  consumes Reflection 1.1.0-SNAPSHOT from `~/.ivy2/local` since the same day (F-C4-2), until Reflection 1.1.0 is released. Until then Reflection came
+* **Reflection from Maven Central** since 2026-12-08 (1.0.1, the release 1.0.0): no private Ivy home is needed. `1.0.x`
+  consumes Reflection 1.0.2-SNAPSHOT for C134's R117 (E-C63), `master` (1.1) Reflection 1.1.0-SNAPSHOT since the same day
+  (F-C4-2), both from `~/.ivy2/local` until they are released; `1.0.x` is merged into `master` (E-C68). Until then Reflection came
   **from a private Ivy home**: every sbt call got
   `export SBT_OPTS="-Xmx4g -Xss4M -Dsbt.ivy.home=<scratchpad>/ivy-10"`; `build.sbt` passes `sbt.ivy.home` on to the scripted
   builds. To recreate it: clone Reflection with `git clone --no-hardlinks` into the scratchpad, check out `ac44447` and run

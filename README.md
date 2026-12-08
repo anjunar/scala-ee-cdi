@@ -340,8 +340,11 @@ every difference with the decision behind it, and the measurements against Weld 
   `jakarta.*` annotations are not read.
 * There is no `beans.xml`: beans are found in Reflection's registry, and interceptors, decorators and alternatives are
   enabled by `@Priority`.
-* A normal-scoped class is proxied as a class only where Reflection proves that constructing it has no effects;
-  otherwise it is injected through its traits, as final and case classes always are (Q-C14).
+* A normal-scoped class is proxied as a class only where Reflection proves that constructing it has no effects and
+  every member a caller can reach is a `def`; otherwise it is injected through its traits, as final and case classes
+  always are (Q-C14). An `@Inject var` or a `val` with a logger rules the class proxy out: inject through the
+  constructor, `class Orders @Inject() (repository: Repository)`, and keep loggers in a `private lazy val` or the
+  companion object ([the shapes and the ways out](docs/differences-from-weld.md#which-normal-scoped-classes-get-a-class-proxy)).
 * A call of an intercepted bean on itself (`this.m()`) is intercepted where its interception proxy is a generated
   subclass, as in Quarkus ArC, not as in Weld (Q-C15).
 * The deployment is validated in the build; the API has `Option` where CDI has `null`, and `Future` where it has

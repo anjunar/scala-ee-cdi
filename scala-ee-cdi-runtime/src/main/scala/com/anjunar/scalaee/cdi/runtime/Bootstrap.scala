@@ -1727,8 +1727,10 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
                     "; inject a trait it implements: it is decorated or intercepted through a proxy over its traits, so its " +
                       "client proxy is one too (S §3.10, 9.1, 9.4)"
                   case _ =>
+                    // F-AS20: the shapes that rule a class proxy out most often are an @Inject var and a logger in a val.
                     "; inject a trait it implements, make it @Singleton, or keep its construction inert and its public members " +
-                      "defs (S §3.10, 7.2)"
+                      "defs: take its dependencies through the constructor (`class A(b: B)`) instead of an @Inject var, " +
+                      "and keep a logger in a lazy val or the companion object (S §3.10, 7.2)"
                 problems.error(
                   Codes.Unproxyable,
                   ip.subject,

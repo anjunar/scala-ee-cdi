@@ -251,6 +251,28 @@ trait Orders:
 Here `Orders` is a legal injection point and `JpaOrders` is not (`C205`). Which form each bean got is in `cdiReport`
 (`class proxy [..]`, `trait proxy [..]`, `no client proxy: <reason>`; §7.2).
 
+#### Which normal-scoped classes get a class proxy
+
+A client proxy of a class is a generated subclass that overrides every member a caller can reach and is created with
+placeholder arguments, so the class body runs once more on it. Reflection therefore makes one only where it proves
+that body inert and every member a caller can reach is a `def` it can override (§7.2, Q-C14; Reflection's R138 names
+the reason). Weld has no such rule: its proxy subclass skips the constructor. The shapes a normal-scoped bean takes
+most often, injected by its class (measured on CDI 1.0.0 with Reflection 1.0.1 and on Weld 6.0.4, the Anjunar stack's
+audit F-AS20, 2026-12-08):
+
+| Shape | Class proxy | Instead |
+|---|---|---|
+| `class Orders(repository: Repository)`, or `class Orders @Inject() (repository: Repository)` | Yes | — |
+| `@Inject var repository: Repository = uninitialized` | No: a concrete `var` cannot be delegated (D3); `C205` where the class is injected by its class | Constructor injection, as above |
+| `private val log = Logger.getLogger(...)` | No: construction is not inert (D4) | `private lazy val log`, or the logger in the companion object |
+| `@Inject private var repository` with `derives PrivateAccess` | Yes, from Reflection 1.0.2; with 1.0.1 the module does not compile (its F-AS22) | Constructor injection |
+| `@Inject private var repository` or `protected` without `PrivateAccess` | Not injected: the member is not described, so the container cannot see it. From Reflection 1.0.2 its generator warns (R117), and `cdiValidate` reports `C134` | `derives PrivateAccess`, a public `var`, or constructor injection |
+
+Constructor injection is the shape that works everywhere: it keeps the class body free of injected state, needs no
+`PrivateAccess`, and Weld accepts it too, with relaxed construction (Weld SE turns it on by itself; Weld Servlet needs
+`org.jboss.weld.construction.relaxed=true`). The other ways out of `C205` stay: inject a trait the class implements, or
+make the bean `@Singleton`.
+
 Synthetic beans and beans of a scope an extension declares have no annotation that requests a proxy. Register their
 shapes with `cdiProxyShapes` (§10.1, §10.3, §12.4, ADR-C15). A missing shape is a build error, never a silent
 fallback.

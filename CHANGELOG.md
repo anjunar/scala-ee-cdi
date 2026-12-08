@@ -36,6 +36,23 @@ signature: observers of an inactive scope, `CDI.current` with several containers
   only CDI's plugin generates with Reflection 1.1. Among other things, an annotation written through a secondary
   constructor, such as Scala EE ORM's `@Column("x")` beside a widened primary constructor, now has its typed instance.
   Until Reflection 1.1.0 is released, `master` consumes Reflection 1.1.0-SNAPSHOT from the local Ivy repository.
+## 1.0.1 (not yet released)
+
+A patch release on Scala EE Reflection 1.0.2. No change of the API (`api.txt` as in 1.0.0).
+
+* **C134, a CDI annotation on a member nobody sees** (the Anjunar stack's F-AS23). `@Inject private var dep` (or
+  `protected`, or `@PostConstruct`, `@Produces` and the other member annotations) in a class without
+  `derives PrivateAccess` is not described by Reflection, so the container never injected it and said nothing: `dep`
+  stayed `null` at run time. Reflection 1.0.2 warns about such a member (its R117), and `cdiValidate` now reports it as
+  the definition error C134, naming the fix: `derives PrivateAccess`, a public member, or constructor injection. The
+  plugin passes the generator's diagnostics file to the validator (its new option `--reflection-diagnostics`); the
+  container at run time cannot know of such a member.
+* **Normal-scoped classes and constructor injection** (F-AS20). The README and `docs/differences-from-weld.md` (3.8,
+  "Which normal-scoped classes get a class proxy") show which shapes of a normal-scoped class get a class proxy and
+  that constructor injection, `class Orders @Inject() (repository: Repository)`, is the one that works everywhere;
+  C205's message says so too.
+* **The release notes of 1.0.0 claimed transactional observers.** 1.0 accepts `@Observes(during = ...)` but notifies
+  every observer at once; transactional observers come with 1.1. Corrected below.
 
 ## 1.0.0 (2026-12-08)
 

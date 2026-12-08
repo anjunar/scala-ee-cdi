@@ -63,6 +63,13 @@ object ScalaEeCdiPlugin extends AutoPlugin:
   /** The validator's exit code and lines: the cached part of `cdiValidate`. */
   private val cdiValidation = taskKey[(Int, Vector[String])]("The validator's exit code and lines, cached on the content of the run-time class path.")
 
+  /** Reflection's diagnostics file for the module and its warnings R117 (Reflection 1.0.2, F-AS23): members with a framework
+    * annotation that Reflection does not describe. The validator reports those with a CDI annotation as C134; the lines
+    * are an input of the cached validation, the file its argument.
+    */
+  private val cdiReflectionFindings =
+    taskKey[(String, Vector[String])]("Reflection's diagnostics file of the module and its R117 lines, for the validator's C134.")
+
   /** Reflection's generator option for the skeletons of classes that occur only in signatures (RR-8, Refl. Q-7): the
     * supertypes of a producer's result type are bean types (4.2, 5.3). Passed until Reflection's 6a-T makes it the
     * default (E-C30 F1); a build that enables only Reflection's plugin, as this build's suites do, adds these settings.
@@ -100,6 +107,13 @@ object ScalaEeCdiPlugin extends AutoPlugin:
           streams.value.log
         )
     },
+    cdiReflectionFindings := Def.uncached {
+      import ScalaEeReflectionPlugin.autoImport.{Reflect, reflectionDiagnosticsOutput, reflectionModuleId, reflectionOutputs}
+      val _    = (Reflect / reflectionOutputs).value // the diagnostics directory, restored from the archive on a cache hit
+      val file = (Reflect / reflectionDiagnosticsOutput).value / ((Reflect / reflectionModuleId).value + ".txt")
+      val r117 = if file.isFile then IO.readLines(file).filter(_.matches("^(warning|error) R117 .*")).toVector else Vector.empty
+      (file.getAbsolutePath, r117)
+    },
     // The forked run is cached and never fails; cdiValidate logs and publishes its lines on every run, also on a cache
     // hit, and fails afterwards, so that a client of sbt's build server gets the problems again (12.4, E-C37).
     cdiValidation := {
@@ -112,7 +126,8 @@ object ScalaEeCdiPlugin extends AutoPlugin:
       val validator   = cdiValidatorClasspath.value
       if validator.isEmpty then
         sys.error("cdiValidatorClasspath is empty: with cdiManagedDependencies := false the build must point it at scala-ee-cdi-validator")
-      val args          = Vector("--level", if application then "application" else "library") ++ (if strict then Vector("--strict") else Vector.empty)
+      val args          = Vector("--level", if application then "application" else "library") ++ (if strict then Vector("--strict") else Vector.empty) ++
+        reflectionArgs(cdiReflectionFindings.value)
       val t0            = System.nanoTime()
       val (code, lines) = CdiValidatorRunner.run((classpath ++ validator).map(c.toPath).distinct, args)
       val ms            = (System.nanoTime() - t0) / 1000000
@@ -141,7 +156,7 @@ object ScalaEeCdiPlugin extends AutoPlugin:
     cdiReport := Def.uncached {
       val s          = streams.value
       val c          = fileConverter.value
-      val args       = Vector("--level", if cdiApplication.value then "application" else "library", "--report")
+      val args       = Vector("--level", if cdiApplication.value then "application" else "library", "--report") ++ reflectionArgs(cdiReflectionFindings.value)
       val (_, lines) = CdiValidatorRunner.run((cdiRuntimeClasspath.value ++ cdiValidatorClasspath.value).map(c.toPath).distinct, args)
       val out        = target.value / "cdi-report.txt"
       // The timing of the summary line is left out: the report is compared byte for byte (17.4 check 15, E-C14).
@@ -204,6 +219,10 @@ object ScalaEeCdiPlugin extends AutoPlugin:
       else Classpaths.managedJars(CdiTool, classpathTypes.value, update.value, fileConverter.value).map(_.data).toVector
     }
   )
+
+  /** The validator's argument for Reflection's R117 lines (C134), when there are any. */
+  private def reflectionArgs(findings: (String, Vector[String])): Vector[String] =
+    if findings._2.isEmpty then Vector.empty else Vector("--reflection-diagnostics", findings._1)
 
   /** `cdiValidate` for an application module whose `cdiValidateOn` names `task`; nothing otherwise. */
   private def validateBefore(task: String): Def.Initialize[Task[Unit]] = Def.taskDyn {

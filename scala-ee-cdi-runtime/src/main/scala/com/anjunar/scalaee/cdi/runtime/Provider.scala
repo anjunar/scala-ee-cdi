@@ -109,6 +109,14 @@ private[runtime] final class SeContainerInitializerImpl extends SeContainerIniti
 /** What a validation bootstrap found. */
 final case class ValidationResult(diagnostics: Seq[Diagnostic], beans: Seq[String])
 
+/** A member that carries a CDI annotation and that Reflection does not describe (F-AS23): a private or protected member
+  * of a class without `derives PrivateAccess`, or of an object or trait, which have none. Read by
+  * [[Validation.hiddenMembers]] from Reflection's warning R117; `owner` is `class`, `object` or `trait`, `position`
+  * the member's source position as the generator wrote it.
+  */
+final case class HiddenMember(className: String, member: String, visibility: String, annotations: Seq[String], owner: String, position: String):
+  def subject: String = className + "." + member
+
 /** The bootstrap in validation mode (12.5): what `cdiValidate` runs in a forked JVM, through `scala-ee-cdi-validator`.
   * No contextual instance is created, no context is used, no `Startup` event is fired.
   */
@@ -118,15 +126,82 @@ object Validation:
   def run(level: Level): Seq[Diagnostic] = runWithReport(level).diagnostics
 
   /** The diagnostics and the beans of a validation bootstrap; `beans` are lines in a stable order, for `cdiReport`. */
-  def runWithReport(level: Level): ValidationResult = runWithReport(level, Options())
+  def runWithReport(level: Level): ValidationResult = runWithReport(level, Options(), Seq.empty)
+
+  /** As [[runWithReport]], with the members that carry a CDI annotation and that Reflection does not describe, read
+    * from its generator's warnings by [[hiddenMembers]]: each is the definition error C134 (12.5, F-AS23).
+    */
+  def runWithReport(level: Level, hidden: Seq[HiddenMember]): ValidationResult = runWithReport(level, Options(), hidden)
 
   /** A validation bootstrap of a selected deployment, as `SeContainerInitializer.disableDiscovery().addBeanClasses(...)
     * .addExtensions(...)` selects it: the negative suite checks each case both ways (18.4, M1).
     */
   def runSelected(level: Level, beanClasses: Seq[ClassDescriptor[?]], extensions: Seq[Extension]): ValidationResult =
-    runWithReport(level, Options(discovery = false, beanClasses = beanClasses, extensions = extensions))
+    runSelected(level, beanClasses, extensions, Seq.empty)
 
-  private def runWithReport(level: Level, options: Options): ValidationResult =
+  /** As [[runSelected]], with hidden members as in [[runWithReport]]; only those of the selected classes count. */
+  def runSelected(level: Level, beanClasses: Seq[ClassDescriptor[?]], extensions: Seq[Extension], hidden: Seq[HiddenMember]): ValidationResult =
+    runWithReport(level, Options(discovery = false, beanClasses = beanClasses, extensions = extensions), hidden)
+
+  /** The annotations by which the container finds a member: injection, producers, lifecycle callbacks and interceptor
+    * methods. A private or protected member that carries one in a class without `derives PrivateAccess` is not
+    * described by Reflection, so no bootstrap sees it (F-AS23).
+    */
+  private val MemberAnnotations = Set(
+    "com.anjunar.scalaee.cdi.inject.Inject",
+    "com.anjunar.scalaee.cdi.inject.Produces",
+    "com.anjunar.scalaee.annotation.PostConstruct",
+    "com.anjunar.scalaee.annotation.PreDestroy",
+    "com.anjunar.scalaee.cdi.interceptor.AroundInvoke",
+    "com.anjunar.scalaee.cdi.interceptor.AroundConstruct"
+  )
+
+  /** Reflection's warning R117 (from 1.0.2), as its generator writes it into the module's diagnostics file:
+    * `warning R117 <position>: member <symbol> of <class> is private|protected and carries @a.B, @c.D, a framework
+    * annotation ...`; `error` instead of `warning` under `reflectionFatalWarnings`.
+    */
+  private val R117 = """^(?:warning|error) R117 (.+?): member (\S+) of (\S+) is (private|protected) and carries (.+?), a framework annotation.*$""".r
+
+  /** The members of Reflection's R117 lines that carry an annotation of [[MemberAnnotations]]; other lines are ignored,
+    * so the whole diagnostics file may be passed.
+    */
+  def hiddenMembers(lines: Seq[String]): Seq[HiddenMember] = lines.flatMap {
+    case line @ R117(position, symbol, className, visibility, carried) =>
+      val annotations = carried.split(", ").toSeq.map(_.stripPrefix("@")).filter(MemberAnnotations)
+      val owner =
+        if line.contains("an object has no PrivateAccess") then "object"
+        else if line.contains("a trait has no PrivateAccess") then "trait"
+        else "class"
+      if annotations.isEmpty then None else Some(HiddenMember(className, memberName(symbol), visibility, annotations, owner, position))
+    case _ => None
+  }
+
+  /** `a/B#c.` and `a/B.c().` (Reflection's symbol of a member) to `c`. */
+  private def memberName(symbol: String): String =
+    val bare = symbol.stripSuffix(".").replaceAll("""\(\+?\d*\)$""", "")
+    bare.substring(bare.lastIndexWhere(c => c == '#' || c == '.' || c == '/') + 1)
+
+  private def hiddenProblem(h: HiddenMember): Diagnostic =
+    val carried = h.annotations.map(a => "@" + a.substring(a.lastIndexOf('.') + 1)).mkString(", ")
+    val (owner, fix) =
+      if h.owner == "class" then
+        (
+          "a class without `derives PrivateAccess`",
+          "add `derives PrivateAccess` to " + h.className + " (Reflection's ADR-027) or make the member public" +
+            (if h.annotations.contains("com.anjunar.scalaee.cdi.inject.Inject") then "; or inject through the constructor" else "")
+        )
+      else
+        val kind = if h.owner == "object" then "an object" else "a trait"
+        (kind, "make the member public: " + kind + " has no PrivateAccess")
+    Diagnostic(
+      Codes.HiddenMember,
+      Severity.Error,
+      h.subject,
+      h.member + " is " + h.visibility + " and carries " + carried + ", but Reflection describes no " + h.visibility +
+        " member of " + owner + ", so the container never sees it: " + fix + " (Reflection's R117 at " + h.position + ")"
+    )
+
+  private def runWithReport(level: Level, options: Options, hidden: Seq[HiddenMember]): ValidationResult =
     val rt       = Runtime(Reflection.registry, BootstrapMode.Validate)
     val problems = Bootstrap(rt, options, level).run()
     // A normal-scoped bean's line names its scope and client proxy (7.2), or why it has none; an intercepted managed
@@ -152,8 +227,11 @@ object Validation:
           byInterceptors + byDecorators
         case _ => ""
       client + intercepted
+    // C134 (F-AS23): the bootstrap cannot see these members; with discovery disabled only those of the selected classes.
+    val selected = if options.discovery then None else Some(options.beanClasses.map(_.fullName).toSet)
+    val hiddenProblems = hidden.filter(h => selected.forall(_.contains(h.className))).distinct.map(hiddenProblem)
     ValidationResult(
-      problems.all,
+      problems.all.prependedAll(hiddenProblems), // the bootstrap's Vector, as before C134
       rt.beans.map(b => b.kind + " " + b.id + " " + b.attributes.typeSeq.map(_.show).mkString("[", ", ", "]") + proxy(b)).sorted
     )
 

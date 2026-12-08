@@ -251,6 +251,7 @@ N C131 ok @Delegate on a method parameter, outside the bean constructor (9.4) bo
 N C132 ok InterceptionFactory injected into a bean constructor (S §23.8) bootstrap=[C132] validate=[C132] subject=com.anjunar.scalaee.cdi.tests.negative.C132Constructor(factory)
 N C132 ok InterceptionFactory with a wildcard as its type argument (S §23.8) bootstrap=[C132] validate=[C132] subject=com.anjunar.scalaee.cdi.tests.negative.C132Wildcard.make(factory)
 N C133 ok asynchronous observer made transactional by a configurator (S §9.4.5) bootstrap=[C133] validate=[C133] subject=com.anjunar.scalaee.cdi.tests.negative.C133AsyncTransactionalExtension.addObserverMethod[0]
+N C134 ok @Inject on a private var of a class without PrivateAccess, which Reflection does not describe (F-AS23; validation only) bootstrap=started validate=[C134] subject=com.anjunar.scalaee.cdi.tests.negative.C134HiddenInject.service
 N C191 ok extension whose class is not described (10.1) bootstrap=[C191] validate=[C191] subject=com.anjunar.scalaee.cdi.tests.NegativeSuite$$anon$1
 N C192 ok lifecycle observer that injects something else than BeanManager (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192InjectingExtension.on(text)
 N C192 ok lifecycle observer that throws (S §11.5) bootstrap=[C192] validate=[C192] subject=com.anjunar.scalaee.cdi.tests.negative.C192ThrowingExtension.on
@@ -267,6 +268,7 @@ N C203 ok cycle of pseudo-scoped beans (6.9) bootstrap=[C203] validate=[C203] su
 N C204 ok bounded wildcard against a refined type argument, which Reflection's conformance cannot decide (5.3) bootstrap=[C204] validate=[C204] subject=com.anjunar.scalaee.cdi.tests.negative.C204BoundedWildcard(box)
 N C205 ok normal-scoped final class injected through its class, its client proxy implements its trait (S §3.10) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205ClassClient(store)
 N C205 ok normal-scoped class with neither a trait nor a class proxy, injected (S §3.10) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205UnproxyableClient(u)
+N C205 ok normal-scoped class with an @Inject var, injected through its class (S §3.10, F-AS20) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205InjectVarClient(shared)
 N C205 ok @Dependent final class intercepted through its trait, injected through its class (9.1) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205WrappedClient(w)
 N C205 ok normal-scoped decorated class without interceptors, injected through its class (9.4, RR-30) bootstrap=[C205] validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205DecoratedClient(shared)
 N C206 ok decorated method that is final in a class decorated through its intercepted subclass (S §20.3) bootstrap=[C206] validate=[C206] subject=com.anjunar.scalaee.cdi.tests.negative.C206FinalDecorated
@@ -290,4 +292,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=212 failed=0 negative=75 failed=0 testkit=5 failed=0
+T summary conformance=212 failed=0 negative=77 failed=0 testkit=5 failed=0

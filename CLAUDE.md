@@ -7,7 +7,7 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-08): `master` is 1.1.0-SNAPSHOT, `1.0.x` the 1.0 line. Architecture draft 0.45: A-C5 of the stack plan, the bootstrap measured at the stack's shape, 58 modules and 534 beans: 494 to 570 ms cold, 13 to 21 ms warm, `cdiValidate`'s fork 2.4 to 3.3 s (E-C67, on Reflection's `spikes/stack-scale`). Draft 0.44: A-C4 of the stack plan for 1.1, `ClientProxy.unwrap` for Validation's XR-V2 (7.2) and the platforms' own libraries on `cdiValidate`'s class path with C135 for a class that cannot be loaded, UI's XR-U1 (12.5, E-C66). Draft 0.43: A-C3 of the stack plan for 1.1, an observer on a bean of an inactive scope is not called (S §9.5, 8.1) and `CDI.current` is per container (6.5, E-C65). Draft 0.41: transactional observers for 1.1 through the SPI `TransactionServices`, which the owner of transactions (the ORM) declares as one bean (8.4, ADR-C10, A-C2 of the stack plan, C133, C209, E-C62). Draft 0.40: the family's requests of 16.7 built (`Contexts.unbound`, `Contexts.capturing`,
+State (2026-12-08): `master` is 1.1.0-SNAPSHOT, `1.0.x` the 1.0 line, which prepares 1.0.1 on Reflection 1.0.2-SNAPSHOT (C134 from Reflection's R117 and F-AS20's constructor injection, E-C63) and is merged into `master` (architecture draft 0.46, E-C68). Architecture draft 0.45: A-C5 of the stack plan, the bootstrap measured at the stack's shape, 58 modules and 534 beans: 494 to 570 ms cold, 13 to 21 ms warm, `cdiValidate`'s fork 2.4 to 3.3 s (E-C67, on Reflection's `spikes/stack-scale`). Draft 0.44: A-C4 of the stack plan for 1.1, `ClientProxy.unwrap` for Validation's XR-V2 (7.2) and the platforms' own libraries on `cdiValidate`'s class path with C135 for a class that cannot be loaded, UI's XR-U1 (12.5, E-C66). Draft 0.43: A-C3 of the stack plan for 1.1, an observer on a bean of an inactive scope is not called (S §9.5, 8.1) and `CDI.current` is per container (6.5, E-C65). Draft 0.41: transactional observers for 1.1 through the SPI `TransactionServices`, which the owner of transactions (the ORM) declares as one bean (8.4, ADR-C10, A-C2 of the stack plan, C133, C209, E-C62). Draft 0.40: the family's requests of 16.7 built (`Contexts.unbound`, `Contexts.capturing`,
 `SessionContextController.enter` with `SessionRequest`, `attach`; E-C61, decided by the owner, E-C7); AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
 decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
@@ -23,7 +23,7 @@ are built and verified on Windows, on the JVM and in native images, since phase 
 Native, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5,6}/report.md`,
 `docs/phase-c5/report-part-two.md`, `docs/phase-c5/report-part-three.md`); Q-C11, Q-C16 and Q-C17 (the licence: MIT) are
 decided (E-C7); 1.0.0 is released (2026-12-08, the tag `v1.0.0` on `1.0.x`, on Maven Central with the family); the
-1.0 line consumes Reflection 1.0.1 from Maven Central since 2026-12-08, the family's move to 1.0.1 (`docs/release.md`,
+release 1.0.0 consumes Reflection 1.0.1 from Maven Central since 2026-12-08, the family's move to 1.0.1 (`docs/release.md`,
 section 3); `master` (1.1) consumes Reflection 1.1.0-SNAPSHOT from the local Ivy repository since the same day (the
 Anjunar stack's F-C4-2: plugin and validator bring Reflection 1.1, whose generator gives annotations written through a
 secondary constructor their typed instance), until Reflection 1.1.0 is released; CI on `master` cannot resolve it before. The first CI runs, after the owner's push of 2026-12-08, failed: on Linux the scripts
@@ -91,10 +91,11 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 * **Read-only for this project.** Never change files, branches or worktrees of that repository, and never publish or
   overwrite artifacts in the local Ivy repository (`~/.ivy2/local/com.anjunar/...`).
 * Consume the published artifacts: `com.anjunar:sbt-scala-ee-reflection`, `scala-ee-reflection-api_3`, `-runtime_3`,
-  version `1.0.1` on `1.0.x` (since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; both on Maven Central, `docs/release.md`), with one line in
-  `project/plugins.sbt`, as `spikes/registry-probe` does. `master` names `1.1.0-SNAPSHOT` there and in `reflectionRelease`
-  (build.sbt) since 2026-12-08 (F-C4-2), published into `~/.ivy2/local` by Reflection's own session; this project only
-  reads it.
+  version `1.0.1` for the release 1.0.0 (since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; both on Maven
+  Central, `docs/release.md`), with one line in `project/plugins.sbt`, as `spikes/registry-probe` does. `1.0.x` names
+  `1.0.2-SNAPSHOT` there (R117 for C134, E-C63), `master` `1.1.0-SNAPSHOT`, there and in `reflectionRelease` (build.sbt),
+  since 2026-12-08 (F-C4-2; it has R117 too); both from the local Ivy repository until they are on Maven Central,
+  published there by Reflection's own session; this project only reads them.
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
   here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection and merged at `5345ed4`:
   phases 1, 1b, 2, 3, 4 (conformance, `typeInfo`, `unify`) and the generated proxies (S4 subclass, S5 class proxy,
@@ -109,6 +110,11 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
   under `reflectionScope := Annotated` a class without any annotation is not described, so the test suites run under
   `All` (E-C51); MiMa cannot read a JAR whose generated TASTy files Reflection left out (RR-35, `keepGeneratedTasty`,
   E-C52); parameters have no source positions in Reflection 1.0 (E-C50).
+* C134 is checked by the validation run only: the container never sees a member Reflection does not describe. The
+  plugin's `cdiValidation` and `cdiReport` read the generator's diagnostics file
+  (`target/reflect-diagnostics/reflect/<moduleId>.txt`, Reflection's `reflectionOutputs` keeps it current) and pass it
+  with `--reflection-diagnostics`; the negative suite passes the R117 line itself (`NegativeSuite.C134Warning`), the
+  scripted test `cdi/bean-shapes` the real one. A new CDI member annotation belongs in `Validation.MemberAnnotations`.
 
 ## Conventions
 
@@ -164,7 +170,6 @@ says what each draft changed. The roadmap has no phase after C6. A change of the
 The owner released 1.0.0 on 2026-12-08 by `docs/release.md`, with Reflection 1.0.0 and 1.0.1 and the family, and pushed
 `master`, `1.0.x` and the tag. `1.0.x` carries the 1.0 line (C134 and the documented class shapes of normal scopes,
 A-C1 and A-C7 of the Anjunar stack plan, for 1.0.1), `master` 1.1 (transactional observers, A-C2, draft 0.41; A-C3, observers of an inactive scope and `CDI.current` per
-container, draft 0.43; A-C4, `ClientProxy.unwrap` and the platforms' libraries in `cdiValidate`, draft 0.44; A-C5, the bootstrap measured at 58 modules, draft 0.45, E-C67). Next are the merge of
-`1.0.x` into `master` (C134, which reads Reflection 1.0.2's R117: `master` consumes Reflection 1.1.0-SNAPSHOT, which has
-R117, since 2026-12-08, so the merge is no longer blocked; it conflicts in the version files, documents and expected
-outputs), and the CI runs after the owner's next push.
+container, draft 0.43; A-C4, `ClientProxy.unwrap` and the platforms' libraries in `cdiValidate`, draft 0.44; A-C5, the bootstrap measured at 58 modules, draft 0.45, E-C67). `1.0.x` is merged into
+`master` (draft 0.46, E-C68: C134 reads R117, which Reflection 1.1.0-SNAPSHOT has too; where the lines differed, 1.1's
+state holds); a later fix on `1.0.x` is merged the same way. Next are the CI runs after the owner's next push.

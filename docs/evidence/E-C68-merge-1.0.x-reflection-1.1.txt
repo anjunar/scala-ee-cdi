@@ -1,0 +1,80 @@
+E-C68: the merge of the branch 1.0.x into master, and master on Scala EE Reflection 1.1.0-SNAPSHOT (the Anjunar stack's
+F-C4-2), 2026-12-08 and 2026-12-09. Kind: experiment, run on the working tree of master before each commit.
+
+Setup
+  sbt 2.1.2 on Oracle GraalVM for Java 25.0.4.1, Scala 3.9.0, Node.js v26, LLVM in C:/Program Files/LLVM (LLVM_BIN
+  exported before the sbt server starts: the scripted test cdi/platforms links with Scala Native), Windows 11; a fresh
+  SBT_LOCAL_CACHE for each run, SBT_OPTS "-Xmx4g -Xss4M".
+  Scala EE Reflection 1.1.0-SNAPSHOT from its master (ec641bb, typed annotation instances through secondary
+  constructors, R118), published into ~/.ivy2/local by Reflection's own session; this project only reads it.
+
+Part 1: master on Reflection 1.1.0-SNAPSHOT (commit 45855a3, F-C4-2)
+  The stack thread found that a module applying only CDI's plugin generated with Reflection 1.0: `sbt-scala-ee-cdi`
+  1.1.0-SNAPSHOT brought `sbt-scala-ee-reflection` 1.0.1, and `cdiValidate`'s validator its runtime 1.0.1. An annotation
+  written through a secondary constructor (the ORM's `@Column("x")` beside a widened primary constructor) has a typed
+  instance only from Reflection 1.1's generator.
+  Change: project/plugins.sbt and build.sbt's `reflectionRelease` name 1.1.0-SNAPSHOT; the release 1.1.0 names
+  Reflection 1.1.0. No source changed.
+  Results (logs of that run):
+    tests/run                    295 lines equal to scala-ee-cdi-tests/expected.txt
+                                 T summary conformance=212 failed=0 negative=75 failed=0 testkit=5 failed=0
+    apiListing/run check         scala-ee-annotation: 7, scala-ee-cdi-api: 499, scala-ee-cdi-testkit: 24 lines as recorded
+    sbtScalaEeCdi/scripted       every test passed (cdi/platforms on a second run, after the sbt server was restarted
+                                 with LLVM_BIN; the first failed with "'clang' not found in PATH or via 'LLVM_BIN'")
+  The POMs that scripted published into ~/.ivy2/local name the new version: sbt-scala-ee-cdi depends on
+  sbt-scala-ee-reflection 1.1.0-SNAPSHOT, scala-ee-cdi-api and -runtime on scala-ee-reflection-api/-runtime
+  1.1.0-SNAPSHOT.
+
+Part 2: the merge of 1.0.x (three commits since the release 1.0.0)
+  b3201bd  1.0.1-SNAPSHOT on 1.0.x
+  d4f0bf1  1.0.1: the shapes of a normal-scoped class documented (F-AS20), C134 from Reflection's R117 (F-AS23), E-C63
+  9c11879  CI: scripts executable, sbt without colours; the same patch as master's 02a8ed0 (diff of the two: none)
+  Reflection 1.1.0-SNAPSHOT has R117 (its Model.scala, `HiddenAnnotatedMember = "R117"`), so C134 reads on master
+  what it reads on 1.0.x from Reflection 1.0.2.
+  Conflicts and their resolution (1.1's state holds where the lines differed):
+    version.sbt, project/plugins.sbt, samples/hello/project/plugins.sbt, build.sbt   master's (1.1.0-SNAPSHOT,
+        Reflection 1.1.0-SNAPSHOT, the filters of container-implemented methods)
+    Problems.scala              both: C133 (1.1), C134 (1.0.1), C135 (1.1), in order
+    NegativeSuite.scala, negative/Fixtures.scala   both cases and fixtures; C134Warning's position moved from
+                                Fixtures.scala:296:23 to 315:23, where the fixture now is
+    expected.txt, expected-js.txt   both lines (C133, C134); the summary negative=77 (75 on each side, two new on each)
+    CHANGELOG.md                both sections: 1.1.0 (unreleased) above 1.0.1 (not yet released)
+    docs/ARCHITECTURE.md        master's status line with draft 0.46 in front; the rows C133, C134, C135; the
+                                evidence rows E-C62, E-C63, E-C64 to E-C68; the change log with both drafts and 0.46
+    CLAUDE.md                   master's state with the 1.0.x line named; the Reflection versions of both lines
+  Merged without conflict: README.md, docs/differences-from-weld.md, docs/evidence/E-C63-*, the plugin's
+  --reflection-diagnostics, the scripted test cdi/bean-shapes, Bootstrap.scala (C205's advice), Provider.scala
+  (Validation.hiddenMembers), the validator's Main.scala (beside 1.1's platform libraries and C135).
+
+Commands and results of the merged tree
+1. The full verification
+     LLVM_BIN="C:/Program Files/LLVM/bin" scripts/verify-ap0.sh
+   compile every module; checks 1 to 11 and 13: 82 lines as expected; check 11; check 12; check 14: classes=440
+   forbidden=0; check 15: byte-identical, 29 lines; RR-5: 82 lines as expected, only annotated classes described;
+   test suites: T summary conformance=212 failed=0 negative=77 failed=0 testkit=5 failed=0;
+   plugin: 7 scripted tests passed (cdi/bean-shapes new), samples/hello: Hello, Scala EE CDI!;
+   link check: 33 lines identical on the JVM, Node.js and natively; AP0 program: 82 lines identical on the three, the
+   deployment reports on Scala.js and Scala Native equal the JVM's, 29 lines; suites: Scala Native 295 lines as
+   expected, Node.js 295 lines as expected (expected-js.txt); API freeze: 7, 499 and 24 lines as recorded.
+   "verify-ap0: every check passed", exit 0.
+2. The compatibility with the release 1.0.0
+     scripts/verify-compatibility.sh --use-published
+   fails before any check: the scratch Ivy home of this mode holds no Reflection, and 1.1.0-SNAPSHOT is not on Maven
+   Central ("Error downloading com.anjunar:sbt-scala-ee-reflection_sbt2_3:1.1.0-SNAPSHOT"). Without the option the
+   script copies Reflection's modules from ~/.ivy2 and builds the baseline from the tag:
+     scripts/verify-compatibility.sh
+   # Scala EE Reflection's artifacts copied from /c/Users/Patrick/.ivy2: 13 modules
+   # baseline 1.0.0 built from v1.0.0 = b4db0ab (Release 1.0.0)
+   PASS the baseline 1.0.0 is in the scratch repository (25 JARs)
+   PASS annotation, api, testkit, sbtScalaEeCdi /mimaReportBinaryIssues
+   PASS annotation, api, testkit, sbtScalaEeCdi /tastyMiMaReportIssues
+   PASS annotationJS, apiJS, testkitJS /tastyMiMaReportIssues
+   # every check passed
+
+Findings
+  * The two lines merge without a change of either: C134 and 1.1's C133 and C135 are independent diagnostics; the
+    validator takes both 1.0.1's --reflection-diagnostics and 1.1's platform libraries.
+  * C134 needs Reflection's R117 on master too; Reflection 1.1.0-SNAPSHOT has it, so the merge did not wait for a
+    Reflection 1.0.2 release.
+  * CI on master cannot resolve Reflection 1.1.0-SNAPSHOT before Reflection 1.1.0 is on Maven Central; until then the
+    compatibility check runs without --use-published.
