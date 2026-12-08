@@ -18,6 +18,7 @@ final class RuntimeCDIProvider extends CDIProvider:
   def getCDI: Option[CDI]                                  = RuntimeCDIProvider.current
   def newSeContainerInitializer(): SeContainerInitializer = SeContainerInitializerImpl()
   def captureContexts(): Contexts.Snapshot                 = ContextSeam.snapshot()
+  def emptyContexts(): Contexts.Snapshot                   = ContextSeam.empty
 
 private[runtime] object RuntimeCDIProvider:
 

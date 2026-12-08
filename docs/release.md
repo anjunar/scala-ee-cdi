@@ -43,6 +43,12 @@ build resolves 1.0.0 from the local Ivy repository, into which it was published 
 Reflection's tag `v1.0.0`. The owner publishes the Scala EE family to Maven Central once every member is at 1.0, so CI
 (which has no such repository) passes only after that publication.
 
+**Reflection 1.0.1** (decided by the owner on 2026-12-08): Reflection's fix after its tag (`0f3c37d`, ADR-030 there) is
+released as 1.0.1 and published together with 1.0.0. Shortly before the publication every member of the family moves
+to 1.0.1 at once, so that no application mixes two Reflection releases: here `reflectionRelease` in `build.sbt` and
+`sbt-scala-ee-reflection` in `project/plugins.sbt` set to `1.0.1`, then step 3 again. Not earlier: until then 1.0.1
+exists only as a snapshot.
+
 ## 4. Releasing 1.0.0
 
 **The release commit**, on `master`, when the owner asks for it:

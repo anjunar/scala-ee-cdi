@@ -317,10 +317,10 @@ Here `Greeting` declares `name` and `greet`; the pattern is the one the conforma
 
 | Topic | In Weld | In Scala EE CDI | Why | Id |
 |---|---|---|---|---|
-| Session scope | Bound contexts over the platform's attribute map | `@SessionScoped` through an SPI the web layer **calls**: `SessionContextController.begin(id)`, `run(state)(body)`, `invalidate(state)`; the lifecycle events carry the `SessionState`. There is no Scala EE web module yet; the SPI is tested through a stand-in | The container keeps the store; without passivation nothing needs the instances in the session | §7.6, E-C35 |
+| Session scope | Bound contexts over the platform's attribute map | `@SessionScoped` through an SPI the web layer **calls**: `SessionContextController.begin(id)`, `run(state)(body)`, `enter(state)` for a request over several turns, `attach(state)` for a session begun inside a request, `invalidate(state)`; the lifecycle events carry the `SessionState`. Scala EE Servlet's CDI module drives it; the SPI is tested here through a stand-in | The container keeps the store; without passivation nothing needs the instances in the session | §7.6, E-C35 |
 | Passivation | `@SessionScoped` beans must be passivation capable | **[U]** Dropped; session beans need not be serializable | Java serialization is forbidden in the framework | §7.6, §11.4 |
 | `@ConversationScoped` | Part of CDI Full | **[U]** Not in 1.0; use application or session state | JSF page flows | §7.6, §11.4, Q-C1 |
-| Thread binding | `ThreadLocal` state; a propagation API since Weld 3.1 | `ThreadLocal` on the JVM and Scala Native, plus propagation in the core API: `Contexts.snapshot()`, `snapshot.run(body)`, `Contexts.propagating(ec)` | Scala code is asynchronous by habit | §7.5, ADR-C14, Q-C4 |
+| Thread binding | `ThreadLocal` state; a propagation API since Weld 3.1 | `ThreadLocal` on the JVM and Scala Native, plus propagation in the core API: `Contexts.snapshot()`, `snapshot.run(body)`, `Contexts.propagating(ec)`, `Contexts.capturing(ec)`, and `Contexts.unbound(body)` for no context | Scala code is asynchronous by habit | §7.5, ADR-C14, Q-C4 |
 | Shared request state | Beans used by several threads must be thread-safe | The same. When the request ends while a propagated task runs, its next call through a client proxy raises `ContextNotActiveException`; destruction does not wait | | §7.5 |
 | Effect systems | | cats-effect and ZIO need their own propagation; integration modules after 1.0 (not built) | They carry context their own way (`IOLocal`, `FiberRef`) | §7.5 |
 

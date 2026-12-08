@@ -26,9 +26,9 @@ follows Scala EE Reflection's 1.0.0 on Maven Central ([docs/release.md](docs/rel
   disposers, qualifiers, `@Named`, `@Typed`, alternatives selected by `@Priority`, stereotypes, `@Vetoed`,
   `@TransientReference`. The primary constructor is the bean constructor, and `using` clauses are injection points.
 * **Scopes:** `@Dependent`, `@Singleton`, `@ApplicationScoped`, `@RequestScoped`, and `@SessionScoped` driven by a web
-  module through an SPI; client proxies for the normal scopes; custom scopes from extensions;
-  `RequestContextController`, `@ActivateRequestContext`, and the propagation of the request context to other threads
-  and `Future`s (`Contexts`).
+  module through an SPI (requests over several turns, a session attached to the request that begins it); client proxies
+  for the normal scopes; custom scopes from extensions; `RequestContextController`, `@ActivateRequestContext`, and the
+  propagation of the request and session contexts to other threads and `Future`s (`Contexts`).
 * **Events:** `Event[T]`, synchronous and asynchronous observers (`Future`, a Scala `ExecutionContext`), ordering by
   `@Priority`, `Startup` and `Shutdown`, the context lifecycle events.
 * **Interception:** interceptors (`@AroundInvoke`, `@AroundConstruct`, lifecycle callbacks), decorators,
@@ -186,8 +186,20 @@ val request = Contexts.snapshot()
 pending.map(result => request.run(render(result)))
 ```
 
+or make an execution context that captures **when it is made**, `Contexts.capturing(ec)`, and register the callbacks on
+it: every task submitted to it runs inside the snapshot taken then.
+
+```scala
+given ExecutionContext = Contexts.capturing(ec)  // in the request
+pending.map(render)
+```
+
 A context destroyed before the callback runs is inactive inside it, and a client proxy called there raises
 `ContextNotActiveException`.
+
+`Contexts.unbound { … }` runs its body with no request or session context and restores the thread's contexts
+afterwards. Code that suspends a turn, for example around an await under JSPI on Scala.js, runs the suspension inside
+it, so that the turn's contexts are unbound while it waits and bound again when it resumes.
 
 ## Tests
 
@@ -314,10 +326,9 @@ too, which a cross-built library has. What differs from the JVM:
   `Contexts.snapshot` carry a request or session into a task that runs after it was unbound.
 * A request whose work spans several event-loop turns stays bound to the thread after the turn that activated it, so
   the next turn, which may belong to another request, would see it. A platform that serves interleaved requests on
-  Node.js therefore runs the first turn of each request inside a snapshot taken while no context was active (an empty
-  snapshot), which restores that empty state when the turn ends, and every later turn of the request inside the
-  request's own snapshot. Scala EE Servlet and Scala EE UI's server render do so; an application that carries a
-  request across turns itself does the same.
+  Node.js therefore runs the first turn of each request inside `Contexts.unbound`, which restores the empty state when
+  the turn ends, and every later turn of the request inside the request's own snapshot. Scala EE Servlet and Scala EE
+  UI's server render do so; an application that carries a request across turns itself does the same.
 * Scala Native has threads and behaves as the JVM; the default executor of asynchronous observers is a pool of daemon
   threads instead of virtual threads.
 * Normal scopes, interceptors and decorators work through the same generated proxies as on the JVM.

@@ -105,7 +105,11 @@ trait SessionState:
   *
   * {{{
   * val state = sessions.begin(httpSession.id)        // when the HTTP session is created
-  * sessions.run(state) { chain.proceed(request) }     // around each request of the session, on its thread
+  * sessions.run(state) { chain.proceed(request) }     // around a request of the session that runs in one block
+  * val request = sessions.enter(state)                // a request that goes on in later turns (asynchronous)
+  * request.run { turn() }                             //   around each of its turns
+  * request.leave()                                    //   when it ends
+  * sessions.attach(state)                             // a session begun inside a request, for the rest of it
   * sessions.invalidate(state)                         // when the session times out or is invalidated
   * }}}
   *
@@ -120,18 +124,59 @@ trait SessionContextController:
 
   /** Runs `body` with the context of `session` active on the calling thread (one request of the session) and restores
     * the thread's previous session afterwards. Requests of one session may run concurrently on several threads and
-    * share its instances; [[Contexts.snapshot]] captures the active session together with the request.
+    * share its instances; [[Contexts.snapshot]] captures the active session together with the request. The same as
+    * `enter(session)`, `run(body)` on it and `leave()`.
     * @throws IllegalStateException if `session` has been invalidated or belongs to another container
     */
   def run[T](session: SessionState)(body: => T): T
 
+  /** Enters a request of `session` that may go on after the block that starts it, in later turns, on other threads
+    * (7.6, Scala EE Servlet's XR-S2): it counts as running from now on until [[SessionRequest.leave]], so that
+    * [[invalidate]] does not destroy the session's instances under it. Its turns run inside [[SessionRequest.run]].
+    * @throws IllegalStateException if `session` has been invalidated or belongs to another container
+    */
+  def enter(session: SessionState): SessionRequest
+
+  /** Makes `session` the session of the request whose context is active on the calling thread, for the rest of that
+    * request (7.6, Scala EE Servlet's XR-S2): for a session begun inside a request, typically at a login. The session
+    * becomes active on the calling thread at once, in place of the session active there; it is the active session of
+    * every later turn of the request that has no session of its own, and of every turn that binds a snapshot taken
+    * after this call. It counts as running until the request context ends. A second call in the same request with
+    * another session replaces the first; with the same session it only binds it on the calling thread.
+    * @throws ContextNotActiveException if no request context is active on the calling thread
+    * @throws IllegalStateException if `session` has been invalidated or belongs to another container
+    */
+  def attach(session: SessionState): Unit
+
   /** Ends a session (P §13.4.3.2): fires `@BeforeDestroyed(classOf[SessionScoped])`, destroys the session's instances,
-    * then fires `@Destroyed(classOf[SessionScoped])`, each with the state as payload. While requests of the session run,
-    * the destruction waits for the end of the last of them, so that no instance is destroyed in use; no further request
-    * of the session starts. A second call does nothing.
+    * then fires `@Destroyed(classOf[SessionScoped])`, each with the state as payload. While requests of the session run
+    * (a [[run]] block, a request entered and not left, a request the session is attached to), the destruction waits
+    * for the end of the last of them, so that no instance is destroyed in use; no further request of the session
+    * starts. A second call does nothing.
     * @throws IllegalStateException if `session` belongs to another container
     */
   def invalidate(session: SessionState): Unit
+
+/** One request of a session that runs in several turns (7.6): returned by [[SessionContextController.enter]], kept by
+  * the platform with its request. The request counts as running until [[leave]] and the end of the last turn running
+  * then. Safe on any thread; its turns may overlap.
+  */
+trait SessionRequest:
+
+  /** The session this request belongs to. */
+  def session: SessionState
+
+  /** Runs `body`, one turn of the request, with the session's context active on the calling thread, and restores the
+    * thread's previous session afterwards. The session is active even when it was invalidated in the meantime: it is
+    * destroyed only after the request.
+    * @throws IllegalStateException after [[leave]]
+    */
+  def run[T](body: => T): T
+
+  /** Ends the request. A turn still running finishes first: the session's destruction, if it waits for this request,
+    * happens at the end of that turn. A second call does nothing.
+    */
+  def leave(): Unit
 
 /** Explicit propagation of active contexts across threads (7.5, ADR-C14, Q-C4). */
 object Contexts:
@@ -147,21 +192,39 @@ object Contexts:
   /** Captures the contexts currently active on the calling thread (`@RequestScoped` and `@SessionScoped`). */
   def snapshot(): Snapshot = CDIProvider.current.captureContexts()
 
+  /** Runs `body` with no request or session context active on the calling thread and restores the thread's contexts
+    * afterwards (7.5, Scala EE Servlet's XR-S1): what a snapshot taken where nothing is active does, under a name. Code
+    * that suspends a turn, for example around an await under JSPI on Scala.js, runs the suspension inside it, so that
+    * the turn's contexts are unbound while it waits and bound again when it resumes.
+    */
+  def unbound[T](body: => T): T = CDIProvider.current.emptyContexts().run(body)
+
   /** Wraps `ec` so each submitted task captures [[snapshot]] on the submitting thread and runs inside `snapshot.run`,
     * propagating active contexts into `Future` callbacks (7.5).
     *
     * The snapshot is taken when a task is submitted, not when `propagating` is called. A `Future` submits a callback
     * when it is registered on a completed future, and otherwise when the future completes, from the code that completes
     * it: a callback registered on a pending future runs with the completing code's contexts, which in a server may be
-    * another request's. To run a callback with the contexts of the code that registers it, take a [[snapshot]] there
-    * and run the callback inside it.
+    * another request's. To run a callback with the contexts of the code that registers it, use [[capturing]], or take
+    * a [[snapshot]] there and run the callback inside it.
     */
   def propagating(ec: ExecutionContext): ExecutionContext = new Propagating(ec)
+
+  /** Wraps `ec` so every submitted task runs inside the [[snapshot]] taken now, on the calling thread (7.5, Scala EE
+    * JAX-RS's XR-RS2): made where a request registers its callbacks, it runs them with that request's contexts, also
+    * when the future completes in another request. A context destroyed before a task runs is inactive in it; a task
+    * submitted where no context was active runs with none.
+    */
+  def capturing(ec: ExecutionContext): ExecutionContext = new Capturing(snapshot(), ec)
 
   private final class Propagating(underlying: ExecutionContext) extends ExecutionContext:
     def execute(runnable: Runnable): Unit =
       val captured = snapshot()
       underlying.execute(() => captured.run(runnable.run()))
+    def reportFailure(cause: Throwable): Unit = underlying.reportFailure(cause)
+
+  private final class Capturing(captured: Snapshot, underlying: ExecutionContext) extends ExecutionContext:
+    def execute(runnable: Runnable): Unit     = underlying.execute(() => captured.run(runnable.run()))
     def reportFailure(cause: Throwable): Unit = underlying.reportFailure(cause)
 
 /** A problem with a context (S §6.2). */

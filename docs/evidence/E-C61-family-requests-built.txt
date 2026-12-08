@@ -1,0 +1,154 @@
+E-C61: the family's requests built, 2026-12-08 (architecture draft 0.40; 7.5, 7.6, 16.7).
+
+Setup: Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0 and 3.10.1, Node.js 26.4.0, LLVM
+23.1.6 (LLVM_BIN set), Git Bash, repository root. The owner's decision: E-C7, "Decision of 2026-12-08 on the family's
+requests" ("alles wie empfohlen").
+
+1. What was built
+-----------------
+
+  XR-S1   Contexts.unbound[T](body: => T): T, through the new provider method CDIProvider.emptyContexts(); the runtime
+          returns one snapshot of no context (ContextSeam.empty), whose run binds nothing and restores the thread's
+          contexts afterwards, also when the body throws.
+  XR-RS2  Contexts.capturing(ec): one snapshot taken when it is called; every task submitted to it runs inside that
+          snapshot (Contexts.propagating keeps capturing when a task is submitted).
+  XR-S2   (1) SessionContextController.enter(state): SessionRequest, with session, run(body) (one turn) and leave();
+          the request counts as running (SessionStateImpl's counter) from enter until leave and the end of the last
+          turn running then; run(state)(body) is unchanged and equals enter, one turn, leave.
+          (2) SessionContextController.attach(state): needs an active request context; enters the session, keeps it
+          on the request's store (RequestStore.attach, which refuses after the request has ended) and binds it on the
+          calling thread; the request context's end (RequestContext.deactivateCurrent, after @Destroyed) unbinds it
+          where attach bound it and leaves. The session context's lookup: the session bound on the thread, else the
+          session attached to the request bound on the thread.
+
+The public API, `sbt "apiListing/run write"`, scala-ee-cdi-api/api.txt (scala-ee-annotation and scala-ee-cdi-testkit
+unchanged), nine lines added, none removed:
+
+  object com.anjunar.scalaee.cdi.context.Contexts
+  +  def capturing(ec: scala.concurrent.ExecutionContext): scala.concurrent.ExecutionContext
+  +  def unbound[T](body: => T): T
+  trait com.anjunar.scalaee.cdi.context.SessionContextController
+  +  abstract def attach(session: com.anjunar.scalaee.cdi.context.SessionState): scala.Unit
+  +  abstract def enter(session: com.anjunar.scalaee.cdi.context.SessionState): com.anjunar.scalaee.cdi.context.SessionRequest
+  +trait com.anjunar.scalaee.cdi.context.SessionRequest
+  +  abstract def leave(): scala.Unit
+  +  abstract def run[T](body: => T): T
+  +  abstract def session: com.anjunar.scalaee.cdi.context.SessionState
+  trait com.anjunar.scalaee.cdi.spi.CDIProvider
+  +  abstract def emptyContexts(): com.anjunar.scalaee.cdi.context.Contexts.Snapshot
+
+The two traits that gain abstract members are implemented by the runtime only (CDIProvider: "Implemented by the
+runtime only"; SessionContextController: a built-in bean the platform calls, 7.6 [D]); no other implementation exists
+in the family's repositories (a search of scala-ee-*/**/src for "extends CDIProvider" and "extends
+SessionContextController": the runtime's two classes). No release exists yet, so no released baseline is broken.
+
+2. The conformance checks (scala-ee-cdi-tests, ConformanceSuite, after the session cases)
+-----------------------------------------------------------------------------------------
+
+Five checks, single-threaded, so the same lines on every platform (a queue executor that runs its tasks on the calling
+thread). 191 checks before, 196 after; expected.txt and expected-js.txt gain the same five lines:
+
+  S P §13.4.3.2, 7.6, XR-S2 ok a request entered with enter holds its session between its turns until it leaves; an invalidation waits for it: (ContextNotActiveException,Vector(a, b),(IllegalStateException,IllegalStateException),true,(false,IllegalStateException,(),true),Vector(Initialized(Session G):true, invalidated while the request waits, left inside its last turn, BeforeDestroyed(Session G):true, cart#1 destroyed with [a,b], Destroyed(Session G):false))
+  S 7.5, XR-S1 ok Contexts.unbound runs a body with no request or session context and restores both afterwards, after a failure too: ((false,false,ContextNotActiveException),(Vector(j),false),(true,Vector(j)),IllegalArgumentException,(true,true))
+  S 7.5, XR-RS2 ok Contexts.capturing runs every task in the snapshot taken when it is made, propagating in the submitter's; a destroyed context is inactive: (Some(Success(Vector(h))),Some(Success(Vector(i))),Some(Success(ContextNotActiveException)),Some(Success(ContextNotActiveException)))
+  S 7.6, XR-S2 ok a session begun in a request and attached is its session for the rest of it, in later turns too, and runs until the request ends: (ContextNotActiveException,ContextNotActiveException,(Vector(login),Vector(login)),true,(false,ContextNotActiveException,ContextNotActiveException),Vector(Initialized(Session K0):true, BeforeDestroyed(Session K0):true, Destroyed(Session K0):false, Initialized(Session K):true, invalidated during the request, BeforeDestroyed(Session K):true, cart#1 destroyed with [login], Destroyed(Session K):false))
+  S 7.6, XR-S2 ok a login that invalidates the session and attaches a new one: the new one serves the rest of the request and survives it, the old one ends with it: ((Vector(user),true,true),(false,Vector(user)),Vector(Initialized(Session L):true, Initialized(Session M):true, the request ends, BeforeDestroyed(Session L):true, cart#1 destroyed with [anonymous], Destroyed(Session L):false, BeforeDestroyed(Session M):true, cart#2 destroyed with [user], Destroyed(Session M):false))
+
+What they show: (1) an entered request holds its session between turns; an invalidation between turns waits; no
+further request starts; a leave inside the last turn destroys the session when the turn ends; run after leave throws, a
+second leave does nothing. (2) unbound leaves no request or session context active, a session run inside it is unbound
+again afterwards, and both contexts are back after the body, also after it threw. (3) a callback registered on a pending
+future by session H and completed by session I runs with H under capturing and with I under propagating; capturing made
+where nothing was active gives none; a destroyed context is inactive in a later task. (4) attach outside a request
+context throws ContextNotActiveException; attached, the session serves the request at once, a turn bound by a snapshot
+taken before the attach (request only) finds it through the request, one taken after carries it; attaching it twice
+counts once (the invalidation during the request destroys it exactly at the request's end); after the request it is
+destroyed and inactive, and attach without a request context throws again. (5) the login: inside run(L), L
+invalidated, M begun and attached; M serves the rest of the request and survives it, L is destroyed at the end of its
+run block.
+
+3. The full verification
+------------------------
+
+  scripts/verify-ap0.sh --native        (Scala 3.9.0; 16 min 25 s)
+
+  == compile every module
+  == checks 1 to 11 and 13: the conformance program on the JVM
+     82 lines as expected
+  == check 11: the broken application's bootstrap
+  == check 12: build-time validation
+  == check 14: forbidden-API scan
+  summary classes=431 forbidden=0
+  == check 15: the deployment report, twice
+     byte-identical, 29 lines
+  == phase C5 RR-5: the conformance program with reflectionScope Annotated (18.8 M12)
+     82 lines as expected, only annotated classes described
+  == phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)
+     T summary conformance=196 failed=0 negative=73 failed=0 testkit=5 failed=0
+  == phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)
+     6 scripted tests passed
+     samples/hello: Hello, Scala EE CDI!
+  == phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)
+     33 lines identical on the JVM, Node.js and natively
+  == phase C6 platforms: the AP0 program with the container on the JVM, Node.js and Scala Native (18.9 M1)
+     82 lines identical on the JVM, Node.js and natively
+     the deployment reports on Scala.js and Scala Native equal the JVM's, 29 lines
+  == phase C6 suites: the test suites on Scala Native and on Node.js (18.9 M2)
+     Scala Native: 275 lines as expected; Node.js: 275 lines as expected (expected-js.txt)
+  == phase C5 API freeze: the public API equals the recorded listings (18.8 M7)
+     scala-ee-annotation: 7 lines as recorded
+     scala-ee-cdi-api: 490 lines as recorded
+     scala-ee-cdi-testkit: 24 lines as recorded
+  == native image of the conformance program (no metadata file)
+     82 lines identical to the JVM's
+  == native image of the conformance program, its container bootstrapped at image build time (ADR-C18)
+     82 lines identical to the JVM's (bootstrapped at image build time)
+  == check 14: agent trace of the JVM run
+  == native image of the test suites
+     275 lines as expected
+  verify-ap0: every check passed (with the native image)
+  verify exit 0
+
+  SCALA_EE_SCALA_VERSION=3.10.1 scripts/verify-ap0.sh      (after "sbt --server -batch shutdown")
+
+  == compile every module
+  == checks 1 to 11 and 13: the conformance program on the JVM
+     82 lines as expected
+  == check 11: the broken application's bootstrap
+  == check 12: build-time validation
+  == check 14: forbidden-API scan
+  summary classes=431 forbidden=0
+  == check 15: the deployment report, twice
+     byte-identical, 29 lines
+  == phase C5 RR-5: the conformance program with reflectionScope Annotated (18.8 M12)
+     82 lines as expected, only annotated classes described
+  == phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)
+     T summary conformance=196 failed=0 negative=73 failed=0 testkit=5 failed=0
+  == phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)
+     left out: the plugin and the published artifacts are built with Scala 3.9.0, not 3.10.1
+  == phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)
+     33 lines identical on the JVM, Node.js and natively
+  == phase C6 platforms: the AP0 program with the container on the JVM, Node.js and Scala Native (18.9 M1)
+     82 lines identical on the JVM, Node.js and natively
+     the deployment reports on Scala.js and Scala Native equal the JVM's, 29 lines
+  == phase C6 suites: the test suites on Scala Native and on Node.js (18.9 M2)
+     Scala Native: 275 lines as expected; Node.js: 275 lines as expected (expected-js.txt)
+  == phase C5 API freeze: the public API equals the recorded listings (18.8 M7)
+     scala-ee-annotation: 7 lines as recorded
+     scala-ee-cdi-api: 490 lines as recorded
+     scala-ee-cdi-testkit: 24 lines as recorded
+  verify-ap0: every check passed
+  verify exit 0
+
+
+With 3.10.1 the plugin step is left out by design (the published artifacts are built with 3.9.0); 6 min 4 s.
+
+Findings
+--------
+
+* The three requests are met as additions: nothing of the API was removed or changed, and every check of the
+  verification before them passes unchanged with the five new ones, on the JVM, in native images, on Node.js and on
+  Scala Native.
+* Scala EE Servlet's CDI module can replace its empty snapshot by Contexts.unbound, run an asynchronous request's turns
+  through enter and its SessionRequest, and attach the session its sessionCreated listener begins inside a request;
+  Scala EE JAX-RS can document Contexts.capturing instead of a snapshot per callback. Both are those members' changes.

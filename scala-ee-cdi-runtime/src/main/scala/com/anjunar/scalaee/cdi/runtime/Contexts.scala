@@ -14,6 +14,7 @@ import com.anjunar.scalaee.cdi.context.{
   RequestContextController,
   RequestScoped,
   SessionContextController,
+  SessionRequest,
   SessionScoped,
   SessionState
 }
@@ -217,13 +218,44 @@ private[runtime] trait Activation:
   def isAlive: Boolean
 
 /** One activation of `@RequestScoped` (7.3, 7.5): shared across threads when propagated, inactive as soon as the
-  * request that created it ends (`alive = false`).
+  * request that created it ends (`alive = false`). It carries the session attached to the request (7.6,
+  * `SessionContextController.attach`), which counts as running until the request ends.
   */
 private[runtime] final class RequestStore extends Activation:
   val store                  = ContextStore()
   @volatile private var live = true
   def isAlive: Boolean       = live
   def markDestroyed(): Unit  = live = false
+
+  @volatile private var attachedState: SessionStateImpl = null
+  private var closed                                    = false // guarded by this: the request has ended
+
+  /** The session attached to this request, while it is alive. */
+  def attached: Option[SessionStateImpl] =
+    val s = attachedState
+    if s != null && s.isAlive then Some(s) else None
+
+  /** Attaches `state`, which `enter` admits as a running request of its session; returns the session it replaces, which
+    * the caller leaves, or `null`. Nothing changes when `state` is attached already.
+    * @throws ContextNotActiveException once the request has ended
+    */
+  def attach(state: SessionStateImpl, enter: SessionStateImpl => Unit): SessionStateImpl = synchronized {
+    if closed then throw new ContextNotActiveException("The request context (@RequestScoped) has ended")
+    val previous = attachedState
+    if previous eq state then null
+    else
+      enter(state)
+      attachedState = state
+      previous
+  }
+
+  /** Ends the attachment when the request ends; returns the session the caller leaves, or `null`. */
+  def detach(): SessionStateImpl = synchronized {
+    closed = true
+    val s = attachedState
+    attachedState = null
+    s
+  }
 
 /** The internal per-thread context seam (7.5, ADR-C14; Q-C4, decided: `ThreadLocal` on the JVM), keyed by the
   * thread-bound contexts of the runtime (request and session).
@@ -252,7 +284,13 @@ private[runtime] object ContextSeam:
         case Some(p) => bind(ctx, p)
         case None    => unbind(ctx)
 
+  /** Whether `activation` is what is bound for `ctx` on the calling thread, alive or not. */
+  def isBound(ctx: AnyRef, activation: Activation): Boolean = local.get().get(ctx).exists(_ eq activation)
+
   def snapshot(): Contexts.Snapshot = new Captured(local.get().filter(_._2.isAlive))
+
+  /** The snapshot of no context (`Contexts.unbound`, 7.5). */
+  val empty: Contexts.Snapshot = new Captured(Map.empty)
 
   private final class Captured(entries: Map[AnyRef, Activation]) extends Contexts.Snapshot:
     def run[T](body: => T): T =
@@ -299,15 +337,20 @@ private[runtime] final class RequestContext(rt: Runtime) extends AlterableContex
     rt.fireContextLifecycle(Sym.Initialized, new Initialized(classOf[RequestScoped]), Sym.RequestScoped)
     s
 
+  /** The request active on the calling thread, if any. */
+  def currentStore: Option[RequestStore] = activeStore.collect { case r: RequestStore => r }
+
   def deactivateCurrent(): Unit =
-    activeStore.collect { case r: RequestStore => r }.foreach { s =>
+    currentStore.foreach { s =>
       try rt.fireContextLifecycle(Sym.BeforeDestroyed, new BeforeDestroyed(classOf[RequestScoped]), Sym.RequestScoped)
       finally
         try s.store.destroyAll()
         finally
           s.markDestroyed()
           ContextSeam.unbind(this)
-          rt.fireContextLifecycle(Sym.Destroyed, new Destroyed(classOf[RequestScoped]), Sym.RequestScoped)
+          val attached = s.detach()
+          try rt.fireContextLifecycle(Sym.Destroyed, new Destroyed(classOf[RequestScoped]), Sym.RequestScoped)
+          finally if attached != null then rt.sessionContext.detached(attached)
     }
 
 /** Stateful `@Dependent` controller of the calling thread's request context (S §6.5.2.1, 7.4). */
@@ -382,7 +425,8 @@ private[runtime] final class SessionStateImpl(val id: String, val owner: Session
 
 /** The built-in context of `@SessionScoped` (7.6): active per thread through [[ContextSeam]] while the platform runs a
   * request of a session through [[SessionContextControllerImpl]], with lifecycle events whose payload is the session's
-  * state; the sessions still alive are destroyed at shutdown.
+  * state; the sessions still alive are destroyed at shutdown. Where no session is bound on the thread, the session
+  * attached to the active request is active.
   */
 private[runtime] final class SessionContext(rt: Runtime) extends AlterableContext, StoreContext:
 
@@ -390,12 +434,20 @@ private[runtime] final class SessionContext(rt: Runtime) extends AlterableContex
 
   def scope: SymbolId = Sym.SessionScoped
 
+  private def current: Option[Activation] =
+    val bound = ContextSeam.get(this)
+    if bound.isDefined then bound
+    else
+      rt.requestContext.currentStore match
+        case Some(request) => request.attached
+        case None          => None
+
   private def requireState(): Activation =
-    ContextSeam.get(this).getOrElse(
+    current.getOrElse(
       throw new ContextNotActiveException("No session context (@SessionScoped) is active on thread " + Thread.currentThread().getName)
     )
 
-  def isActive: Boolean = ContextSeam.get(this).isDefined
+  def isActive: Boolean = current.isDefined
 
   def get[T](contextual: Contextual[T], creationalContext: CreationalContext[T]): T =
     requireState().store.get(contextual, creationalContext)
@@ -417,10 +469,42 @@ private[runtime] final class SessionContext(rt: Runtime) extends AlterableContex
     }
     state
 
-  def run[T](state: SessionStateImpl)(body: => T): T =
+  private def enterOrFail(state: SessionStateImpl): Unit =
     if !state.enter() then throw new IllegalStateException("The session " + state.id + " has been invalidated")
+
+  def run[T](state: SessionStateImpl)(body: => T): T =
+    enterOrFail(state)
     try ContextSeam.within(this, state)(body)
-    finally if state.leave() then destroyState(state)
+    finally leave(state)
+
+  /** A request of `state` that runs until it leaves (XR-S2). */
+  def enter(state: SessionStateImpl): SessionRequest =
+    enterOrFail(state)
+    SessionRequestImpl(state, this)
+
+  /** Runs one turn of a request entered with [[enter]]. */
+  def turn[T](state: SessionStateImpl)(body: => T): T = ContextSeam.within(this, state)(body)
+
+  /** Ends a running request of `state`; destroys the session if it was the last request of an invalidated one. */
+  def leave(state: SessionStateImpl): Unit =
+    if state.leave() then destroyState(state)
+
+  /** Attaches `state` to the request active on the calling thread (XR-S2) and binds it here. */
+  def attach(state: SessionStateImpl): Unit =
+    val request = rt.requestContext.currentStore.getOrElse(
+      throw new ContextNotActiveException(
+        "No request context (@RequestScoped) is active on thread " + Thread.currentThread().getName +
+          ": a session is attached to the active request"
+      )
+    )
+    val replaced = request.attach(state, enterOrFail)
+    ContextSeam.bind(this, state)
+    if replaced != null then leave(replaced)
+
+  /** The request `state` was attached to has ended: unbinds it where `attach` bound it, then leaves. */
+  def detached(state: SessionStateImpl): Unit =
+    if ContextSeam.isBound(this, state) then ContextSeam.unbind(this)
+    leave(state)
 
   def invalidate(state: SessionStateImpl): Unit =
     if state.invalidate() then destroyState(state)
@@ -451,4 +535,46 @@ private[runtime] final class SessionContextControllerImpl(rt: Runtime) extends S
 
   def begin(id: String): SessionState                  = rt.sessionContext.begin(id)
   def run[T](session: SessionState)(body: => T): T     = rt.sessionContext.run(own(session))(body)
+  def enter(session: SessionState): SessionRequest     = rt.sessionContext.enter(own(session))
+  def attach(session: SessionState): Unit              = rt.sessionContext.attach(own(session))
   def invalidate(session: SessionState): Unit          = rt.sessionContext.invalidate(own(session))
+
+/** One request of a session that runs in several turns (7.6, XR-S2): it holds the session as running from `enter` until
+  * `leave` and the end of the last turn running then, so that an invalidation waits for it.
+  */
+private[runtime] final class SessionRequestImpl(state: SessionStateImpl, owner: SessionContext) extends SessionRequest:
+  private var turns    = 0     // guarded by this
+  private var left     = false // guarded by this
+  private var released = false // guarded by this
+
+  def session: SessionState = state
+
+  def run[T](body: => T): T =
+    synchronized {
+      if left then throw new IllegalStateException("This request of the session " + state.id + " has left")
+      turns += 1
+    }
+    try owner.turn(state)(body)
+    finally if endTurn() then owner.leave(state)
+
+  def leave(): Unit = if markLeft() then owner.leave(state)
+
+  private def endTurn(): Boolean = synchronized {
+    turns -= 1
+    releasable()
+  }
+
+  private def markLeft(): Boolean = synchronized {
+    if left then false
+    else
+      left = true
+      releasable()
+  }
+
+  private def releasable(): Boolean =
+    if left && turns == 0 && !released then
+      released = true
+      true
+    else false
+
+  override def toString: String = "SessionRequest(" + state.id + ")"

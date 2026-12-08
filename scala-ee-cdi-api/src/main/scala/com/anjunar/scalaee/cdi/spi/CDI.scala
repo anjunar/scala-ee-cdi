@@ -33,6 +33,11 @@ trait CDIProvider:
   /** Captures the contexts currently active on the calling thread (`Contexts.snapshot`, 7.5). */
   def captureContexts(): Contexts.Snapshot
 
+  /** A snapshot of no context: its `run` unbinds the contexts of the calling thread and restores them afterwards
+    * (`Contexts.unbound`, 7.5).
+    */
+  def emptyContexts(): Contexts.Snapshot
+
 object CDIProvider:
 
   // A failure is kept and thrown on every access as it is, as Reflection's provider holder does, instead of failing this

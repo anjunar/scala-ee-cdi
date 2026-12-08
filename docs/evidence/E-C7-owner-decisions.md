@@ -140,3 +140,24 @@ the release of 1.0.0 the owner was asked in German: "Soll CDI unter der MIT-Lize
 | Q-C17 | Scala EE CDI is published under the MIT licence, as Scala EE Reflection: `LICENSE`, `ThisBuild / licenses := List(License.MIT)` and the README's licence line stay as they are |
 
 No open question of section 16.4 remains.
+
+## Decision of 2026-12-08 on the family's requests (draft 0.40)
+
+Draft 0.39 recorded the requests of the family's other members (16.7, E-C60) and left three additions to the public API
+open for the owner. While the family was brought to 1.0, the owner was given seven decisions in German, each with a
+recommendation; for this container:
+
+> 4. **CDI, Anfragen von Servlet, JAX-RS und UI:** [...] b) Zwei kleine API-Ergänzungen: `Contexts.unbound` (XR-S1) und
+> ein Execution Context, der beim Erzeugen erfasst (XR-RS2). [...] Empfehlung: ja, in 1.0. c) Die zwei Session-Lücken
+> (XR-S2): Eine asynchrone Anfrage hält ihre Session über `invalidate` hinweg am Leben, und eine Session, die mitten in
+> einer Anfrage beginnt, ist sofort aktiv. Empfehlung: ja, in 1.0.
+
+He answered, in the project chat, verbatim: "alles wie empfohlen".
+
+| Id | Decision |
+|---|---|
+| XR-S1 | `Contexts.unbound[T](body: => T): T` in 1.0, the name of the empty snapshot and the family's device for a suspension (7.5) |
+| XR-RS2 (1) | An execution context that captures when it is made, `Contexts.capturing(ec)`, in 1.0 (7.5) |
+| XR-S2 | Both session gaps closed in 1.0, as additions: a request of a session that runs until it leaves (`enter`, `SessionRequest`) and a session attached to the request that begins it (`attach`) (7.6) |
+
+Built and verified in draft 0.40 (E-C61).

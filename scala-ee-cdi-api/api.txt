@@ -13,8 +13,10 @@ class com.anjunar.scalaee.cdi.context.ContextException extends java.lang.Runtime
 final class com.anjunar.scalaee.cdi.context.ContextNotActiveException extends com.anjunar.scalaee.cdi.context.ContextException
   def this(message: String)
 object com.anjunar.scalaee.cdi.context.Contexts
+  def capturing(ec: scala.concurrent.ExecutionContext): scala.concurrent.ExecutionContext
   def propagating(ec: scala.concurrent.ExecutionContext): scala.concurrent.ExecutionContext
   def snapshot(): com.anjunar.scalaee.cdi.context.Contexts.Snapshot
+  def unbound[T](body: => T): T
 trait com.anjunar.scalaee.cdi.context.Contexts.Snapshot
   abstract def run[T](body: => T): T
 @com.anjunar.scalaee.cdi.inject.Inherited @com.anjunar.scalaee.cdi.inject.Scope @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.Dependent extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
@@ -33,9 +35,15 @@ trait com.anjunar.scalaee.cdi.context.RequestContextController
 @com.anjunar.scalaee.cdi.context.NormalScope @com.anjunar.scalaee.cdi.inject.Inherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.RequestScoped extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
   def this()
 trait com.anjunar.scalaee.cdi.context.SessionContextController
+  abstract def attach(session: com.anjunar.scalaee.cdi.context.SessionState): scala.Unit
   abstract def begin(id: String): com.anjunar.scalaee.cdi.context.SessionState
+  abstract def enter(session: com.anjunar.scalaee.cdi.context.SessionState): com.anjunar.scalaee.cdi.context.SessionRequest
   abstract def invalidate(session: com.anjunar.scalaee.cdi.context.SessionState): scala.Unit
   abstract def run[T](session: com.anjunar.scalaee.cdi.context.SessionState)(body: => T): T
+trait com.anjunar.scalaee.cdi.context.SessionRequest
+  abstract def leave(): scala.Unit
+  abstract def run[T](body: => T): T
+  abstract def session: com.anjunar.scalaee.cdi.context.SessionState
 @com.anjunar.scalaee.cdi.context.NormalScope @com.anjunar.scalaee.cdi.inject.Inherited @com.anjunar.scalaee.reflection.annotation.reflect final class com.anjunar.scalaee.cdi.context.SessionScoped extends scala.annotation.Annotation, scala.annotation.StaticAnnotation
   def this()
 trait com.anjunar.scalaee.cdi.context.SessionState
@@ -320,6 +328,7 @@ object com.anjunar.scalaee.cdi.spi.CDI
   def current: com.anjunar.scalaee.cdi.spi.CDI
 trait com.anjunar.scalaee.cdi.spi.CDIProvider
   abstract def captureContexts(): com.anjunar.scalaee.cdi.context.Contexts.Snapshot
+  abstract def emptyContexts(): com.anjunar.scalaee.cdi.context.Contexts.Snapshot
   abstract def getCDI: scala.Option[com.anjunar.scalaee.cdi.spi.CDI]
   abstract def newSeContainerInitializer(): com.anjunar.scalaee.cdi.se.SeContainerInitializer
 object com.anjunar.scalaee.cdi.spi.CDIProvider

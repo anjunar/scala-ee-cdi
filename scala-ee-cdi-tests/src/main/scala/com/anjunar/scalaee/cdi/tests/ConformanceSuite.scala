@@ -58,6 +58,13 @@ object ConformanceSuite:
   private[tests] def attempt(body: => Any): String =
     Try(body).fold(e => e.getClass.getSimpleName, { case () => "()"; case v => String.valueOf(v) })
 
+  /** An execution context that keeps its tasks until `runAll`, on the calling thread: the same order on every platform. */
+  private final class Queue extends ExecutionContext:
+    private val tasks                         = ArrayBuffer.empty[Runnable]
+    def execute(runnable: Runnable): Unit     = tasks += runnable
+    def reportFailure(cause: Throwable): Unit = cause.printStackTrace()
+    def runAll(): Unit                        = while tasks.nonEmpty do tasks.remove(0).run()
+
   /** A deployment whose checks complete in a future, at its place in the output; the container closes when it has. */
   private[tests] def laterIn(classes: String*)(extensions: Extension*)(body: SeContainer => Future[Unit]): Unit =
     val segment = ArrayBuffer.empty[(Boolean, String)]
@@ -1062,6 +1069,203 @@ object ConformanceSuite:
           "BeforeDestroyed(Session F):true",
           "cart#6 destroyed with [f]",
           "Destroyed(Session F):false"
+        )
+      )
+    }
+
+    // ---- The family's requests (16.7): Contexts.unbound (XR-S1), Contexts.capturing (XR-RS2), a session request that
+    // runs in several turns and a session attached to a request (XR-S2)
+
+    CartSeq.reset()
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val web     = c.select[WebStandIn].get
+      val s       = web.sessions.begin("G")
+      val request = web.sessions.enter(s)
+      request.run(web.cart.add("a"))
+      val between = attempt(web.cart.items)
+      web.sessions.invalidate(s)
+      Log.add("invalidated while the request waits")
+      val second  = request.run { web.cart.add("b"); web.cart.items }
+      val refused = (attempt(web.sessions.enter(s)), attempt(web.sessions.run(s)(())))
+      val last = request.run {
+        request.leave()
+        Log.add("left inside its last turn")
+        s.isAlive
+      }
+      val after = (s.isAlive, attempt(request.run(())), attempt(request.leave()), request.session eq s)
+      check(
+        "P §13.4.3.2, 7.6, XR-S2",
+        "a request entered with enter holds its session between its turns until it leaves; an invalidation waits for it",
+        (between, second, refused, last, after, Log.take()),
+        (
+          "ContextNotActiveException",
+          Vector("a", "b"),
+          ("IllegalStateException", "IllegalStateException"),
+          true,
+          (false, "IllegalStateException", "()", true),
+          Vector(
+            "Initialized(Session G):true",
+            "invalidated while the request waits",
+            "left inside its last turn",
+            "BeforeDestroyed(Session G):true",
+            "cart#1 destroyed with [a,b]",
+            "Destroyed(Session G):false"
+          )
+        )
+      )
+    }
+
+    CartSeq.reset()
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val web      = c.select[WebStandIn].get
+      val session  = c.beanManager.getContexts(Reflection.typeOf[SessionScoped].classSymbol.get).head
+      val request  = c.beanManager.getContexts(Reflection.typeOf[RequestScoped].classSymbol.get).head
+      val s        = web.sessions.begin("J")
+      val observed = web.sessions.run(s) {
+        val _ = web.requests.activate()
+        web.cart.add("j")
+        val inside   = Contexts.unbound((request.isActive, session.isActive, attempt(web.cart.items)))
+        val nested   = Contexts.unbound((web.sessions.run(s)(web.cart.items), session.isActive))
+        val restored = (request.isActive, web.cart.items)
+        val failed   = attempt(Contexts.unbound(throw new IllegalArgumentException("in the body")))
+        val again    = (request.isActive, session.isActive)
+        web.requests.deactivate()
+        (inside, nested, restored, failed, again)
+      }
+      web.sessions.invalidate(s)
+      val _ = Log.take()
+      check(
+        "7.5, XR-S1",
+        "Contexts.unbound runs a body with no request or session context and restores both afterwards, after a failure too",
+        observed,
+        ((false, false, "ContextNotActiveException"), (Vector("j"), false), (true, Vector("j")), "IllegalArgumentException", (true, true))
+      )
+    }
+
+    CartSeq.reset()
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val web       = c.select[WebStandIn].get
+      val queue     = Queue()
+      val nothing   = Contexts.capturing(queue)
+      val h         = web.sessions.begin("H")
+      val i         = web.sessions.begin("I")
+      val completed = Promise[Unit]()
+      val (capH, viaCapturing, viaPropagating, viaNothing) = web.sessions.run(h) {
+        web.cart.add("h")
+        val capH = Contexts.capturing(queue)
+        (
+          capH,
+          completed.future.map(_ => web.cart.items)(using capH),
+          completed.future.map(_ => web.cart.items)(using Contexts.propagating(queue)),
+          Future(attempt(web.cart.items))(using nothing)
+        )
+      }
+      web.sessions.run(i) {
+        web.cart.add("i")
+        completed.success(())
+      }
+      queue.runAll()
+      web.sessions.invalidate(h)
+      val stale = Future(attempt(web.cart.items))(using capH)
+      queue.runAll()
+      web.sessions.invalidate(i)
+      val _ = Log.take()
+      check(
+        "7.5, XR-RS2",
+        "Contexts.capturing runs every task in the snapshot taken when it is made, propagating in the submitter's; a destroyed context is inactive",
+        (viaCapturing.value, viaPropagating.value, viaNothing.value, stale.value),
+        (
+          Some(Success(Vector("h"))),
+          Some(Success(Vector("i"))),
+          Some(Success("ContextNotActiveException")),
+          Some(Success("ContextNotActiveException"))
+        )
+      )
+    }
+
+    CartSeq.reset()
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val web            = c.select[WebStandIn].get
+      val stray          = web.sessions.begin("K0")
+      val outsideRequest = attempt(web.sessions.attach(stray))
+      web.sessions.invalidate(stray)
+      val _      = web.requests.activate()
+      val early  = Contexts.snapshot()
+      val before = attempt(web.cart.items)
+      val s      = web.sessions.begin("K")
+      web.sessions.attach(s)
+      web.sessions.attach(s)
+      web.cart.add("login")
+      val late       = Contexts.snapshot()
+      val laterTurns = Contexts.unbound((early.run(web.cart.items), late.run(web.cart.items)))
+      web.sessions.invalidate(s)
+      Log.add("invalidated during the request")
+      val alive = s.isAlive
+      web.requests.deactivate()
+      val after = (s.isAlive, attempt(web.cart.items), attempt(web.sessions.attach(s)))
+      check(
+        "7.6, XR-S2",
+        "a session begun in a request and attached is its session for the rest of it, in later turns too, and runs until the request ends",
+        (outsideRequest, before, laterTurns, alive, after, Log.take()),
+        (
+          "ContextNotActiveException",
+          "ContextNotActiveException",
+          (Vector("login"), Vector("login")),
+          true,
+          (false, "ContextNotActiveException", "ContextNotActiveException"),
+          Vector(
+            "Initialized(Session K0):true",
+            "BeforeDestroyed(Session K0):true",
+            "Destroyed(Session K0):false",
+            "Initialized(Session K):true",
+            "invalidated during the request",
+            "BeforeDestroyed(Session K):true",
+            "cart#1 destroyed with [login]",
+            "Destroyed(Session K):false"
+          )
+        )
+      )
+    }
+
+    CartSeq.reset()
+    deploy("SessionCart", "SessionLifecycleRecorder", "WebStandIn")() { c =>
+      val web   = c.select[WebStandIn].get
+      val old   = web.sessions.begin("L")
+      var fresh = Option.empty[SessionState]
+      val inRequest = web.sessions.run(old) {
+        val _ = web.requests.activate()
+        web.cart.add("anonymous")
+        web.sessions.invalidate(old)
+        val m = web.sessions.begin("M")
+        fresh = Some(m)
+        web.sessions.attach(m)
+        web.cart.add("user")
+        val items = web.cart.items
+        web.requests.deactivate()
+        Log.add("the request ends")
+        (items, old.isAlive, m.isAlive)
+      }
+      val m     = fresh.get
+      val later = (old.isAlive, web.sessions.run(m)(web.cart.items))
+      web.sessions.invalidate(m)
+      check(
+        "7.6, XR-S2",
+        "a login that invalidates the session and attaches a new one: the new one serves the rest of the request and survives it, the old one ends with it",
+        (inRequest, later, Log.take()),
+        (
+          (Vector("user"), true, true),
+          (false, Vector("user")),
+          Vector(
+            "Initialized(Session L):true",
+            "Initialized(Session M):true",
+            "the request ends",
+            "BeforeDestroyed(Session L):true",
+            "cart#1 destroyed with [anonymous]",
+            "Destroyed(Session L):false",
+            "BeforeDestroyed(Session M):true",
+            "cart#2 destroyed with [user]",
+            "Destroyed(Session M):false"
+          )
         )
       )
     }
