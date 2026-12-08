@@ -115,6 +115,23 @@ lazy val keepGeneratedTasty: Seq[Setting[?]] = Seq(
 
 lazy val jvmCompatibility = compatibilitySettings((name, binary) => name + "_" + binary)
 
+/** Methods a minor release added to traits of the API that only the container implements: extensions and applications
+  * obtain them from the container and call them, and never implement them, so MiMa's `ReversedMissingMethodProblem` and
+  * TASTy-MiMa's new abstract member break no caller (docs/compatibility.md, section 3). Each entry names its release.
+  */
+val containerImplemented = Seq(
+  "com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator.transactionPhase" // 1.1.0, A-C2 (E-C62)
+)
+
+lazy val apiJvmCompatibility: Seq[Setting[?]] = jvmCompatibility ++ Seq(
+  mimaBinaryIssueFilters ++= containerImplemented.map(
+    com.typesafe.tools.mima.core.ProblemFilters.exclude[com.typesafe.tools.mima.core.ReversedMissingMethodProblem](_)
+  ),
+  TastyMima.tastyMiMaProblemFilters ++= containerImplemented
+)
+
+lazy val apiJsCompatibility: Seq[Setting[?]] = jsCompatibilitySettings ++ Seq(TastyMima.tastyMiMaProblemFilters ++= containerImplemented)
+
 // The version of Scala EE Reflection this build consumes (the plugin's own version, project/plugins.sbt). Since
 // 2026-12-08 the family's 1.0.1 (the owner's decision: every member moves at once, docs/release.md section 3), its
 // snapshot until Reflection's release commit; the release commit drops "-SNAPSHOT" here and in project/plugins.sbt.
@@ -175,8 +192,8 @@ lazy val apiMatrix = projectMatrix
     reflectionScope := ReflectionScope.Annotated
   )
   .settings(keepGeneratedTasty)
-  .jvmPlatform(scalaVersions = Seq(scalaV), settings = jvmCompatibility)
-  .jsPlatform(scalaVersions = Seq(scalaV), settings = jsCompatibilitySettings)
+  .jvmPlatform(scalaVersions = Seq(scalaV), settings = apiJvmCompatibility)
+  .jsPlatform(scalaVersions = Seq(scalaV), settings = apiJsCompatibility)
   .nativePlatform(scalaVersions = Seq(scalaV))
 
 // The JVM rows by project id, so that every other project refers to them as before the matrix.

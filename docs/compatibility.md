@@ -40,6 +40,12 @@ it relied on a defect.
 * **MiMa and TASTy-MiMa** against every version of `project/compatibility-baselines.txt` (since M13):
   `scripts/verify-compatibility.sh`. TASTy-MiMa runs through Scala EE Reflection's port of sbt-tasty-mima's task to
   sbt 2 (`project/TastyMima.scala`). Both compare the JAR, what is published (E-C52).
+* **Traits only the container implements.** Configurators and the container's other handles of `spi`
+  (`ObserverMethodConfigurator` and its kind) are obtained from the container and called; no extension or application
+  implements them. A minor release may add an abstract method to such a trait, as CDI's own minor versions do: no
+  caller breaks, while MiMa reports a `ReversedMissingMethodProblem` and TASTy-MiMa a new abstract member. Each such
+  method is filtered by name, with the release that added it, in `containerImplemented` (`build.sbt`), and nothing
+  else of the API is filtered. 1.1.0: `ObserverMethodConfigurator.transactionPhase` (8.4, A-C2, E-C62).
 * **Not checked: Reflection's generated code**, its metadata classes `C$$Reflection` and the package
   `com.anjunar.scalaee.reflection.generated`. No caller refers to them, and Reflection's ABI version governs their
   compatibility. MiMa reads the TASTy file that a class file names, so the JARs of annotation, API and test kit keep the

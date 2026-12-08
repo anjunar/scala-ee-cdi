@@ -112,8 +112,55 @@ the deferred notification.
   verify-ap0: every check passed (with the native image)
   verify exit 0
 
-The run with Scala 3.10.1 and the compatibility check against 1.0.0 follow after the commit (the ORM's WP10 waits for
-it) and are added below.
+The run with Scala 3.10.1 and the compatibility check against 1.0.0 followed after the commit 0c35f14 (the ORM's WP10
+waited for it); they are sections 4 and 5.
+
+4. The verification with Scala 3.10.1
+-------------------------------------
+
+Command (Git Bash, 2026-12-08, checkout 0c35f14; on the efficiency cores while the machine built other projects):
+
+    SCALA_EE_SCALA_VERSION=3.10.1 LLVM_BIN="C:/Program Files/LLVM/bin" scripts/verify-ap0.sh
+
+Without --native, as the script's 3.10.1 runs always were. 9 min 56 s. Every step passed:
+
+    == checks 1 to 11 and 13: the conformance program on the JVM        82 lines as expected
+    == check 15: the deployment report, twice                          byte-identical, 29 lines
+    == phase C5 RR-5: reflectionScope Annotated                         82 lines as expected
+    == phase C1 test suites   T summary conformance=205 failed=0 negative=75 failed=0 testkit=5 failed=0
+    == phase C1 plugin        left out: the plugin and the published artifacts are built with Scala 3.9.0
+    == phase C1 platforms     33 lines identical on the JVM, Node.js and natively
+    == phase C6 platforms     82 lines identical on the JVM, Node.js and natively; deployment reports equal, 29 lines
+    == phase C6 suites        Scala Native: 286 lines as expected; Node.js: 286 lines as expected
+    == phase C5 API freeze    scala-ee-annotation 7, scala-ee-cdi-api 494, scala-ee-cdi-testkit 24 lines as recorded
+    verify-ap0: every check passed
+
+5. The compatibility check against 1.0.0
+----------------------------------------
+
+Command: scripts/verify-compatibility.sh --use-published (CDI 1.0.0 from Maven Central, v1.0.0 = b4db0ab).
+
+The first run, on 0c35f14, found the one expected problem and stopped there:
+
+    scala-ee-cdi-api: Found 1 potential problems
+     * abstract method transactionPhase(com.anjunar.scalaee.cdi.event.TransactionPhase)
+       com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator in trait
+       com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator is present only in current version
+       (ReversedMissingMethodProblem)
+
+ObserverMethodConfigurator is a handle the container gives an extension (ProcessObserverMethod.configureObserverMethod,
+AfterBeanDiscovery.addObserverMethod); extensions call it and never implement it, so the new abstract method breaks no
+caller. CDI's own minor versions add methods to such configurators. The method is filtered by name, for MiMa and
+TASTy-MiMa, in `containerImplemented` (build.sbt, the API's JVM and Scala.js rows), and docs/compatibility.md section 3
+states the rule; nothing else of the API is filtered. The second run, with the filter:
+
+    PASS annotation/mimaReportBinaryIssues        PASS annotation/tastyMiMaReportIssues
+    PASS api/mimaReportBinaryIssues               PASS api/tastyMiMaReportIssues
+    PASS testkit/mimaReportBinaryIssues           PASS testkit/tastyMiMaReportIssues
+    PASS sbtScalaEeCdi/mimaReportBinaryIssues     PASS sbtScalaEeCdi/tastyMiMaReportIssues
+    PASS annotationJS/tastyMiMaReportIssues       PASS apiJS/tastyMiMaReportIssues
+    PASS testkitJS/tastyMiMaReportIssues
+    # every check passed
 
 Findings
 --------
