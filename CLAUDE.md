@@ -7,7 +7,7 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
-State (2026-12-08): `master` is 1.1.0-SNAPSHOT, `1.0.x` the 1.0 line. Architecture draft 0.43: A-C3 of the stack plan for 1.1, an observer on a bean of an inactive scope is not called (S §9.5, 8.1) and `CDI.current` is per container (6.5, E-C65). Draft 0.41: transactional observers for 1.1 through the SPI `TransactionServices`, which the owner of transactions (the ORM) declares as one bean (8.4, ADR-C10, A-C2 of the stack plan, C133, C209, E-C62). Draft 0.40: the family's requests of 16.7 built (`Contexts.unbound`, `Contexts.capturing`,
+State (2026-12-08): `master` is 1.1.0-SNAPSHOT, `1.0.x` the 1.0 line. Architecture draft 0.44: A-C4 of the stack plan for 1.1, `ClientProxy.unwrap` for Validation's XR-V2 (7.2) and the platforms' own libraries on `cdiValidate`'s class path with C135 for a class that cannot be loaded, UI's XR-U1 (12.5, E-C66). Draft 0.43: A-C3 of the stack plan for 1.1, an observer on a bean of an inactive scope is not called (S §9.5, 8.1) and `CDI.current` is per container (6.5, E-C65). Draft 0.41: transactional observers for 1.1 through the SPI `TransactionServices`, which the owner of transactions (the ORM) declares as one bean (8.4, ADR-C10, A-C2 of the stack plan, C133, C209, E-C62). Draft 0.40: the family's requests of 16.7 built (`Contexts.unbound`, `Contexts.capturing`,
 `SessionContextController.enter` with `SessionRequest`, `attach`; E-C61, decided by the owner, E-C7); AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
 decorators, `InterceptionFactory`), phase C4 (`@SessionScoped` through a web SPI, `scala-ee-cdi-testkit`,
@@ -160,5 +160,6 @@ says what each draft changed. The roadmap has no phase after C6. A change of the
 The owner released 1.0.0 on 2026-12-08 by `docs/release.md`, with Reflection 1.0.0 and 1.0.1 and the family, and pushed
 `master`, `1.0.x` and the tag. `1.0.x` carries the 1.0 line (C134 and the documented class shapes of normal scopes,
 A-C1 and A-C7 of the Anjunar stack plan, for 1.0.1), `master` 1.1 (transactional observers, A-C2, draft 0.41; A-C3, observers of an inactive scope and `CDI.current` per
-container, draft 0.43). Next are the stack plan's A-C4 (Validation's
-XR-V2, UI's XR-U1) and A-C5 (the bootstrap at about 60 modules), and the CI runs after the owner's next push.
+container, draft 0.43; A-C4, `ClientProxy.unwrap` and the platforms' libraries in `cdiValidate`, draft 0.44). Next are the
+stack plan's A-C5 (the bootstrap at about 60 modules), the merge of `1.0.x` into `master` (C134), and the CI runs
+after the owner's next push.

@@ -112,6 +112,8 @@ S 7.5, ADR-C14 ok on one thread (Scala.js) a later task sees the active request;
 S §5.4, §6.5.3 ok a @RequestScoped final class behind a trait: one instance per request through its client proxy, ContextNotActiveException outside: (ContextNotActiveException,hello a from #1,hello b from #1,hello c from #2)
 S §5.4.1, 7.2 ok an @ApplicationScoped class with inert construction: its class proxy, one per bean, toString delegated, identity its own: ((1,2),Counter(2),true,false,true,true)
 S §5.4 ok an @ApplicationScoped case class behind a trait, injected through the trait: 1042
+S §5.4, 7.2 ok ClientProxy.unwrap gives a client proxy's contextual instance in the active context, ContextNotActiveException outside: (ContextNotActiveException,(true,false,true,true,hello u from #1))
+S §5.4, 7.2 ok a class proxy unwraps to its class's instance; any other object is its own target and no client proxy: (true,true,true,false,s,false)
 S §3.10, §5.6.1 ok a normal-scoped bean without client proxy that nothing injects is legal; a lookup is UnproxyableResolutionException: (Vector(Unproxied observed Startup),UnproxyableResolutionException)
 S 6.9, §5.4 ok a cycle through normal-scoped beans resolves: each holds the other's client proxy: tock
 S §3.2, 7.2 ok a @RequestScoped producer of a trait: a client proxy of its result type, one product per request: (user-1,user-1,user-2)
@@ -288,4 +290,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=210 failed=0 negative=75 failed=0 testkit=5 failed=0
+T summary conformance=212 failed=0 negative=75 failed=0 testkit=5 failed=0

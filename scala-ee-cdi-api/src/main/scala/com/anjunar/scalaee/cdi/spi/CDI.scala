@@ -40,6 +40,43 @@ trait CDIProvider:
     */
   def emptyContexts(): Contexts.Snapshot
 
+  /** Whether `reference` is the client proxy of a normal-scoped bean of a running container ([[ClientProxy]], 7.2;
+    * since 1.1).
+    */
+  def isClientProxy(reference: AnyRef): Boolean
+
+  /** The contextual instance behind `reference` if it is the client proxy of a normal-scoped bean of a running
+    * container, else `None` ([[ClientProxy.unwrap]], 7.2; since 1.1).
+    * @throws com.anjunar.scalaee.cdi.context.ContextNotActiveException
+    *   if it is one and its bean's scope has no active context on the calling thread
+    */
+  def clientProxyTarget(reference: AnyRef): Option[AnyRef]
+
+/** Client proxies (7.2) for integration code that must see the object behind a reference, as a validator does before it
+  * looks up an object's class (Scala EE Validation's `Unwrapper`, its XR-V2). CDI has no such API; Weld offers
+  * `WeldClientProxy`, Quarkus ArC `ClientProxy.unwrap`. Since 1.1.
+  */
+object ClientProxy:
+
+  /** Whether `reference` is the client proxy of a normal-scoped bean of a running container. An interception proxy
+    * (9.1) is none: it is the contextual instance itself, which [[unwrap]] returns as the container holds it.
+    * @throws IllegalStateException if `scala-ee-cdi-runtime` is not part of the program
+    */
+  def isClientProxy(reference: Any): Boolean = reference match
+    case r: AnyRef => CDIProvider.current.isClientProxy(r)
+    case _         => false
+
+  /** The object behind `reference`: for a client proxy the contextual instance of its bean in the active context of the
+    * bean's scope on the calling thread, created if there is none yet, as a call through the proxy would create it; any
+    * other object itself.
+    * @throws com.anjunar.scalaee.cdi.context.ContextNotActiveException
+    *   if `reference` is a client proxy and its bean's scope has no active context on the calling thread
+    * @throws IllegalStateException if `scala-ee-cdi-runtime` is not part of the program
+    */
+  def unwrap[T](reference: T): T = reference match
+    case r: AnyRef => CDIProvider.current.clientProxyTarget(r).fold(reference)(_.asInstanceOf[T])
+    case _         => reference
+
 object CDIProvider:
 
   // A failure is kept and thrown on every access as it is, as Reflection's provider holder does, instead of failing this

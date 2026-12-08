@@ -328,11 +328,16 @@ object com.anjunar.scalaee.cdi.spi.CDI
   def current: com.anjunar.scalaee.cdi.spi.CDI
 trait com.anjunar.scalaee.cdi.spi.CDIProvider
   abstract def captureContexts(): com.anjunar.scalaee.cdi.context.Contexts.Snapshot
+  abstract def clientProxyTarget(reference: scala.AnyRef): scala.Option[scala.AnyRef]
   abstract def emptyContexts(): com.anjunar.scalaee.cdi.context.Contexts.Snapshot
   abstract def getCDI: scala.Option[com.anjunar.scalaee.cdi.spi.CDI]
+  abstract def isClientProxy(reference: scala.AnyRef): scala.Boolean
   abstract def newSeContainerInitializer(): com.anjunar.scalaee.cdi.se.SeContainerInitializer
 object com.anjunar.scalaee.cdi.spi.CDIProvider
   def current: com.anjunar.scalaee.cdi.spi.CDIProvider
+object com.anjunar.scalaee.cdi.spi.ClientProxy
+  def isClientProxy(reference: scala.Any): scala.Boolean
+  def unwrap[T](reference: T): T
 trait com.anjunar.scalaee.cdi.spi.Context
   abstract def get[T](contextual: com.anjunar.scalaee.cdi.spi.Contextual[T]): scala.Option[T]
   abstract def get[T](contextual: com.anjunar.scalaee.cdi.spi.Contextual[T], creationalContext: com.anjunar.scalaee.cdi.spi.CreationalContext[T]): T

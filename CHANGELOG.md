@@ -2,8 +2,9 @@
 
 ## 1.1.0 (unreleased)
 
-Additions to the API only; the API check compares 1.1 with 1.0.0. Two changes of behaviour, without a change of
-signature: observers of an inactive scope and `CDI.current` with several containers.
+Additions to the API only; the API check compares 1.1 with 1.0.0. Three changes of behaviour, without a change of
+signature: observers of an inactive scope, `CDI.current` with several containers, and C135 where 1.0 threw
+`NoClassDefFoundError`.
 
 * **Transactional observers wait for the transaction** (architecture document 8.4): `cdi.spi.TransactionServices`, an
   SPI that the member owning transactions implements (Scala EE ORM's CDI module). With such a bean and an active
@@ -20,6 +21,16 @@ signature: observers of an inactive scope and `CDI.current` with several contain
   them, it is the container whose request or session context is active on the calling thread, else the one the
   calling thread started, else the one started last. With one container nothing changes; 1.0 gave the one started
   last, whatever the thread.
+* **`ClientProxy.unwrap`** (7.2): `cdi.spi.ClientProxy.unwrap(reference)` returns the contextual instance behind the
+  client proxy of a normal-scoped bean, in the active context of its scope on the calling thread, and any other object
+  itself; `ClientProxy.isClientProxy` says whether a reference is such a proxy. For integration code that needs the
+  instance's class, such as Scala EE Validation's `Unwrapper`. `CDIProvider` gains `isClientProxy` and
+  `clientProxyTarget`, which the runtime implements.
+* **`cdiValidate` keeps the platforms' own libraries on Scala.js and Scala Native** (12.5): `scalajs-dom`, the Scala.js
+  library and Scala Native's `nativelib`, `clib`, `posixlib` and `windowslib` stay on the validator's class path, so
+  that a bean may name their types; 1.0 left out every artifact of `org.scala-js` and `org.scala-native`, and the
+  validator stopped with an uncaught `NoClassDefFoundError` at such a bean. A class whose description names a class
+  missing from the class path is the new definition error C135, naming the bean, in the build and at run time.
 
 ## 1.0.0 (2026-12-08)
 

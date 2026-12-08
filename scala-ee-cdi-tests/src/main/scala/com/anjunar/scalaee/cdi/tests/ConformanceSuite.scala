@@ -17,7 +17,7 @@ import com.anjunar.scalaee.cdi.context.{
 import com.anjunar.scalaee.cdi.inject.{AmbiguousResolutionException, Inject, Named, Qualifiers, Singleton, UnsatisfiedResolutionException}
 import com.anjunar.scalaee.cdi.runtime.{Level, Validation}
 import com.anjunar.scalaee.cdi.se.{SeContainer, SeContainerInitializer}
-import com.anjunar.scalaee.cdi.spi.{AlterableContext, Bean, CDI, Contextual, CreationalContext, Extension, InterceptionType, Unmanaged}
+import com.anjunar.scalaee.cdi.spi.{AlterableContext, Bean, CDI, ClientProxy, Contextual, CreationalContext, Extension, InterceptionType, Unmanaged}
 import com.anjunar.scalaee.cdi.tests.conformance.*
 import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
 
@@ -703,6 +703,30 @@ object ConformanceSuite:
         ((1, 2), "Counter(2)", true, false, true, true)
       )
       check("§5.4", "an @ApplicationScoped case class behind a trait, injected through the trait", client.clock.now, 1042L)
+    }
+
+    // 7.2, Scala EE Validation's XR-V2 (A-C4 of the Anjunar stack plan, 1.1): ClientProxy.unwrap and isClientProxy.
+    FinalGreeter.serials.set(0)
+    deploy("ProxyClient", "FinalGreeter", "ZonedClock", "Zone", "Counter")() { c =>
+      val client  = c.select[ProxyClient].get
+      val greeter = client.greeter
+      val outside = attempt(ClientProxy.unwrap(greeter))
+      val ctrl    = c.select[RequestContextController].get
+      val _       = ctrl.activate()
+      val inside =
+        try
+          val target = ClientProxy.unwrap(greeter)
+          (ClientProxy.isClientProxy(greeter), ClientProxy.isClientProxy(target), target.getClass == classOf[FinalGreeter],
+            target eq ClientProxy.unwrap(greeter), target.greet("u"))
+        finally ctrl.deactivate()
+      check("§5.4, 7.2", "ClientProxy.unwrap gives a client proxy's contextual instance in the active context, ContextNotActiveException outside",
+        (outside, inside), ("ContextNotActiveException", (true, false, true, true, "hello u from #1")))
+      val counter = client.counter
+      val zone    = c.select[Zone].get
+      check("§5.4, 7.2", "a class proxy unwraps to its class's instance; any other object is its own target and no client proxy",
+        (ClientProxy.isClientProxy(counter), ClientProxy.unwrap(counter).getClass == classOf[Counter], ClientProxy.unwrap(zone) eq zone,
+          ClientProxy.isClientProxy(zone), ClientProxy.unwrap("s"), ClientProxy.isClientProxy(42)),
+        (true, true, true, false, "s", false))
     }
 
     deploy("Unproxied")() { c =>

@@ -42,6 +42,7 @@ private[runtime] object Codes:
   final val DecoratorDefinition     = "C131" // S §20.1, §20.1.1, §20.1.3: one @Delegate constructor parameter of a trait type that implements every decorated type, decorated types, @Dependent, no producers or observers
   final val InterceptionFactoryUse  = "C132" // S §23.8: InterceptionFactory injected elsewhere than into a producer method parameter, or without a class or trait as its type argument
   final val TransactionalAsync      = "C133" // S §9.4.5: an asynchronous observer that a configurator made transactional
+  final val UnloadableClass         = "C135" // 12.5: Reflection cannot load a class's description, which names a class missing from the class path (1.1)
   // C190 (a feature of a later phase: normal scopes) is retired since phase C2 M2 and not reused.
   final val ExtensionInstance       = "C191" // 10.1
   final val ExtensionObserver       = "C192" // S §11.5

@@ -1,0 +1,127 @@
+E-C66: ClientProxy.unwrap, and the platforms' own libraries in cdiValidate with C135, 2026-12-08 (architecture draft
+0.44; 7.2, 12.5, 16.7; 1.1 on master).
+
+Setup: Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Node.js 26, LLVM (LLVM_BIN set), Git
+Bash, repository root, on a machine shared with other sessions' builds. The request: A-C4 of the Anjunar stack plan
+(IdeaProjects/ANJUNAR-STACK-PLAN.md, approved by the owner on 2026-12-08): "Record Validation's XR-V2 (an Unwrapper for
+client proxies) and UI's XR-U1 (cdiValidate drops org.scala-js, CdiPlatforms.scala:35-36); build both".
+
+1. XR-V2: the object behind a client proxy
+------------------------------------------
+
+  API         cdi.spi.ClientProxy.isClientProxy(reference: Any): Boolean and unwrap[T](reference: T): T. unwrap gives
+              the contextual instance of a client proxy's bean in the active context of its scope on the calling
+              thread (created if there is none yet, as a call through the proxy creates it), ContextNotActiveException
+              without an active context, and any other object itself. CDIProvider gains isClientProxy(AnyRef) and
+              clientProxyTarget(AnyRef): Option[AnyRef], which only the runtime implements; build.sbt's
+              containerImplemented lists both for MiMa and TASTy-MiMa.
+  Runtime     ClientProxies keeps the proxies it made by their class, each with its bean; beanOf looks a reference up
+              by its class, then by identity (eq) among that class's proxies, so a reference that is no client proxy
+              costs one map lookup and none of its own methods is called. RuntimeCDIProvider asks each running
+              container; targetOf is the proxy's own target source (ContextualSource(rt, bean).target()).
+  Weld        weld/api, weld/src/main/java/org/jboss/weld/proxy/WeldClientProxy.java (read 2026-12-08 through the
+              GitHub API): `Metadata getMetadata()`, whose `Object getContextualInstance()` is "the current contextual
+              instance associated with the current context for this client proxy"; Weld's API, not CDI's.
+  ArC         quarkusio/quarkus, independent-projects/arc/runtime/src/main/java/io/quarkus/arc/ClientProxy.java:
+              `static <T> T unwrap(T obj)`, "Attempts to unwrap the object if it represents a client proxy". The name
+              and the contract here follow ArC's.
+
+Two conformance checks (211, 212), the same lines on the JVM, on Scala Native, on Node.js and in the native image
+(expected.txt, expected-js.txt):
+
+  S §5.4, 7.2 ok ClientProxy.unwrap gives a client proxy's contextual instance in the active context, ContextNotActiveException outside: (ContextNotActiveException,(true,false,true,true,hello u from #1))
+  S §5.4, 7.2 ok a class proxy unwraps to its class's instance; any other object is its own target and no client proxy: (true,true,true,false,s,false)
+
+The first: a @RequestScoped final class (FinalGreeter) behind its trait's proxy; outside a request unwrap throws
+ContextNotActiveException; inside one, isClientProxy is true for the proxy and false for what unwrap returns, which is a
+FinalGreeter, the same instance on a second unwrap, and the request's first instance (serial #1). The second: an
+@ApplicationScoped class proxy (S5, Counter) is a client proxy and unwraps to a Counter; a bean without client proxy
+(Zone), a String and the Int 42 are no client proxies, and unwrap returns them as they are.
+
+2. XR-U1: the platforms' own libraries on the validator's class path
+--------------------------------------------------------------------
+
+Scala EE UI's F15 (scala-ee-ui/docs/ui0/u0-report-part-two.md, section 6): CdiPlatforms.isPlatformOwn left out every
+artifact of org.scala-js, org.scala-native and org.scala-lang, so a bean naming a type of scalajs-dom stopped the
+validator with an uncaught NoClassDefFoundError (org/scalajs/dom/Element) thrown from the bean's generated metadata
+class while Bootstrap.discover read its modifiers.
+
+What the platforms' JARs carry (class files counted with unzip -l in the local Coursier cache):
+
+  org.scala-js      scalajs-library_2.13 1.23.0: 453 (scala/scalajs); scalajs-dom_sjs1_3 2.8.1: 1,138 (org/scalajs/dom);
+                    scalajs-javalib 1.23.0: 0; scalajs-scalalib_2.13 3.9.0: 3 (scala/scalajs/js/internal, runtime)
+  org.scala-native  nativelib 0.5.13: 649 (scala/scalanative, 2 in java/lang/process); clib 108; posixlib 270;
+                    windowslib 129; javalib, scalalib, scala3lib, auxlib: 0; test-interface: 91
+
+The change (CdiPlatforms): left out are org.scala-lang and, of org.scala-js and org.scala-native, the platforms' own
+Java and Scala libraries and test runtimes (scalajs-javalib, scalajs-scalalib, scalajs-test-interface,
+scalajs-test-bridge, scalajs-junit-test-runtime, javalib, scalalib, scala3lib, auxlib, test-interface,
+test-interface-sbt-defs, junit-runtime). Every other library of those two organisations is kept as it is, without a
+JVM variant looked for and without a warning: the Scala.js library, scalajs-dom, nativelib, clib, posixlib,
+windowslib. Scala Native's libraries are included by the same reasoning as XR-U1's.
+
+C135: a class whose description Reflection cannot load (a LinkageError other than ExceptionInInitializerError while
+the bootstrap reads it: in discovery, or while it defines the bean, which reads supertypes' and members'
+descriptions) is the definition error C135 naming the class and the missing class; the class is no bean. Once per
+class. Weld (weld/core, impl/.../bootstrap/MissingDependenciesRegistry.java and AnnotatedTypeLoader.java, read through
+the GitHub API) passes over such a class with WELD-000119 at level INFO, "Not generating any bean definitions from {0}
+because of underlying class loading error: Type {1} not found", and names it where an injection point is then
+unsatisfied (util/InjectionPoints.java, unsatisfiedDependencyBecauseClassIgnored). C134 is taken on 1.0.x (F-AS23).
+
+The scripted test sbt-scala-ee-cdi/src/sbt-test/cdi/platforms, extended:
+  * appJS depends on scalajs-dom 2.8.1; its bean app.Page has `def tag(element: dom.Element): String`. appNative's
+    bean app.Strings has `def text(s: CString): String` (scala.scalanative.unsafe).
+  * checkClasspath: none of the platforms' own Java and Scala libraries on the validator's class path.
+  * checkPlatformBean: on Scala.js scalajs-dom_sjs1_3 and scalajs-library are on it and the report lists
+    `bean managed bean app.Page ...`; on Scala Native nativelib_native0.5_3 is on it and the report lists app.Strings.
+    Both modules validate and run as before (Node.js, natively).
+  * With a marker file the JS module leaves scalajs-dom out of the validator's class path, as 1.0 did: cdiValidate
+    fails, and the report has
+
+      C135 error app.Page: Scala EE Reflection cannot load its description: the class org.scalajs.dom.Element, which it names, is not on the class path (12.5)
+
+  sbt --server -batch "sbtScalaEeCdi/scripted cdi/platforms"      [info] + cdi/platforms
+
+3. The full verification
+------------------------
+
+  sbt --server -batch "apiListing/run write"
+    scala-ee-cdi-api: 499 lines written (494 before: CDIProvider.isClientProxy, CDIProvider.clientProxyTarget,
+    object ClientProxy with isClientProxy and unwrap)
+
+  scripts/verify-ap0.sh --native        (real 13m2.280s)
+
+    == checks 1 to 11 and 13: the conformance program on the JVM
+       82 lines as expected
+    == phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)
+       T summary conformance=212 failed=0 negative=75 failed=0 testkit=5 failed=0
+    == phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)
+       6 scripted tests passed
+    == phase C6 suites: the test suites on Scala Native and on Node.js (18.9 M2)
+       Scala Native: 293 lines as expected; Node.js: 293 lines as expected (expected-js.txt)
+    == phase C5 API freeze: the public API equals the recorded listings (18.8 M7)
+       scala-ee-annotation: 7 lines as recorded
+       scala-ee-cdi-api: 499 lines as recorded
+       scala-ee-cdi-testkit: 24 lines as recorded
+    == native image of the test suites
+       293 lines as expected
+    verify-ap0: every check passed (with the native image)
+
+  CI=true GITHUB_ACTIONS=true scripts/verify-compatibility.sh   (MiMa and TASTy-MiMa against 1.0.0)
+    # baseline 1.0.0 built from v1.0.0 = b4db0ab (Release 1.0.0)
+    PASS mimaReportBinaryIssues of annotation, api, testkit, sbtScalaEeCdi
+    PASS tastyMiMaReportIssues of annotation, api, testkit, sbtScalaEeCdi, annotationJS, apiJS, testkitJS
+    # every check passed   (real 4m23.245s)
+
+4. Findings
+-----------
+
+  * C135 changes behaviour without a change of signature: where 1.0 threw NoClassDefFoundError out of the bootstrap,
+    1.1 reports C135 (a DefinitionException at run time); listed in CHANGELOG.md's 1.1.0.
+  * Unlike Weld, the class is not passed over in silence: in a closed world a class missing from the class path is a
+    broken build. A decision (12.5 [D]).
+  * C135 has no case in the negative suite: a class missing at run time cannot be made inside the suite's own build;
+    the scripted test `platforms` is its case, as `cdi/signature-skeletons` is C129's.
+  * Validation's CDI module makes ClientProxy.unwrap its default Unwrapper once it builds on CDI 1.1 (Validation's
+    work, not this repository's).
+  * Not verified on Linux and with Scala 3.10.1; CI runs after the owner's next push.

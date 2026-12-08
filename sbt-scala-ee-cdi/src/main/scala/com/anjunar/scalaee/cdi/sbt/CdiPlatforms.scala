@@ -14,8 +14,11 @@ import xsbti.{FileConverter, HashedVirtualFileRef}
   *     code but a portable extension's observers;
   *   - the JVM variants of the libraries: the container's own and Scala EE Reflection's come with the validator's class
   *     path; a cross-built library's JVM artifact is resolved (same organisation and version, `_3` for `_sjs1_3` or
-  *     `_native0.5_3`); a Java library is the same JAR on every platform; the platform's own libraries (Scala.js,
-  *     Scala Native, its Scala library) are left out;
+  *     `_native0.5_3`); a Java library is the same JAR on every platform; the platform's own Java and Scala libraries
+  *     and its test runtimes are left out, the JVM has its own;
+  *   - the platform's libraries that exist only for it, as they are: the Scala.js library and `scalajs-dom`, Scala
+  *     Native's `nativelib`, `clib`, `posixlib` and `windowslib`. Their JARs carry class files, which a bean's description
+  *     names when its signature names their types (Scala EE UI's XR-U1, 1.1);
   *   - for a library without a JVM artifact its platform JAR, whose class files the validator can load.
   *
   * The platform variants of the container cannot run on the JVM: Reflection finds its provider there through the linked
@@ -31,9 +34,23 @@ private[sbt] object CdiPlatforms:
 
   private def isContainer(m: ModuleID): Boolean = m.organization == "com.anjunar" && ContainerName.matches(m.name)
 
+  /** The platforms' own Java and Scala libraries and test runtimes: the JVM has the first two, and their JARs carry no
+    * class files the validator could use; the test runtimes run only in a linked program.
+    */
+  private val PlatformRuntime =
+    "(scalajs-(javalib|scalalib|test-interface|test-bridge|junit-test-runtime)|javalib|scalalib|scala3lib|auxlib|test-interface(-sbt-defs)?|junit-runtime)(_.*)?".r
+
   /** The platform's own libraries and its Scala library, whose JVM counterparts the validator brings. */
-  private def isPlatformOwn(m: ModuleID): Boolean =
-    Set("org.scala-js", "org.scala-native", "org.scala-lang").contains(m.organization)
+  private def isPlatformOwn(m: ModuleID): Boolean = m.organization match
+    case "org.scala-lang"                  => true
+    case "org.scala-js" | "org.scala-native" => PlatformRuntime.matches(m.name)
+    case _                                 => false
+
+  /** A library of the platforms' own organisations that exists for its platform only (`scalajs-dom`, `nativelib`): no
+    * JVM variant is looked for, its JAR is taken as it is.
+    */
+  private def isPlatformLibrary(m: ModuleID): Boolean =
+    (m.organization == "org.scala-js" || m.organization == "org.scala-native") && !isPlatformOwn(m)
 
   private def moduleOf(entry: Attributed[HashedVirtualFileRef]): Option[ModuleID] =
     entry.get(Keys.moduleIDStr).map(Classpaths.moduleIdJsonKeyFormat.read)
@@ -53,7 +70,7 @@ private[sbt] object CdiPlatforms:
     val classes   = full.filterNot(e => libraries.contains(e.data.id) || moduleOf(e).exists(isContainer)).map(_.data)
     val (crossBuilt, platformIndependent) = external
       .filterNot(e => moduleOf(e).exists(m => isContainer(m) || isPlatformOwn(m)))
-      .partition(e => moduleOf(e).exists(m => PlatformSegment.findFirstIn(m.name).isDefined))
+      .partition(e => moduleOf(e).exists(m => !isPlatformLibrary(m) && PlatformSegment.findFirstIn(m.name).isDefined))
     val variants = crossBuilt.flatMap(e => moduleOf(e).map(m => jvmVariant(m) -> e.data)).toMap
     val resolved = resolve(variants.keys.toVector, resolution, updateConfiguration, warnings, log)
     val fallback = variants.collect { case (m, platformJar) if !resolved.resolved.contains(key(m)) => platformJar }

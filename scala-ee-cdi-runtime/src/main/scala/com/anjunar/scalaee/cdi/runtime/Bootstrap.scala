@@ -127,9 +127,12 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     rt.interceptors = interceptors.toVector
     val observers = ArrayBuffer.empty[ObserverBase]
     beanClasses.foreach { d =>
-      if checkBaseTraits then
-        for t <- d.baseTypes.drop(1).flatMap(types.key).flatMap(registry.bySymbol) if t.kind == ClassKind.Trait do warnTrait(t)
-      define(d, beans, observers, disposers)
+      // A description the class's own reaches, a supertype's or a member's, may name a missing class too (C135).
+      try
+        if checkBaseTraits then
+          for t <- d.baseTypes.drop(1).flatMap(types.key).flatMap(registry.bySymbol) if t.kind == ClassKind.Trait do warnTrait(t)
+        define(d, beans, observers, disposers)
+      catch case e: LinkageError if !e.isInstanceOf[ExceptionInInitializerError] => cannotLoad(d.fullName, e)
     }
     // The extensions' own observer methods: ProcessObserverMethod after those of the beans.
     observers ++= extensionObservers.filter(processObserverMethod)
@@ -438,11 +441,11 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
     val withBindings = if options.discovery then registry.metaAnnotatedWith[InterceptorBinding] else Seq.empty
     hasBoundClassInIndex = withBindings.exists(d => !isAnnotationClass(d))
     val bindingTraits = withBindings.filter(_.kind == ClassKind.Trait)
-    for d <- added if !isCandidate(d) do
+    for d <- added if loadable(d) && !isCandidate(d) do
       problems.error(Codes.ExtensionDefinition, d.fullName, "added by addAnnotatedType, but not a class or object that can be a bean (4.1)")
     val explicit = explicitClasses ++ added
     explicitIds = explicit.map(_.id.value).toSet
-    val all = (found ++ explicit).distinctBy(_.id.value).sortBy(_.id.value)
+    val all = (found ++ explicit).distinctBy(_.id.value).sortBy(_.id.value).filter(loadable)
     // ADR-C09: no abstract decorators; discovery would pass over the class without a word.
     for d <- all if d.kind == ClassKind.Class && d.modifiers.isAbstract && declares(d, Sym.Decorator) do
       problems.error(
@@ -452,6 +455,34 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
       )
     (all.filter(_.kind == ClassKind.Trait) ++ bindingTraits).distinctBy(_.id.value).sortBy(_.id.value).foreach(warnTrait)
     all.filter(isCandidate)
+
+  // Per class, decided once: whether Reflection loads its description (C135).
+  private val loadableCache = mutable.HashMap.empty[String, Boolean]
+
+  /** Whether Reflection loads `d`'s description. One that names a class missing from the class path, as a library the
+    * validator's class path lacks (12.5, Scala EE UI's XR-U1), is the definition error C135 naming the class and the
+    * missing one, not an uncaught `NoClassDefFoundError`, and the class is no bean (1.1). Weld passes over such a class
+    * with a message at level INFO (WELD-000119) and names it where an injection point is then unsatisfied.
+    */
+  private def loadable(d: ClassDescriptor[?]): Boolean =
+    loadableCache.getOrElseUpdate(
+      d.id.value,
+      try
+        d.modifiers
+        true
+      catch
+        case e: LinkageError if !e.isInstanceOf[ExceptionInInitializerError] =>
+          cannotLoad(d.fullName, e)
+          false
+    )
+
+  /** C135 for `subject`, whose description, or one it reaches, Reflection could not load. */
+  private def cannotLoad(subject: String, e: LinkageError): Unit =
+    val cause = e match
+      case _: NoClassDefFoundError =>
+        "the class " + String.valueOf(e.getMessage).replace('/', '.') + ", which it names, is not on the class path"
+      case _ => e.getClass.getName + ": " + e.getMessage
+    problems.error(Codes.UnloadableClass, subject, "Scala EE Reflection cannot load its description: " + cause + " (12.5)")
 
   private def explicitClasses: Seq[ClassDescriptor[?]] =
     options.beanClasses ++ options.packages.flatMap { (p, recursively) =>

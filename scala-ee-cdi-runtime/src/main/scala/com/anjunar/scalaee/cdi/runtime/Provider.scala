@@ -19,6 +19,11 @@ final class RuntimeCDIProvider extends CDIProvider:
   def captureContexts(): Contexts.Snapshot                 = ContextSeam.snapshot()
   def emptyContexts(): Contexts.Snapshot                   = ContextSeam.empty
 
+  def isClientProxy(reference: AnyRef): Boolean = RuntimeCDIProvider.clientProxyBean(reference).isDefined
+
+  def clientProxyTarget(reference: AnyRef): Option[AnyRef] =
+    RuntimeCDIProvider.clientProxyBean(reference).map((c, b) => c.rt.proxies.targetOf(b))
+
 /** The running containers (11.5). Since 1.1 `CDI.current` is per container where several run at once, as tests run in
   * parallel do (A-C3 of the Anjunar stack plan): the container whose request or session context is active on the
   * calling thread, else the one the calling thread started, else the one started last that is still running (1.0's
@@ -40,6 +45,10 @@ private[runtime] object RuntimeCDIProvider:
         .find(c => c.rt.requestContext.isActive || c.rt.sessionContext.isActive)
         .orElse(startedHere.get().filter(c => all.exists(_ eq c)))
         .orElse(all.lastOption)
+
+  /** The running container and the normal-scoped bean whose client proxy `reference` is, if it is one (7.2, 1.1). */
+  def clientProxyBean(reference: AnyRef): Option[(Container, BeanImpl[Any])] =
+    running.get().iterator.flatMap(c => c.rt.proxies.beanOf(reference).map(b => (c, b))).nextOption()
 
   def register(c: Container): Unit =
     running.updateAndGet(_ :+ c)

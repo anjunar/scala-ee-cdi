@@ -23,6 +23,18 @@ private[runtime] final class ClientProxies(rt: Runtime):
 
   private def factory = rt.registry.proxies
 
+  // The client proxies made so far with their beans, by the proxy's class (one generated class may serve several
+  // beans and other proxies of the same shape): a reference that is no client proxy costs one
+  // lookup by its class, and none of its own methods is called (ClientProxy.unwrap, 1.1).
+  private val byClass = Platform.concurrentMap[Class[?], Vector[(AnyRef, BeanImpl[Any])]]()
+
+  /** The normal-scoped bean whose client proxy `reference` is, if it is one of this container's. */
+  def beanOf(reference: AnyRef): Option[BeanImpl[Any]] =
+    byClass.get(reference.getClass).flatMap(_.collectFirst { case (p, b) if p eq reference => b })
+
+  /** The contextual instance behind the client proxy of `b`, as a call through the proxy finds it. */
+  def targetOf(b: BeanImpl[Any]): AnyRef = ContextualSource(rt, b).target()
+
   private def implementedBy(ds: Seq[ClassDescriptor[?]]): Set[SymbolId] =
     ds.flatMap(_.baseTypes.flatMap(rt.types.key)).toSet + Type.AnySymbol + Sym.AnyRef
 
@@ -137,6 +149,7 @@ private[runtime] final class ClientProxies(rt: Runtime):
           case Some(p) => p
           case None =>
             val p = factory.newProxy(plan.shape, ContextualSource(rt, b.asInstanceOf[BeanImpl[Any]]), ClientProxies.NoInterceptors, ObjectMethods.TargetToString)
+            byClass.updateWith(p.getClass)(made => Some(made.getOrElse(Vector.empty) :+ (p, b.asInstanceOf[BeanImpl[Any]])))
             b.clientProxy = Some(p)
             p
       }

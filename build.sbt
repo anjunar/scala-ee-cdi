@@ -120,7 +120,9 @@ lazy val jvmCompatibility = compatibilitySettings((name, binary) => name + "_" +
   * TASTy-MiMa's new abstract member break no caller (docs/compatibility.md, section 3). Each entry names its release.
   */
 val containerImplemented = Seq(
-  "com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator.transactionPhase" // 1.1.0, A-C2 (E-C62)
+  "com.anjunar.scalaee.cdi.spi.ObserverMethodConfigurator.transactionPhase", // 1.1.0, A-C2 (E-C62)
+  "com.anjunar.scalaee.cdi.spi.CDIProvider.isClientProxy",                    // 1.1.0, A-C4, XR-V2 (E-C66)
+  "com.anjunar.scalaee.cdi.spi.CDIProvider.clientProxyTarget"                 // 1.1.0, A-C4, XR-V2 (E-C66)
 )
 
 lazy val apiJvmCompatibility: Seq[Setting[?]] = jvmCompatibility ++ Seq(

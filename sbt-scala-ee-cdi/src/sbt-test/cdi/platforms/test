@@ -14,9 +14,18 @@
 > appNative/cdiValidate
 > appJS/checkReport
 > appNative/checkReport
+# Beans that name types of the platform's own libraries, scalajs-dom and nativelib, are validated (XR-U1).
+> appJS/checkPlatformBean
+> appNative/checkPlatformBean
 # run validates first, then runs on Node.js and natively.
 > appJS/run
 > appNative/run
+# A class a bean names that is missing from the validator's class path is the definition error C135, naming the bean
+# (XR-U1), not an uncaught NoClassDefFoundError.
+$ touch without-dom
+-> appJS/cdiValidate
+> appJS/checkUnloadable
+$ delete without-dom
 # A missing bean is a deployment problem on both platforms.
 $ copy-file changes/Doorman.scala app/src/main/scala/app/Doorman.scala
 -> appJS/cdiValidate
