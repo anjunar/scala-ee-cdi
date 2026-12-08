@@ -41,6 +41,8 @@ private[runtime] object Codes:
   final val InjectionPointVariable  = "C130" // S §5.2.3: an injection point whose type is a type variable
   final val DecoratorDefinition     = "C131" // S §20.1, §20.1.1, §20.1.3: one @Delegate constructor parameter of a trait type that implements every decorated type, decorated types, @Dependent, no producers or observers
   final val InterceptionFactoryUse  = "C132" // S §23.8: InterceptionFactory injected elsewhere than into a producer method parameter, or without a class or trait as its type argument
+  // C133 is 1.1's (master): an asynchronous observer made transactional.
+  final val HiddenMember            = "C134" // F-AS23: a CDI annotation on a member Reflection does not describe (its R117), validation only
   // C190 (a feature of a later phase: normal scopes) is retired since phase C2 M2 and not reused.
   final val ExtensionInstance       = "C191" // 10.1
   final val ExtensionObserver       = "C192" // S §11.5

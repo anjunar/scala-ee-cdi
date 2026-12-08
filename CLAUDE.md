@@ -7,6 +7,13 @@ Scala EE CDI is a dependency-injection container for Scala 3 with the concepts, 
 container lifecycle events to portable extensions, validates the deployment). It is the second member of the Scala EE
 family and is built on **Scala EE Reflection**.
 
+State of the branch `1.0.x` (2026-12-08): it prepares 1.0.1 (E-C63, the document's status line): C134, the definition
+error for an `@Inject` or another CDI annotation on a member Reflection does not describe (F-AS23; a private or
+protected member of a class without `derives PrivateAccess`), found in Reflection 1.0.2's warning R117, which the
+plugin passes to the validator (`--reflection-diagnostics`); constructor injection named in C205's message, the README
+and `docs/differences-from-weld.md` (F-AS20); the 1.0.0 release notes' claim of transactional observers corrected.
+The branch consumes Reflection 1.0.2-SNAPSHOT. Master is 1.1 (draft 0.41, transactional observers).
+
 State (2026-12-08): architecture draft 0.40, the family's requests of 16.7 built (`Contexts.unbound`, `Contexts.capturing`,
 `SessionContextController.enter` with `SessionRequest`, `attach`; E-C61, decided by the owner, E-C7); AP0, phase C1 (with the bean metadata of S §5.5.8), phase C2 (normal
 scopes, client proxies, interception through Reflection's generated proxies), phase C3 (resolution stage 2,
@@ -86,7 +93,7 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 * **Read-only for this project.** Never change files, branches or worktrees of that repository, and never publish or
   overwrite artifacts in the local Ivy repository (`~/.ivy2/local/com.anjunar/...`).
 * Consume the published artifacts: `com.anjunar:sbt-scala-ee-reflection`, `scala-ee-reflection-api_3`, `-runtime_3`,
-  version `1.0.1-SNAPSHOT` (since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; from the local Ivy repository until it is on Maven Central, `docs/release.md`), with one line in
+  version `1.0.2-SNAPSHOT` on `1.0.x` (R117 for C134; `1.0.1-SNAPSHOT` on master, since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; from the local Ivy repository until it is on Maven Central, `docs/release.md`), with one line in
   `project/plugins.sbt`, as `spikes/registry-probe` does.
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
   here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection and merged at `5345ed4`:
@@ -102,6 +109,11 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
   under `reflectionScope := Annotated` a class without any annotation is not described, so the test suites run under
   `All` (E-C51); MiMa cannot read a JAR whose generated TASTy files Reflection left out (RR-35, `keepGeneratedTasty`,
   E-C52); parameters have no source positions in Reflection 1.0 (E-C50).
+* C134 is checked by the validation run only: the container never sees a member Reflection does not describe. The
+  plugin's `cdiValidation` and `cdiReport` read the generator's diagnostics file
+  (`target/reflect-diagnostics/reflect/<moduleId>.txt`, Reflection's `reflectionOutputs` keeps it current) and pass it
+  with `--reflection-diagnostics`; the negative suite passes the R117 line itself (`NegativeSuite.C134Warning`), the
+  scripted test `cdi/bean-shapes` the real one. A new CDI member annotation belongs in `Validation.MemberAnnotations`.
 
 ## Conventions
 

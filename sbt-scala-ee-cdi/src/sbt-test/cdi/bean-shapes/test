@@ -1,0 +1,11 @@
+# Constructor injection and a logger in a private lazy val: the class proxy (F-AS20). run validates first.
+> app/run out.txt
+$ exists out.txt
+> app/checkReport
+> app/checkOut
+# An @Inject var rules the class proxy out: injected through its class, C205, whose message names constructor injection.
+-> injectVar/cdiValidate
+> injectVar/checkC205
+# @Inject on a private var of a class without PrivateAccess: Reflection's R117, cdiValidate's C134 (F-AS23).
+-> hidden/cdiValidate
+> hidden/checkC134

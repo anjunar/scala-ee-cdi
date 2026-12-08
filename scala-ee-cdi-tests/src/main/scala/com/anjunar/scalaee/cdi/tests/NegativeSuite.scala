@@ -16,7 +16,16 @@ import com.anjunar.scalaee.reflection.{ClassDescriptor, Reflection}
   */
 object NegativeSuite:
 
-  final case class Case(code: String, title: String, classes: Seq[String], extensions: Seq[Extension] = Seq.empty)
+  /** A case; `reflection` are lines of Reflection's diagnostics file for a check that only the validation run makes (C134). */
+  final case class Case(code: String, title: String, classes: Seq[String], extensions: Seq[Extension] = Seq.empty, reflection: Seq[String] = Seq.empty)
+
+  /** Reflection 1.0.2's warning R117 for `C134HiddenInject`, as its generator writes it for this module (F-AS23). */
+  val C134Warning: String =
+    "warning R117 scala-ee-cdi-tests/src/main/scala/com/anjunar/scalaee/cdi/tests/negative/Fixtures.scala:296:23: member " +
+      "com/anjunar/scalaee/cdi/tests/negative/C134HiddenInject#service. of com.anjunar.scalaee.cdi.tests.negative.C134HiddenInject " +
+      "is private and carries @com.anjunar.scalaee.cdi.inject.Inject, a framework annotation (it reaches @reflect), but the member " +
+      "is not described, so no framework sees it: add `derives PrivateAccess` to " +
+      "com.anjunar.scalaee.cdi.tests.negative.C134HiddenInject (ADR-027) or make the member public"
 
   private val Package = "com.anjunar.scalaee.cdi.tests.negative."
 
@@ -64,6 +73,7 @@ object NegativeSuite:
     Case("C131", "@Delegate on a method parameter, outside the bean constructor (9.4)", Seq("C131DelegateElsewhere", "DecorableImpl")),
     Case("C132", "InterceptionFactory injected into a bean constructor (S §23.8)", Seq("C132Constructor")),
     Case("C132", "InterceptionFactory with a wildcard as its type argument (S §23.8)", Seq("C132Wildcard")),
+    Case("C134", "@Inject on a private var of a class without PrivateAccess, which Reflection does not describe (F-AS23; validation only)", Seq("C134HiddenInject", "ServiceImpl"), reflection = Seq(C134Warning)),
     Case("C191", "extension whose class is not described (10.1)", Seq.empty, Seq(new Extension {})),
     Case("C192", "lifecycle observer that injects something else than BeanManager (S §11.5)", Seq.empty, Seq(C192InjectingExtension())),
     Case("C192", "lifecycle observer that throws (S §11.5)", Seq.empty, Seq(C192ThrowingExtension())),
@@ -80,6 +90,7 @@ object NegativeSuite:
     Case("C204", "bounded wildcard against a refined type argument, which Reflection's conformance cannot decide (5.3)", Seq("C204BoundedWildcard", "RefinedBox")),
     Case("C205", "normal-scoped final class injected through its class, its client proxy implements its trait (S §3.10)", Seq("C205ClassClient", "C205FinalStore")),
     Case("C205", "normal-scoped class with neither a trait nor a class proxy, injected (S §3.10)", Seq("C205UnproxyableClient", "C205Unproxyable")),
+    Case("C205", "normal-scoped class with an @Inject var, injected through its class (S §3.10, F-AS20)", Seq("C205InjectVarClient", "C205InjectVar", "ServiceImpl")),
     Case("C205", "@Dependent final class intercepted through its trait, injected through its class (9.1)", Seq("C205WrappedClient", "C205Wrapped", "BoundInterceptor")),
     Case("C205", "normal-scoped decorated class without interceptors, injected through its class (9.4, RR-30)", Seq("C205DecoratedClient", "C205DecoratedShared", "DecorableDecorator")),
     Case("C206", "decorated method that is final in a class decorated through its intercepted subclass (S §20.3)", Seq("C206FinalDecorated", "DecorableDecorator")),
@@ -115,10 +126,11 @@ object NegativeSuite:
   def run(): Seq[(Boolean, String)] = cases.map { c =>
     val classes            = c.classes.map(descriptor)
     val (booted, problems) = bootstrap(c, classes)
-    val validation         = Validation.runSelected(Level.Deployment, classes, c.extensions).diagnostics
+    val validation         = Validation.runSelected(Level.Deployment, classes, c.extensions, Validation.hiddenMembers(c.reflection)).diagnostics
     val validated          = codes(validation)
     val warning            = validation.exists(d => d.code == c.code && d.severity == Severity.Warning)
-    val bootOk             = if warning then booted == "started" else problems.exists(_.code == c.code)
+    // A warning, or a member only the validation run knows of (C134): the container starts.
+    val bootOk             = if warning || c.reflection.nonEmpty then booted == "started" else problems.exists(_.code == c.code)
     val ok                 = bootOk && validation.exists(_.code == c.code)
     val subject            = validation.find(_.code == c.code).map(_.subject).getOrElse("-")
     (ok, "N " + c.code + " " + (if ok then "ok" else "FAIL") + " " + c.title + " bootstrap=" + booted + " validate=" + validated +

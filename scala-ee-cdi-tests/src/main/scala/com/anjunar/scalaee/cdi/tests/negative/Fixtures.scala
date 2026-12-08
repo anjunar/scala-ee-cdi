@@ -121,6 +121,13 @@ trait C205Store:
   val data: String = "public val"
 @Dependent class C205UnproxyableClient(val u: C205Unproxyable)
 
+// C205: the shape most applications write (F-AS20): an @Inject var is a concrete public var, which rules the class
+// proxy out; injected through its class, the message names constructor injection.
+@ApplicationScoped class C205InjectVar:
+  @Inject var service: Service = scala.compiletime.uninitialized
+  def current: Service         = service
+@Dependent class C205InjectVarClient(val shared: C205InjectVar)
+
 // C192: lifecycle observers: one that injects something else than BeanManager, one that throws (S §11.5)
 final class C192InjectingExtension extends Extension:
   def on(@Observes event: BeforeBeanDiscovery, text: String): Unit = ()
@@ -281,6 +288,13 @@ final class C131DelegateElsewhere(@Delegate inner: Decorable) extends Decorable:
 // C132: InterceptionFactory without a class or trait as its type argument (S §23.8)
 @Singleton object C132Wildcard:
   @Produces def make(factory: InterceptionFactory[?]): Decorable = DecorableImpl()
+
+// C134: @Inject on a private member of a class without `derives PrivateAccess`, which Reflection does not describe
+// (F-AS23). Reflection 1.0.2 warns about it (R117); the validation run reads that warning, the container cannot see the
+// member at all. The suite passes the warning as the generator writes it (NegativeSuite.C134Warning).
+@Dependent class C134HiddenInject:
+  @Inject private var service: Service = scala.compiletime.uninitialized
+  def current: Service                 = service
 
 // C207: InterceptionFactory[T] where no module registered a proxy of T (9.6, RR-33)
 trait Unshaped:

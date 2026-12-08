@@ -1,5 +1,9 @@
 package com.anjunar.scalaee.cdi.validator
 
+import java.nio.charset.StandardCharsets
+import java.nio.file.{Files, Paths}
+
+import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
 import com.anjunar.scalaee.cdi.runtime.{Level, Validation}
@@ -11,8 +15,11 @@ import com.anjunar.scalaee.cdi.spi.Severity
   *
   * Arguments: `--level application` (definition errors and deployment problems) or `--level library` (definition errors
   * only), `--strict` (warnings fail), `--report` (also one line per bean), `--classes a.B,c.D` (only these classes, by
-  * full name, with discovery disabled, as `SeContainerInitializer.disableDiscovery().addBeanClasses`). Exit code 0 when
-  * nothing fails, 1 when something does, 2 when the bootstrap itself crashed.
+  * full name, with discovery disabled, as `SeContainerInitializer.disableDiscovery().addBeanClasses`),
+  * `--reflection-diagnostics <file>` (the diagnostics file of Scala EE Reflection's generator for the module: each
+  * warning R117 about a member with a CDI annotation that Reflection does not describe is the definition error C134,
+  * F-AS23; a file without such lines, or none, changes nothing). Exit code 0 when nothing fails, 1 when something does,
+  * 2 when the bootstrap itself crashed.
   *
   * A diagnostic whose subject Reflection recorded a source position for is followed by a line `  at <file>:<line>:<col>`
   * (RR-12, [[Positions]]); the plugin places the diagnostic there in an IDE (12.4).
@@ -28,17 +35,22 @@ object Main:
         val t0     = System.nanoTime()
         val lvl     = if level == "library" then Level.Definitions else Level.Deployment
         val classes = args.sliding(2).collectFirst { case Array("--classes", cs) => cs.split(',').toSeq.filter(_.nonEmpty) }
+        val reflection = args.sliding(2).collectFirst { case Array("--reflection-diagnostics", f) => f }
+        val hidden     = Validation.hiddenMembers(reflection.toSeq.flatMap(reflectionLines))
         val result = classes match
           case Some(names) =>
             val registry = com.anjunar.scalaee.reflection.Reflection.registry
             val selected = names.map(n => registry.find(n).getOrElse(throw new IllegalArgumentException("not described: " + n)))
-            Validation.runSelected(lvl, selected, Seq.empty)
-          case None => Validation.runWithReport(lvl)
+            Validation.runSelected(lvl, selected, Seq.empty, hidden)
+          case None => Validation.runWithReport(lvl, hidden)
         val ms     = (System.nanoTime() - t0) / 1000000
         val positions = Positions.load(com.anjunar.scalaee.reflection.Reflection.registry)
+        // A member Reflection does not describe has no recorded position: C134 is placed where its R117 is.
+        val hiddenAt = hidden.map(h => h.subject -> h.position).toMap
         result.diagnostics.foreach { d =>
           println(d.render)
-          positions.of(d.subject).foreach(p => println(Positions.line(p)))
+          if d.code == "C134" && hiddenAt.contains(d.subject) then println("  at " + hiddenAt(d.subject))
+          else positions.of(d.subject).foreach(p => println(Positions.line(p)))
         }
         if report then result.beans.foreach(b => println("bean " + b))
         val errors   = result.diagnostics.count(_.severity == Severity.Error)
@@ -54,3 +66,9 @@ object Main:
           2
     System.out.flush()
     System.exit(code)
+
+  /** The lines of Reflection's diagnostics file; none when it does not exist (a module without warnings). */
+  private def reflectionLines(file: String): Seq[String] =
+    val path = Paths.get(file)
+    if Files.isRegularFile(path) then Files.readAllLines(path, StandardCharsets.UTF_8).asScala.toSeq
+    else Seq.empty

@@ -1,0 +1,82 @@
+E-C63: 1.0.1 on the branch 1.0.x, the Anjunar stack plan's A-C1 and A-C7 (the stack audit's F-AS20 and F-AS23),
+2026-12-08. Kind: experiment, run on the working tree of 1.0.x before its commit.
+
+Setup
+  sbt 2.1.2 on Oracle GraalVM for Java 25.0.4.1, Scala 3.9.0, Node.js v26.4.0, Windows 11.
+  Scala EE Reflection 1.0.2-SNAPSHOT from its branch 1.0.x (5eebce7), published to the local Ivy repository: its
+  warning R117 (F-AS23) is what C134 reads. build.sbt `reflectionRelease` and project/plugins.sbt name it.
+
+What changed
+  A-C1, F-AS20 (documentation and a message):
+    * The README, docs/differences-from-weld.md section 3.8 and the CHANGELOG say which shape of a normal-scoped class
+      works everywhere: dependencies through the constructor, so that its delegating class proxy can be generated; an
+      `@Inject var` rules the class proxy out (a concrete var), and the bean is then injected only through a trait.
+    * C205's advice for a normal-scoped class without a class proxy, injected through its class, now names the two
+      shapes that rule the class proxy out most often: "take its dependencies through the constructor (`class A(b: B)`)
+      instead of an @Inject var, and keep a logger in a lazy val or the companion object". The negative suite gains
+      the case "normal-scoped class with an @Inject var, injected through its class".
+  A-C7, F-AS23 (a new definition error, C134):
+    * Reflection 1.0.2's generator writes R117 for a private or protected member that carries a framework annotation
+      but is not described (a class without `derives PrivateAccess`, an object, a trait). No bootstrap can see such a
+      member: `@Inject` on it is silently ignored at run time.
+    * The validator takes `--reflection-diagnostics <file>`; `Validation.hiddenMembers` reads the R117 lines whose
+      annotations include one by which the container finds a member (@Inject, @Produces, @PostConstruct, @PreDestroy,
+      @AroundInvoke, @AroundConstruct); each is the definition error C134, with the remedy: `derives PrivateAccess`,
+      a public member, or for @Inject constructor injection. With discovery disabled only the selected classes count.
+    * The sbt plugin passes the module's diagnostics file to the validator when it has R117 lines (cdiValidate and
+      cdiReport), its lines an input of the cached validation.
+    * C134 is a definition error of the validation run only: the bootstrap at run time does not read Reflection's
+      diagnostics (the negative case's `bootstrap=started`).
+  The CHANGELOG of 1.0.0 no longer claims transactional observers, which are 1.1's (A-C2 on master).
+  Two corrections found by the run: the selected classes are matched by their full name (`fullName`, not the simple
+  name), and the report keeps the bootstrap's Vector (`prependedAll`), so its lines print as before.
+
+Commands and results
+
+1. The suites on the JVM
+     sbt --server -batch "tests/run; sbtScalaEeCdi/scripted cdi/bean-shapes"
+   T summary conformance=196 failed=0 negative=75 failed=0 testkit=5 failed=0     (negative=73 on 1.0.0)
+   The two new negative cases:
+     N C134 ok @Inject on a private var of a class without PrivateAccess, which Reflection does not describe (F-AS23;
+       validation only) bootstrap=started validate=[C134] subject=com.anjunar.scalaee.cdi.tests.negative.C134HiddenInject.service
+     N C205 ok normal-scoped class with an @Inject var, injected through its class (S §3.10, F-AS20) bootstrap=[C205]
+       validate=[C205] subject=com.anjunar.scalaee.cdi.tests.negative.C205InjectVarClient(shared)
+   Reflection's line for the first, as the generator writes it:
+     warning R117 scala-ee-cdi-tests/src/main/scala/com/anjunar/scalaee/cdi/tests/negative/Fixtures.scala:296:23: member
+     com/anjunar/scalaee/cdi/tests/negative/C134HiddenInject#service. of
+     com.anjunar.scalaee.cdi.tests.negative.C134HiddenInject is private and carries
+     @com.anjunar.scalaee.cdi.inject.Inject, a framework annotation (it reaches @reflect), but the member is not
+     described, so no framework sees it: add `derives PrivateAccess` to
+     com.anjunar.scalaee.cdi.tests.negative.C134HiddenInject (ADR-027) or make the member public
+   The output equals scala-ee-cdi-tests/expected.txt; expected-js.txt carries the same two lines.
+
+2. The new scripted test cdi/bean-shapes, three modules:
+     app        constructor injection and a logger in a private lazy val, @ApplicationScoped: validated, run, its
+                client proxy is the class proxy.  summary level=application beans=3 errors=0 warnings=0
+     injectVar  an @Inject var in an @ApplicationScoped class injected through its class: C205, whose message names
+                constructor injection.  summary level=application beans=3 errors=1 warnings=0
+     hidden     @Inject on a private var of a class without PrivateAccess:
+                  warning R117 hidden/src/main/scala/hidden/Orders.scala:12:23: member hidden/Orders#clock. ...
+                  C134 error hidden.Orders.clock: clock is private and carries @Inject, but Reflection describes no
+                  private member of a class without `derives PrivateAccess`, so the container never sees it: add
+                  `derives PrivateAccess` to hidden.Orders (Reflection's ADR-027) or make the member public; or inject
+                  through the constructor (Reflection's R117 at hidden/src/main/scala/hidden/Orders.scala:12:23)
+                summary level=application beans=2 errors=1 warnings=0
+   [info] + cdi/bean-shapes
+
+3. Every check of the build, with the native image
+     LLVM_BIN="C:/Program Files/LLVM/bin" scripts/verify-ap0.sh --native   (on the E-cores, affinity 0xFFF0000)
+   verify-ap0: every check passed (with the native image), in 24 min 44 s. Its lines:
+     checks 1 to 11 and 13, the conformance program on the JVM: 82 lines as expected
+     check 15, the deployment report twice: byte-identical, 29 lines
+     RR-5, reflectionScope Annotated: 82 lines as expected, only annotated classes described
+     the suites: T summary conformance=196 failed=0 negative=75 failed=0 testkit=5 failed=0
+     the plugin: 7 scripted tests passed (cdi/bean-shapes among them); samples/hello: Hello, Scala EE CDI!
+     the API's link check: 33 lines identical on the JVM, Node.js and natively
+     the AP0 program with the container: 82 lines identical on the JVM, Node.js and natively; the deployment reports
+       on Scala.js and Scala Native equal the JVM's, 29 lines
+     the suites on Scala Native and Node.js: 277 lines as expected each (expected.txt, expected-js.txt)
+     the API freeze: scala-ee-annotation 7, scala-ee-cdi-api 490, scala-ee-cdi-testkit 24 lines as recorded
+       (no change of the API)
+     native images: the conformance program, also with its container bootstrapped at image build time, 82 lines
+       identical to the JVM's each; the test suites, 277 lines as expected
