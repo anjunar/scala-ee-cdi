@@ -12,7 +12,7 @@ Reflection generates at build time. The same program runs on the JVM and as a Gr
 reachability metadata, and on Node.js and natively with Scala.js and Scala Native. The build fails when the deployment
 is wrong: an unsatisfied dependency is a build error, not a start-up error.
 
-**Status: not released.** Version `1.0.0-SNAPSHOT`. The container covers CDI 4.1 as this project defines it (legacy
+**Status: 1.0.0**, the tag `v1.0.0` on the branch `1.0.x`, on Maven Central. The container covers CDI 4.1 as this project defines it (legacy
 removed, see below), its public API is frozen, and it is verified on Windows, on the JVM, in native images, on Node.js
 and with Scala Native, by a
 conformance suite organised by CDI section, a suite of negative cases, the test kit's checks and the sbt plugin's
@@ -54,15 +54,7 @@ container runs on the JVM, in GraalVM native images, on Scala.js and on Scala Na
 
 ## Getting the artifacts
 
-Nothing is published to a public repository yet. Publish both projects into your local Ivy repository:
-
-1. Scala EE Reflection 1.0.1-SNAPSHOT, `master` at `510ca35` or later: from a clone of
-   [its repository](https://github.com/anjunar/scala-ee-reflection), `sbt publishAllLocal`.
-2. Scala EE CDI, from a clone of this repository:
-
-   ```
-   sbt publishAllLocal
-   ```
+Scala EE CDI 1.0.0 and Scala EE Reflection 1.0.1 are on Maven Central (`com.anjunar`); the plugin below brings both.
 
 ## A first application
 
@@ -71,7 +63,7 @@ Nothing is published to a public repository yet. Publish both projects into your
 `project/plugins.sbt`, the one line that adds the container:
 
 ```scala
-addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "1.0.0-SNAPSHOT")
+addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "1.0.0")
 ```
 
 `build.sbt`:

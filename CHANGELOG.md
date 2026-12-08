@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.0 (2026-12-08)
 
 The first release, built on Scala EE Reflection 1.0.1, the release the whole family moves to. A dependency-injection container for Scala 3 with the concepts,
 names and semantics of CDI 4.1, without CDI's legacy (architecture document 11.4), validated in the build and running
