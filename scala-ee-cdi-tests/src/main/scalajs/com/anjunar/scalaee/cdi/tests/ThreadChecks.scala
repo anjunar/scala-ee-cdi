@@ -4,7 +4,7 @@ import scala.collection.mutable.ArrayBuffer
 import scala.concurrent.{ExecutionContext, Future}
 
 import com.anjunar.scalaee.cdi.context.{Contexts, RequestContextController, RequestScoped, SessionScoped}
-import com.anjunar.scalaee.cdi.spi.{Contextual, CreationalContext}
+import com.anjunar.scalaee.cdi.spi.{CDI, Contextual, CreationalContext}
 import com.anjunar.scalaee.cdi.tests.ConformanceSuite.{attempt, check, deploy}
 import com.anjunar.scalaee.cdi.tests.conformance.*
 import com.anjunar.scalaee.reflection.Reflection
@@ -151,4 +151,15 @@ private[tests] object ThreadChecks:
         (value(prop), value(unprop), both, value(withReq)),
         (Vector("e"), "ContextNotActiveException", (true, true), Vector("e"))
       )
+    }
+
+  /** CDI.current per container (11.5, A-C3 of the Anjunar stack plan, 1.1). On one thread (Scala.js) a container started
+    * later is the thread's own: the counterpart of the JVM's check with a container started on another thread.
+    */
+  def containersPerThread(): Unit =
+    deploy("Kept")() { _ =>
+      deploy("Kept")() { later =>
+        check("§11.3.1, 11.5", "on one thread (Scala.js) CDI.current is the container the thread started last",
+          CDI.current.beanManager eq later.beanManager, true)
+      }
     }

@@ -2,7 +2,8 @@
 
 ## 1.1.0 (unreleased)
 
-Additions only; the API check compares 1.1 with 1.0.0.
+Additions to the API only; the API check compares 1.1 with 1.0.0. Two changes of behaviour, without a change of
+signature: observers of an inactive scope and `CDI.current` with several containers.
 
 * **Transactional observers wait for the transaction** (architecture document 8.4): `cdi.spi.TransactionServices`, an
   SPI that the member owning transactions implements (Scala EE ORM's CDI module). With such a bean and an active
@@ -12,6 +13,13 @@ Additions only; the API check compares 1.1 with 1.0.0.
   once. `ObserverMethod.transactionPhase` reports the declared phase, and `ObserverMethodConfigurator.transactionPhase`
   sets it. New diagnostics: C133 (an asynchronous observer made transactional) and C209 (two `TransactionServices`
   beans).
+* **An observer on a bean whose scope is not active is not called** (architecture document 8.1, S §9.5), a
+  conditional one neither, as in Weld. 1.0 threw `ContextNotActiveException` to the caller of `fire`. A behaviour
+  change without a change of signature: code that caught that exception around `fire` now sees `fire` return.
+* **`CDI.current` per container** (6.5): where several containers run at once, as tests that run in parallel start
+  them, it is the container whose request or session context is active on the calling thread, else the one the
+  calling thread started, else the one started last. With one container nothing changes; 1.0 gave the one started
+  last, whatever the thread.
 
 ## 1.0.0 (2026-12-08)
 

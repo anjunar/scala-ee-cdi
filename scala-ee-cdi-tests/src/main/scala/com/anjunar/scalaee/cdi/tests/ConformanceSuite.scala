@@ -213,6 +213,24 @@ object ConformanceSuite:
       check("§9.4.4", "and is notified once its instance exists", Log.take(), Vector("conditional receiver created", "conditional: 2"))
     }
 
+    // A-C3 of the Anjunar stack plan (1.1): 1.0 threw ContextNotActiveException to the caller of fire.
+    deploy("RequestObserver", "ConditionalRequestObserver", "Fires")() { c =>
+      val fires   = c.select[Fires].get
+      val outside = attempt(fires.event.fire(Placed(1)))
+      val notCalled = Log.take()
+      val ctrl    = c.select[RequestContextController].get
+      val _       = ctrl.activate()
+      val inside =
+        try
+          fires.event.fire(Placed(2))
+          Log.take()
+        finally ctrl.deactivate()
+      check("§9.5", "an observer method of a bean whose scope is not active is not called, a conditional one neither",
+        (outside, notCalled), ("()", Vector.empty))
+      check("§9.5", "and is called once the scope is active, a conditional one only for an existing instance", inside,
+        Vector("request observer: 2"))
+    }
+
     // Transactional observers through TransactionServices (8.4, ADR-C10; 1.1).
     deploy("TxObservers", "PaidFires")() { c =>
       c.select[PaidFires].get.event.fire(Paid(1))
@@ -310,6 +328,22 @@ object ConformanceSuite:
     }
     check("§9.6.2, §11.5.5", "Shutdown, then the contexts, then BeforeShutdown", Log.take(),
       Vector("Shutdown event", "singleton destroyed", "BeforeShutdown"))
+
+    // 11.5, A-C3 of the Anjunar stack plan (1.1): CDI.current per container where several run at once.
+    deploy("Kept")() { first =>
+      deploy("Kept")() { second =>
+        val startedLast = CDI.current.beanManager eq second.beanManager
+        val ctrl        = first.select[RequestContextController].get
+        val _           = ctrl.activate()
+        val inRequest =
+          try CDI.current.beanManager eq first.beanManager
+          finally ctrl.deactivate()
+        check("§11.3.1, 11.5", "with two containers running, CDI.current is the one whose request is active on the thread, " +
+          "else the one the thread started last", (inRequest, startedLast), (true, true))
+      }
+      check("§11.3.1, 11.5", "and the one still running once the other is closed", CDI.current.beanManager eq first.beanManager, true)
+    }
+    ThreadChecks.containersPerThread()
 
     val phases = Phases()
     deploy("Kept")(phases) { _ =>

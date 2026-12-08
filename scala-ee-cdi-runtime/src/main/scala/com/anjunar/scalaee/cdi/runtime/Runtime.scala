@@ -117,6 +117,17 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
       receiverOf(bean, conditional).map(r => Receiver(m.unwrap(r.obj), r.release))
     case _ => receiverOf(bean, conditional)
 
+  // S §9.5: "If there is no context active for the scope to which the bean declaring the observer method belongs, then
+  // the observer method should not be called." 1.0 threw ContextNotActiveException to the caller of fire, for a
+  // conditional observer too (A-C3 of the Anjunar stack plan, 1.1).
+  def observerReceiver(bean: BeanImpl[?], conditional: Boolean): Option[Receiver] =
+    if scopeInactive(bean) then None else receiver(bean, conditional)
+
+  private def scopeInactive(bean: BeanImpl[?]): Boolean = bean match
+    case _: ExtensionBean[?] | _: ObjectBean[?]           => false
+    case b if b.isDependent || b.scope == Sym.Singleton => false
+    case b                                              => !contextOf(b.scope).exists(_.isActive)
+
   private def receiverOf(bean: BeanImpl[?], conditional: Boolean): Option[Receiver] = bean match
     case e: ExtensionBean[?] => Some(Receiver(e.instance.asInstanceOf[AnyRef], Runtime.Noop))
     // Through the singleton context, so that the object's interceptors are created once (ADR-C17).

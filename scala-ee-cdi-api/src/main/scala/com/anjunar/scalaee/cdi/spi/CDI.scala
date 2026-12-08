@@ -12,7 +12,9 @@ trait CDI extends Instance[Any]:
 
 object CDI:
 
-  /** The running container.
+  /** The running container. Where several run at once, as tests run in parallel do (since 1.1): the one whose request
+    * or session context is active on the calling thread, else the one the calling thread started, else the one started
+    * last.
     * @throws IllegalStateException if no container is running
     */
   def current: CDI =

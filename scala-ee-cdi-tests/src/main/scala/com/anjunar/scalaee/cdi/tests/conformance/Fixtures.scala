@@ -165,6 +165,13 @@ final case class Placed(n: Int) extends DomainEvent
 
 @Dependent class Fires(val event: Event[Placed])
 
+// S §9.5: observer methods of beans whose scope has no active context are not called (A-C3 of the Anjunar stack plan, 1.1).
+@RequestScoped class RequestObserver:
+  def on(@Observes e: Placed): Unit = Log.add("request observer: " + e.n)
+
+@RequestScoped class ConditionalRequestObserver:
+  def on(@Observes(notifyObserver = Reception.IfExists) e: Placed): Unit = Log.add("conditional request observer: " + e.n)
+
 // ---- S §9.4.5 transactional observers through TransactionServices (8.4, 1.1) ------------------------------------------
 
 final case class Paid(n: Int, fail: Boolean = false)

@@ -5,7 +5,7 @@ C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4,
 M9 and the two gaps after it, and the owner's decisions on Q-C11 and Q-C16, and on 2026-12-05 by the session that
 built part three of phase C5 (Reflection 1.0, M10 to M14) and phase C6 (the container on Scala.js and Scala Native, M1
 to M4), and on 2026-12-08, after the release of 1.0.0, in its state and open items 0 to 2 (A-C6 of the Anjunar stack
-plan). The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.42); this file
+plan). The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.43); this file
 collects what they do not say: the state of the repository, how the build is worked with, and what was learned on the
 way. Where it repeats a rule, the rule's own document wins.
 
@@ -13,8 +13,8 @@ way. Where it repeats a rule, the rule's own document wins.
 
 | | |
 |---|---|
-| Branch | `master` (1.1) and, since the owner's release of 2026-12-08, `1.0.x` (the 1.0 line); no worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04); the owner's decisions on Q-C11 and Q-C16 in `3dbea7c`. Part three of phase C5 (M10 to M14, E-C49 to E-C53) is committed in `44e69f4` (2026-12-05), after `3dbea7c`. Phase C6 (M1 to M4, E-C54 to E-C58) is committed in `8209343` (2026-12-05), after `7fcde63`. The owner pushed `master`, the branch `1.0.x` (the 1.0 line) and the tag `v1.0.0` with the release of 2026-12-08; since then `master` is 1.1.0-SNAPSHOT (A-C2 of the Anjunar stack plan, `0c35f14` and `30e8af8`) and `1.0.x` 1.0.1-SNAPSHOT (A-C1 and A-C7, `d4f0bf1`), committed locally, not pushed |
-| Architecture document | Draft 0.42; the change log (Appendix C) says what each draft changed |
+| Branch | `master` (1.1) and, since the owner's release of 2026-12-08, `1.0.x` (the 1.0 line); no worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04); the owner's decisions on Q-C11 and Q-C16 in `3dbea7c`. Part three of phase C5 (M10 to M14, E-C49 to E-C53) is committed in `44e69f4` (2026-12-05), after `3dbea7c`. Phase C6 (M1 to M4, E-C54 to E-C58) is committed in `8209343` (2026-12-05), after `7fcde63`. The owner pushed `master`, the branch `1.0.x` (the 1.0 line) and the tag `v1.0.0` with the release of 2026-12-08; since then `master` is 1.1.0-SNAPSHOT (A-C2 of the Anjunar stack plan, `0c35f14` and `30e8af8`; A-C6, E-C64; A-C3, draft 0.43, E-C65) and `1.0.x` 1.0.1-SNAPSHOT (A-C1 and A-C7, `d4f0bf1`), committed locally, not pushed |
+| Architecture document | Draft 0.43; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
 | Phase C3 | Built, milestones M1 to M4 (18.6, E-C30 to E-C34): resolution stage 2, decorators, `InterceptionFactory`, the budgets re-measured and met. Report: `docs/phase-c3/report.md` |

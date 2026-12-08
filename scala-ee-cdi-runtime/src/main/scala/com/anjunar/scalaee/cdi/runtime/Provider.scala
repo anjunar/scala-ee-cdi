@@ -10,8 +10,7 @@ import com.anjunar.scalaee.reflection.annotation.reflect
 
 /** The runtime's provider for the API's seam (architecture document 12.2, 13.3), registered in
   * `META-INF/services/com.anjunar.scalaee.cdi.spi.CDIProvider` for the JVM and described for Reflection's discovery on
-  * Scala.js and Scala Native (`@reflect`, phase C6). `CDI.current` is the container started last that is
-  * still running.
+  * Scala.js and Scala Native (`@reflect`, phase C6). Which container `CDI.current` is: see the companion object.
   */
 @reflect
 final class RuntimeCDIProvider extends CDIProvider:
@@ -20,15 +19,35 @@ final class RuntimeCDIProvider extends CDIProvider:
   def captureContexts(): Contexts.Snapshot                 = ContextSeam.snapshot()
   def emptyContexts(): Contexts.Snapshot                   = ContextSeam.empty
 
+/** The running containers (11.5). Since 1.1 `CDI.current` is per container where several run at once, as tests run in
+  * parallel do (A-C3 of the Anjunar stack plan): the container whose request or session context is active on the
+  * calling thread, else the one the calling thread started, else the one started last that is still running (1.0's
+  * only rule, which one running container meets alone).
+  */
 private[runtime] object RuntimeCDIProvider:
 
-  private val running = new AtomicReference[Option[Container]](None)
+  private val running = new AtomicReference[Vector[Container]](Vector.empty)
 
-  def current: Option[CDI] = running.get()
+  private val startedHere: ThreadLocal[Option[Container]] =
+    new ThreadLocal[Option[Container]]:
+      override def initialValue(): Option[Container] = None
 
-  def register(c: Container): Unit = running.set(Some(c))
+  def current: Option[CDI] =
+    val all = running.get()
+    if all.size <= 1 then all.headOption
+    else
+      all.reverseIterator
+        .find(c => c.rt.requestContext.isActive || c.rt.sessionContext.isActive)
+        .orElse(startedHere.get().filter(c => all.exists(_ eq c)))
+        .orElse(all.lastOption)
 
-  def unregister(c: Container): Unit = running.updateAndGet(r => if r.contains(c) then None else r)
+  def register(c: Container): Unit =
+    running.updateAndGet(_ :+ c)
+    startedHere.set(Some(c))
+
+  def unregister(c: Container): Unit =
+    running.updateAndGet(_.filterNot(_ eq c))
+    if startedHere.get().exists(_ eq c) then startedHere.remove()
 
 /** Weld SE's `Weld` for Scala EE CDI (S §25.1, 11.5). */
 private[runtime] final class SeContainerInitializerImpl extends SeContainerInitializer:

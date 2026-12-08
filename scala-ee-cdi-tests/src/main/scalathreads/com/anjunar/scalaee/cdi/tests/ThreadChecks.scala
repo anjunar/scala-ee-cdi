@@ -1,12 +1,12 @@
 package com.anjunar.scalaee.cdi.tests
 
-import java.util.concurrent.{CountDownLatch, Executors}
+import java.util.concurrent.{CountDownLatch, Executors, TimeUnit}
 
 import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.concurrent.duration.*
 
 import com.anjunar.scalaee.cdi.context.{Contexts, RequestContextController, RequestScoped, SessionScoped}
-import com.anjunar.scalaee.cdi.spi.{Contextual, CreationalContext}
+import com.anjunar.scalaee.cdi.spi.{CDI, Contextual, CreationalContext}
 import com.anjunar.scalaee.cdi.tests.ConformanceSuite.{attempt, check, deploy}
 import com.anjunar.scalaee.cdi.tests.conformance.*
 import com.anjunar.scalaee.reflection.Reflection
@@ -151,5 +151,31 @@ private[tests] object ThreadChecks:
           observed,
           (Vector("e"), "ContextNotActiveException", (true, true), Vector("e"))
         )
+      finally pool.shutdown()
+    }
+
+  /** CDI.current per container (11.5, A-C3 of the Anjunar stack plan, 1.1): a container another thread started, and
+    * which is still running, is that thread's; this thread's is the one it started, though it started earlier.
+    */
+  def containersPerThread(): Unit =
+    deploy("Kept")() { mine =>
+      val pool    = Executors.newSingleThreadExecutor()
+      val started = new CountDownLatch(1)
+      val release = new CountDownLatch(1)
+      try
+        val theirs = Future {
+          deploy("Kept")() { other =>
+            val own = CDI.current.beanManager eq other.beanManager
+            started.countDown()
+            val _ = release.await(10, TimeUnit.SECONDS)
+            own
+          }
+        }(using ExecutionContext.fromExecutorService(pool))
+        val _ = started.await(10, TimeUnit.SECONDS)
+        val onMine = CDI.current.beanManager eq mine.beanManager
+        release.countDown()
+        val onTheirs = Await.result(theirs, 10.seconds)
+        check("§11.3.1, 11.5", "with a container started on another thread, each thread's CDI.current is the container it started",
+          (onMine, onTheirs), (true, true))
       finally pool.shutdown()
     }

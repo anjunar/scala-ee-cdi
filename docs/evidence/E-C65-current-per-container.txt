@@ -1,0 +1,82 @@
+E-C65: observers of an inactive scope and CDI.current per container, 2026-12-08 (architecture draft 0.43; 6.5, 8.1,
+16.7; 1.1 on master).
+
+Setup: Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Node.js 26, LLVM (LLVM_BIN set), Git
+Bash, repository root, on a machine shared with other sessions' builds. The request: A-C3 of the Anjunar stack plan
+(IdeaProjects/ANJUNAR-STACK-PLAN.md, approved by the owner on 2026-12-08; the stack audit's 6.3): "CDI.current per
+container (parallel tests); observers on beans of an inactive scope documented or skipped".
+
+1. What was built
+-----------------
+
+  Observers   S §9.5: "If there is no context active for the scope to which the bean declaring the observer method
+              belongs, then the observer method should not be called." 1.0 resolved the receiver through the scope's
+              context and threw ContextNotActiveException to the caller of fire, for a conditional observer too. Since
+              1.1 the notifier asks the host for the receiver (Host.observerReceiver, Runtime.observerReceiver): None
+              when the declaring bean's scope has no active context, and the observer is passed over. @Dependent,
+              @Singleton, extensions and objects are always active. A producer's or disposer's receiver is unchanged
+              (S §6.5.1: ContextNotActiveException). Weld does the same: ObserverMethodImpl.sendEvent obtains the
+              receiver through getReceiverIfExists, which catches ContextNotActiveException and returns null, and
+              notifies only a non-null receiver (weld/core master, impl/.../event/ObserverMethodImpl.java).
+  CDI.current RuntimeCDIProvider keeps the running containers (1.0: the one started last). Since 1.1, with more than
+              one running: the container whose request or session context is active on the calling thread, else the
+              one the calling thread started (a ThreadLocal set by initialize and cleared by close), else the one
+              started last that still runs. With one container nothing changes. Weld SE (WeldSEProvider.getCDI): with
+              several running, the container whose bean archives know the calling class, else the first one started;
+              a closed world has no archive per container, and containers that tests start side by side share their
+              classes.
+  API         No signature changed: CDI.current's Scaladoc describes the rule; scala-ee-cdi-api/api.txt is unchanged
+              (the API freeze step below).
+
+2. The checks
+-------------
+
+Five conformance checks (205 to 210), with two fixtures (RequestObserver, ConditionalRequestObserver: @RequestScoped,
+observing Placed, the second with Reception.IfExists). The JVM's and Scala Native's new lines (expected.txt):
+
+  S §9.5 ok an observer method of a bean whose scope is not active is not called, a conditional one neither: ((),Vector())
+  S §9.5 ok and is called once the scope is active, a conditional one only for an existing instance: Vector(request observer: 2)
+  S §11.3.1, 11.5 ok with two containers running, CDI.current is the one whose request is active on the thread, else the one the thread started last: (true,true)
+  S §11.3.1, 11.5 ok and the one still running once the other is closed: true
+  S §11.3.1, 11.5 ok with a container started on another thread, each thread's CDI.current is the container it started: (true,true)
+
+On Node.js the last check needs a second thread; its single-threaded counterpart (expected-js.txt):
+
+  S §11.3.1, 11.5 ok on one thread (Scala.js) CDI.current is the container the thread started last: true
+
+3. The full verification
+------------------------
+
+  scripts/verify-ap0.sh --native        (real 14m54.680s)
+
+    == checks 1 to 11 and 13: the conformance program on the JVM
+       82 lines as expected
+    == phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)
+       T summary conformance=210 failed=0 negative=75 failed=0 testkit=5 failed=0
+    == phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)
+       6 scripted tests passed
+    == phase C6 suites: the test suites on Scala Native and on Node.js (18.9 M2)
+       Scala Native: 291 lines as expected; Node.js: 291 lines as expected (expected-js.txt)
+    == phase C5 API freeze: the public API equals the recorded listings (18.8 M7)
+       scala-ee-annotation: 7 lines as recorded
+       scala-ee-cdi-api: 494 lines as recorded
+       scala-ee-cdi-testkit: 24 lines as recorded
+    == native image of the test suites
+       291 lines as expected
+    verify-ap0: every check passed (with the native image)
+
+  CI=true GITHUB_ACTIONS=true scripts/verify-compatibility.sh   (MiMa and TASTy-MiMa against 1.0.0)
+    # baseline 1.0.0 built from v1.0.0 = b4db0ab (Release 1.0.0), with git archive
+    PASS mimaReportBinaryIssues of annotation, api, testkit, sbtScalaEeCdi
+    PASS tastyMiMaReportIssues of annotation, api, testkit, sbtScalaEeCdi, annotationJS, apiJS, testkitJS
+    # every check passed   (real 3m41.130s)
+
+4. Findings
+-----------
+
+  * A behaviour change without a change of signature, listed in CHANGELOG.md's 1.1.0: code that caught
+    ContextNotActiveException around fire now sees fire return; code that read CDI.current while several containers
+    ran gets the one its thread belongs to.
+  * The rule for CDI.current is a decision (6.5 [D]); the specification has one container per application and says
+    nothing about several.
+  * Not verified on Linux and with Scala 3.10.1; CI runs after the owner's next push.

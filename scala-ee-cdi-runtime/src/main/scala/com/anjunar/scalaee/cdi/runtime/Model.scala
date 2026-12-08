@@ -22,6 +22,11 @@ private[runtime] trait Host:
     */
   def receiver(bean: BeanImpl[?], conditional: Boolean): Option[Receiver]
 
+  /** The instance an observer method of `bean` is called on: as [[receiver]], but `None` when no context is active for
+    * the scope of `bean`, so that the observer method is not called (S §9.5; for a conditional observer also S §5.5.6).
+    */
+  def observerReceiver(bean: BeanImpl[?], conditional: Boolean): Option[Receiver]
+
   /** The `InjectionPoint` of an instance that is not created for an injection point (6.6). */
   def emptyInjectionPoint(tpe: Type): InjectionPoint
 
@@ -649,7 +654,7 @@ private[runtime] final class ObserverImpl(
   def ips: Seq[InjectionPointImpl] = parameters.collect { case ObserverParameter.Injected(ip) => ip }
 
   protected def notifyDeclared(event: Any, metadata: EventMetadata): Unit =
-    host.receiver(declaring, conditional) match
+    host.observerReceiver(declaring, conditional) match
       case None => ()
       case Some(receiver) =>
         val temp = CreationalContextImpl[Any](None)
