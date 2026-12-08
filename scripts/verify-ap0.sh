@@ -36,7 +36,9 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-export SBT_OPTS="${SBT_OPTS:--Xmx4g -Xss4M} -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8"
+# sbt colours its log when it sees a CI environment (GitHub Actions), and the checks below grep plain "[error]" lines:
+# colours are off for every sbt this script starts (the first CI run, 2026-12-08, stopped at check 12 without a message).
+export SBT_OPTS="${SBT_OPTS:--Xmx4g -Xss4M} -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dsbt.color=false"
 SBT="${SBT:-sbt --server -batch}"
 out="target/verify-ap0"
 mkdir -p "$out"
@@ -83,7 +85,7 @@ grep -aq "summary level=application beans=24 errors=0" "$out/validate.log" || fa
 grep -aq "C302 warning com.acme.app.ImplementsScopedTrait" "$out/validate.log" || fail "ap0-app: the warning C302 is missing"
 if $SBT ap0Broken/cdiValidate > "$out/validate-broken.log" 2>&1; then fail "cdiValidate passed ap0-broken"; fi
 # "[error] C102 error <subject>: ..." from the forked validator, in the order of ap0/expected/broken.txt
-grep -aE '^\[error\] C[0-9]{3} error ' "$out/validate-broken.log" | sed 's/\r$//' | awk '{print "C11", $2, $3, $4}' | awk '!seen[$0]++' > "$out/validate-broken-lines.txt"
+{ grep -aE '^\[error\] C[0-9]{3} error ' "$out/validate-broken.log" || true; } | sed 's/\r$//' | awk '{print "C11", $2, $3, $4}' | awk '!seen[$0]++' > "$out/validate-broken-lines.txt"
 diff ap0/expected/broken.txt "$out/validate-broken-lines.txt" || fail "cdiValidate of ap0-broken reports other problems than the bootstrap"
 # Part three of phase C5, M11 (RR-12, E-C50): each problem is followed by "  at <file>:<line>:<col>", the declaration its
 # subject names, from the source positions Reflection records; a constructor parameter is placed at its constructor.

@@ -73,7 +73,7 @@ ivy="$dir/ivy-$stamp"
 mkdir -p "$ivy/local/com.anjunar"
 unset SCALA_EE_SCALA_VERSION
 base_opts="$(echo "${SBT_OPTS:--Xmx4g -Xss4M}" | sed 's/-Dsbt\.ivy\.home=[^ ]*//g')"
-export SBT_OPTS="$base_opts -Dsbt.ivy.home=$ivy -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8"
+export SBT_OPTS="$base_opts -Dsbt.ivy.home=$ivy -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 -Dsbt.color=false"
 
 say "# verify-compatibility.sh, $(date +%Y-%m-%dT%H:%M:%S): this checkout $(git rev-parse --short HEAD), version $current, Scala 3.9.0"
 say "# baselines (project/compatibility-baselines.txt): ${baselines[*]}"
