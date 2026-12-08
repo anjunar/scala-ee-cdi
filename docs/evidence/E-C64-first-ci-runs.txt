@@ -1,0 +1,135 @@
+E-C64: the first CI runs, read, and the scripts fixed, 2026-12-08 (architecture draft 0.42; A-C6 of the Anjunar
+stack plan; 17.4, 10.1).
+
+Setup: Windows 11, Oracle GraalVM 25.3.4.1 (JDK 25.0.4.1), sbt 2.1.2, Scala 3.9.0, Node.js 26.4.0, LLVM in
+C:/Program Files/LLVM, Git Bash, repository root, master after 30e8af8. The runs were read with the GitHub CLI
+(gh run list, gh run view --log-failed, gh run view --job <id> --log); no artifact was downloaded.
+
+1. The runs
+-----------
+
+  The owner pushed master, 1.0.x and the tag v1.0.0 with the family's release on 2026-12-08. Every run of
+  .github/workflows/ci.yml failed:
+
+    run          ref      commit                                             started (UTC)  result
+    48058899104  master   "Move to Scala EE Reflection 1.0.1 with the family" 12:22          failure
+    48073215180  1.0.x    "Next snapshot on 1.0.x: 1.0.1-SNAPSHOT"            13:43          failure
+    48073216304  master   "Start 1.1.0-SNAPSHOT on master"                    13:43          failure
+    48073216449  v1.0.0   "Release 1.0.0"                                     13:43          failure
+
+  Jobs of 48073216304 (those of 48073215180 and 48073216449 alike; for 48058899104 on Windows see 2 c):
+    X Compatibility (MiMa, TASTy-MiMa)              exit 126
+    X AP0 checks (ubuntu-latest, Scala 3.9.0)       exit 126
+    X AP0 checks (ubuntu-latest, Scala 3.10.1)      exit 126
+    X AP0 checks (windows-latest, Scala 3.9.0)      exit 1, at check 12
+    X AP0 checks (windows-latest, Scala 3.10.1)     exit 1, at check 12
+
+2. Causes
+---------
+
+  a) Linux, every job, exit 126. The step's log:
+       /home/runner/work/_temp/<id>.sh: line 1: scripts/verify-compatibility.sh: Permission denied
+       ##[error]Process completed with exit code 126.
+     The scripts were committed from Windows with the mode 100644 (git ls-files -s scripts/), so the runner cannot
+     execute them; the workflow calls them directly (run: scripts/verify-ap0.sh --native).
+
+  b) Windows, check 12, exit 1 without a message. The step's log of 48073216304 (Scala 3.9.0):
+       == compile every module
+       == checks 1 to 11 and 13: the conformance program on the JVM
+          82 lines as expected
+       == check 11: the broken application's bootstrap
+       == check 12: build-time validation
+       ##[error]Process completed with exit code 1.
+     Under GitHub Actions sbt colours its log also when the output goes to a file. Check 12 cuts the problems of
+     ap0-broken out of its log with
+       grep -aE '^\[error\] C[0-9]{3} error ' "$out/validate-broken.log" | sed ... > "$out/validate-broken-lines.txt"
+     A coloured line begins with escape sequences inside the brackets ("ESC[0m[ESC[0mESC[31merror..."), so grep found
+     nothing, returned 1, and with `set -euo pipefail` the script ended at that pipeline, before its diff could say
+     what was missing.
+
+  c) The earliest run, 48058899104, failed on Windows at "compile every module" for another reason, already gone: it
+     resolved com.anjunar:sbt-scala-ee-reflection_sbt2_3:1.0.1-SNAPSHOT, which only a local Ivy repository has; the
+     build has consumed Reflection 1.0.1 from Maven Central since.
+
+3. Reproduction on Windows
+--------------------------
+
+  No sbt server running for the build; between the two runs `sbt --server -batch shutdown`.
+
+    SBT_OPTS="-Xmx4g -Xss4M"; CI=true GITHUB_ACTIONS=true sbt --server -batch "show ap0Lib/cdiValidate" > log
+      exit 0; 11 lines with ESC; for example (cat -v)
+      ^[[0m[^[[0m^[[0minfo^[[0m] ^[[0m^[[0msummary level=library beans=5 errors=0 warnings=0 bootstrap-ms=721^[[0m
+    SBT_OPTS="-Xmx4g -Xss4M -Dsbt.color=false"; the same command
+      exit 0; 0 lines with ESC; "[info] summary level=library beans=5 errors=0 warnings=0 bootstrap-ms=721"
+
+4. The fix
+----------
+
+  * The mode 100755 in git for scripts/forbidden-api.sh, measure-bench.sh, measure-synth.sh, verify-ap0.sh,
+    verify-compatibility.sh and spikes/weld-compare/compare.sh (git update-index --chmod=+x).
+  * scripts/verify-ap0.sh and scripts/verify-compatibility.sh add -Dsbt.color=false to SBT_OPTS, for every sbt they
+    start (the CI sets SBT_OPTS itself, so the flag is appended, not part of the default).
+  * Check 12's grep is `{ grep ... || true; }`, so that a missing line reaches the diff against ap0/expected/broken.txt,
+    which names it, instead of ending the script.
+
+5. Verification
+---------------
+
+  On the E-cores (affinity 0xFFF0000), with the environment GitHub Actions sets, on the working tree with the fix:
+
+    CI=true GITHUB_ACTIONS=true scripts/verify-ap0.sh --native
+
+    == compile every module
+    == checks 1 to 11 and 13: the conformance program on the JVM
+       82 lines as expected
+    == check 11: the broken application's bootstrap
+    == check 12: build-time validation
+    == check 14: forbidden-API scan
+    summary classes=433 forbidden=0
+    == check 15: the deployment report, twice
+       byte-identical, 29 lines
+    == phase C5 RR-5: the conformance program with reflectionScope Annotated (18.8 M12)
+       82 lines as expected, only annotated classes described
+    == phase C1 test suites: conformance by CDI section and the negative suite (18.4 M1)
+       T summary conformance=205 failed=0 negative=75 failed=0 testkit=5 failed=0
+    == phase C1 plugin: the scripted tests of sbt-scala-ee-cdi and the external sample (18.4 M4)
+       6 scripted tests passed
+       samples/hello: Hello, Scala EE CDI!
+    == phase C1 platforms: the API's link check on the JVM, Node.js and Scala Native (18.4 M5)
+       33 lines identical on the JVM, Node.js and natively
+    == phase C6 platforms: the AP0 program with the container on the JVM, Node.js and Scala Native (18.9 M1)
+       82 lines identical on the JVM, Node.js and natively
+       the deployment reports on Scala.js and Scala Native equal the JVM's, 29 lines
+    == phase C6 suites: the test suites on Scala Native and on Node.js (18.9 M2)
+       Scala Native: 286 lines as expected; Node.js: 286 lines as expected (expected-js.txt)
+    == phase C5 API freeze: the public API equals the recorded listings (18.8 M7)
+       scala-ee-annotation: 7 lines as recorded
+       scala-ee-cdi-api: 494 lines as recorded
+       scala-ee-cdi-testkit: 24 lines as recorded
+    == native image of the conformance program (no metadata file)
+       82 lines identical to the JVM's
+    == native image of the conformance program, its container bootstrapped at image build time (ADR-C18)
+       82 lines identical to the JVM's (bootstrapped at image build time)
+    == check 14: agent trace of the JVM run
+    == native image of the test suites
+       286 lines as expected
+    verify-ap0: every check passed (with the native image)
+    real 22m37s; exit 0
+
+  The figures are master's (1.1, A-C2: 205 conformance checks, 75 negative cases, 494 API lines). The scripted log
+  counts "6 scripted tests passed", which the script reads from "[info] + cdi/" lines: without the fix a coloured log
+  would have counted 0.
+    CI=true GITHUB_ACTIONS=true scripts/verify-compatibility.sh   (the compatibility job's command)
+
+    PASS the baseline 1.0.0 is in the scratch repository (25 JARs)
+    PASS annotation/mimaReportBinaryIssues, api/..., testkit/..., sbtScalaEeCdi/...
+    PASS annotation/tastyMiMaReportIssues, api/..., testkit/..., sbtScalaEeCdi/..., annotationJS/..., apiJS/...,
+         testkitJS/...
+    # every check passed
+    real 6m45s; exit 0; 0 lines with ESC in its output
+
+6. Not verified here
+--------------------
+
+  Linux: this machine has no Linux; the next push's run shows whether the Linux jobs pass once the scripts execute.
+  The checks after check 12 have never run on a GitHub runner.

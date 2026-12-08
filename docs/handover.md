@@ -4,7 +4,8 @@ Working notes for the agent that continues this project. Written on 2026-12-03 b
 C1, brought up to date on 2026-12-04 by the sessions that built phases C2 to C4, part one of phase C5, its M6 to
 M9 and the two gaps after it, and the owner's decisions on Q-C11 and Q-C16, and on 2026-12-05 by the session that
 built part three of phase C5 (Reflection 1.0, M10 to M14) and phase C6 (the container on Scala.js and Scala Native, M1
-to M4). The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.36); this file
+to M4), and on 2026-12-08, after the release of 1.0.0, in its state and open items 0 to 2 (A-C6 of the Anjunar stack
+plan). The binding sources stay `CLAUDE.md` (the owner's rules) and `docs/ARCHITECTURE.md` (draft 0.42); this file
 collects what they do not say: the state of the repository, how the build is worked with, and what was learned on the
 way. Where it repeats a rule, the rule's own document wins.
 
@@ -12,36 +13,37 @@ way. Where it repeats a rule, the rule's own document wins.
 
 | | |
 |---|---|
-| Branch | `master` only, no other branch, worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04); the owner's decisions on Q-C11 and Q-C16 in `3dbea7c`. Part three of phase C5 (M10 to M14, E-C49 to E-C53) is committed in `44e69f4` (2026-12-05), after `3dbea7c`. Phase C6 (M1 to M4, E-C54 to E-C58) is committed in `8209343` (2026-12-05), after `7fcde63`. Nothing is pushed: the owner pushes |
-| Architecture document | Draft 0.36; the change log (Appendix C) says what each draft changed |
+| Branch | `master` (1.1) and, since the owner's release of 2026-12-08, `1.0.x` (the 1.0 line); no worktree or stash. Phases C2 to C4 are committed together in `d839397` (2026-12-04), after `19aef36`; part one of phase C5 (M1 to M5) in `870161f` (2026-12-04), after `d839397`; part two's M6 is committed after `7802140` (2026-12-04); M7 is committed after `cbdefe4` (2026-12-04); M8 is committed after `d3f2d1a` (2026-12-04); M9 and the two gaps after it (E-C48) are committed together after `29d6d6a` (2026-12-04); the owner's decisions on Q-C11 and Q-C16 in `3dbea7c`. Part three of phase C5 (M10 to M14, E-C49 to E-C53) is committed in `44e69f4` (2026-12-05), after `3dbea7c`. Phase C6 (M1 to M4, E-C54 to E-C58) is committed in `8209343` (2026-12-05), after `7fcde63`. The owner pushed `master`, the branch `1.0.x` (the 1.0 line) and the tag `v1.0.0` with the release of 2026-12-08; since then `master` is 1.1.0-SNAPSHOT (A-C2 of the Anjunar stack plan, `0c35f14` and `30e8af8`) and `1.0.x` 1.0.1-SNAPSHOT (A-C1 and A-C7, `d4f0bf1`), committed locally, not pushed |
+| Architecture document | Draft 0.42; the change log (Appendix C) says what each draft changed |
 | Phase C1 | Built, milestones M1 to M6 and the bean metadata after M6. Report: `docs/phase-c1/report.md` |
 | Phase C2 | Built, milestones M1 to M4 (18.5, E-C26 to E-C29). Report: `docs/phase-c2/report.md` |
 | Phase C3 | Built, milestones M1 to M4 (18.6, E-C30 to E-C34): resolution stage 2, decorators, `InterceptionFactory`, the budgets re-measured and met. Report: `docs/phase-c3/report.md` |
 | Phase C4 | Built, milestones M1 to M4 (18.7, E-C35 to E-C38): `@SessionScoped` through a web SPI (7.6), `scala-ee-cdi-testkit` (12.1), `cdiValidate` in IDEs and BSP (12.4), the budgets re-measured and met. Source positions of members wait for Reflection's RR-12. Report: `docs/phase-c4/report.md` |
 | Verification | `scripts/verify-ap0.sh --native` green with Scala 3.9.0 and 3.10.1 (E-C58, the close of phase C6; E-C53 the close of part three of phase C5): checks 1 to 15 of AP0 (check 12 with source positions), the AP0 program also under `reflectionScope Annotated` and as a native image bootstrapped at image build time (ADR-C18), 191 conformance checks, 73 negative cases and 5 test-kit checks on the JVM and in a native image (270 lines), six scripted tests and `samples/hello` (3.9.0 only, by design), the link check on the JVM, Node.js and Scala Native (33 lines), the AP0 program on the JVM, Node.js and Scala Native (82 lines) with the platform modules' deployment reports equal to the JVM's, the suites on Scala Native (`expected.txt`) and Node.js (`expected-js.txt`), the public API against the listings `api.txt` (M7). `scripts/verify-compatibility.sh --baseline-dir .` green (MiMa and TASTy-MiMa, eleven checks since phase C6 M4) |
 | Phase C6 | Built, milestones M1 to M4 (18.9, E-C54 to E-C58), before 1.0.0 is released and without a change of the public API: the runtime, the test kit and the suites as project matrices for the JVM, Scala.js and Scala Native (`Platform` per platform in the runtime; `TestPlatform` and `ThreadChecks` in the suites); normal scopes, interceptors and decorators through Reflection's generated proxies on both platforms (A-C11); `cdiValidate` and `cdiReport` for application modules on both, the validator in a forked JVM over the module's class files and the JVM variants of its libraries (`CdiPlatforms` in the plugin, 12.5); the bootstrap of `ap0/synth` on Node.js and natively as a baseline (152.5 and 32.5 ms, registry included); the platform rows of the runtime and the test kit in `publishedProjects`. Report: `docs/phase-c6/report.md` |
-| Reflection consumed | 1.0.0-SNAPSHOT from its `master` `ac44447` (its 1.0 freeze: phases 6a-P, 6b and 6c on top of the generated proxies, ABI 4, phase 4, 6a-X and 6a-T; since phase C5 M10, E-C49), **published from a clone into a private Ivy home** in the scratchpad (`-Dsbt.ivy.home=<scratchpad>/ivy-10`; part one and two used `a5ecf08` in `<scratchpad>/ivy-a5`, phases C2 to C4 `5345ed4` in `<scratchpad>/ivy`), because this project must not publish into `~/.ivy2/local`. The owner's `~/.ivy2/local` still holds `f40e476`, against which phases C2 to C5 do not compile. CI pins `ac44447` and builds it on the runner (E-C49) |
+| Reflection consumed | Since 2026-12-08 Reflection 1.0.1 from Maven Central (`reflectionRelease` in `build.sbt`, the family's move to 1.0.1); no private Ivy home is needed any more. Until 1.0.0: 1.0.0-SNAPSHOT from its `master` `ac44447` (its 1.0 freeze: phases 6a-P, 6b and 6c on top of the generated proxies, ABI 4, phase 4, 6a-X and 6a-T; since phase C5 M10, E-C49), **published from a clone into a private Ivy home** in the scratchpad (`-Dsbt.ivy.home=<scratchpad>/ivy-10`; part one and two used `a5ecf08` in `<scratchpad>/ivy-a5`, phases C2 to C4 `5345ed4` in `<scratchpad>/ivy`), because this project must not publish into `~/.ivy2/local`. The owner's `~/.ivy2/local` then held `f40e476`, against which phases C2 to C5 did not compile, and CI pinned `ac44447` and built it on the runner (E-C49) |
 | Phase C5 | Part one built, milestones M1 to M5 (18.8, E-C39 to E-C43): Reflection `a5ecf08` (opaque types injectable), the method invokers of S ch. 10 (10.6), the rest of the SPI (`getProducerFactory`, `createInjectionPoint`, `Interceptor[T]` and `Decorator[T]`, 10.4), the comparison with Weld SE (`spikes/weld-compare/`, E-C42) and `docs/differences-from-weld.md`, the budgets re-measured. Report: `docs/phase-c5/report.md`. Part two built (18.8, working plan M6 to M9): M6 built, the bootstrap at image build time as an opt-in of the application (ADR-C18, E-C44: `--initialize-at-build-time=com.anjunar.scalaee,scala,<app packages>`, `ap0/synth` natively 0.4 ms), S §23.3's order of `BeanManager` operations enforced. M7 built, the API freeze (E-C45): the public API of the annotation, API and test-kit modules recorded in `<module>/api.txt` and compared by `verify-ap0.sh`; `Unmanaged` built, `createInstance()` with parentheses. M8 built (E-C46): Q-C11 reviewed against CDI 5.0 and recorded under its working assumption (16.4: stay on CDI 4.1 for 1.0; decided so by the owner on 2026-12-04, E-C7), the README rewritten as the entry for a user, its examples run against the published artifacts. M9 built (E-C47), the close: every budget of 17.6 met on a quiet machine (cold JVM 667.1 ms, warm 14.9 ms, native 19.8 ms, with the opt-in 0.4 ms; `cdiValidate` 775 and 30 ms), the full verification green with Scala 3.9.0 and 3.10.1. Report of part two: `docs/phase-c5/report-part-two.md`. Part two is built. After M9, at the owner's request, the two gaps left for later are built (E-C48): a container lifecycle event's methods throw `IllegalStateException` outside the notification of its observers (S §23.6, 10.1), and bean metadata is found through `Instance` (6.5). Part three built (18.8, working plan M10 to M14, E-C49 to E-C53): M10 Reflection 1.0 (`ac44447`) consumed; M11 source positions in `cdiValidate`'s diagnostics, in the log and through BSP (RR-12, 12.4); M12 RR-28 (S4 through an `@Inject` secondary constructor), RR-30 (a normal scope asks for the delegating forms only; a decorated class no interceptor binds has no S4, 9.4), RR-29 (a test), RR-5 (`Annotated` describes what CDI discovers; `@reflect` on `trait Extension`); M13 the release preparation (version `1.0.0-SNAPSHOT`, POM, licence Q-C17 as a working assumption, signing and staging, MiMa and TASTy-MiMa with `scripts/verify-compatibility.sh` and a CI job, `docs/release.md`, `docs/compatibility.md`, `CHANGELOG.md`); M14 the close. Report: `docs/phase-c5/report-part-three.md`. What remains is the owner's (section 2) |
 
 ## 2. Open items
 
 From the phase reports and the architecture document:
 
-0. **Since part three of phase C5 (E-C49 to E-C53), first:** the licence, Q-C17 (16.4), decided on 2026-12-05:
-   MIT (E-C7). Then 1.0.0 by `docs/release.md`: this build moved to Reflection 1.0.0 on 2026-12-05 (from the local Ivy
-   repository until the owner publishes the family, once every member is at 1.0), Reflection 1.0.0 on Maven Central, the release commit and
-   the tag `v1.0.0`, `publishAllSigned` and `sonaUpload` with the owner's credentials and key. No session publishes,
-   signs, uploads or tags. Once 1.0.0 is published, `scripts/verify-compatibility.sh` compares with the tag (or with
-   `--use-published`), and every later release stays compatible with it (`docs/compatibility.md`).
-1. **The owner publishes Reflection `ac44447` or later into `~/.ivy2/local`** (or this build moves to Reflection 1.0.0
-   from Maven Central, `docs/release.md` section 3). Until then a build with his Ivy repository fails to compile the
-   runtime (no `ProxyFactory.classShape`, `interceptable`, `newIntercepted`, no `TypeAlgebra`), and since part three the
-   plugin and the validator need Reflection 1.0's `SourcePositions` (E-C50) and the API its `@proxiedConstructor`
-   (E-C51).
-2. **The first CI run**, on Linux and Windows, for Scala 3.9.0 and 3.10.1 (`.github/workflows/ci.yml`). It runs when the
-   owner pushes; phases C1 to C6 count as complete on Linux only after it (the steps of phase C6 need Node.js and clang,
-   which the runner images carry, as for the link check). If it fails, the uploaded artifact
-   `verify-ap0-<os>-scala-<version>` holds `target/verify-ap0/`.
+0. **Done on 2026-12-08:** the licence, Q-C17 (16.4), decided on 2026-12-05: MIT (E-C7); then 1.0.0 by
+   `docs/release.md`, with the family: Reflection 1.0.0 and 1.0.1 on Maven Central, the release commit `b4db0ab` and the
+   tag `v1.0.0`, signed, published and uploaded by the owner (no session publishes, signs, uploads or tags).
+   `scripts/verify-compatibility.sh` compares with 1.0.0 (`project/compatibility-baselines.txt`), and every later
+   release stays compatible with it (`docs/compatibility.md`).
+1. **Done:** this build consumes Reflection 1.0.1 from Maven Central (`docs/release.md` section 3); the owner's Ivy
+   repository no longer matters, and no private Ivy home is needed.
+2. **The first CI run**, on Linux and Windows, for Scala 3.9.0 and 3.10.1 (`.github/workflows/ci.yml`). It ran after
+   the owner's push of 2026-12-08, for `master`, `1.0.x` and `v1.0.0`, and every job failed (E-C64):
+   on Linux before the first check, since the scripts lacked the executable bit (exit 126, "Permission denied"); on
+   Windows at check 12, since sbt coloured its log under
+   CI, so that check 12 found no plain `[error]` line and the script ended without a message. Both are fixed in
+   `scripts/` (A-C6 of the Anjunar stack plan): the mode `100755` in git, `-Dsbt.color=false` for every sbt the scripts
+   start, and check 12 reports a missing line through its diff. Phases C1 to C6 count as complete on Linux only after
+   the next push's run (the steps of phase C6 need Node.js and clang, which the runner images carry, as for the link
+   check). If it fails, the uploaded artifact `verify-ap0-<os>-scala-<version>` holds `target/verify-ap0/`.
 3. **Q-C16, the native bootstrap budget.** Met after phases C3 and C4 (19.8 and 19.7 ms, E-C34, E-C38); after part
    one of phase C5 20.1 ms on a quiet machine, 0.1 ms over, and 0.2 to 0.3 ms more than phase C4's image in
    alternation (E-C43): Reflection `a5ecf08` costs nothing, part one's code the 0.2 to 0.3 ms, in no particular phase
@@ -131,8 +133,8 @@ scala-ee-cdi/
 * **sbt** from Git Bash: `sbt --server -batch "<command>" ...`, always with a private action cache
   (`export SBT_LOCAL_CACHE=<a fresh directory in the scratchpad>`): sbt 2 replays cached results, failures included,
   and a fresh cache is what makes a verification trustworthy.
-* **Reflection from the private Ivy home** (until the owner publishes `ac44447` or Reflection 1.0.0 is on Maven
-  Central): every sbt call gets
+* **Reflection from Maven Central** since 2026-12-08 (1.0.1): no private Ivy home is needed. Until then Reflection came
+  **from a private Ivy home**: every sbt call got
   `export SBT_OPTS="-Xmx4g -Xss4M -Dsbt.ivy.home=<scratchpad>/ivy-10"`; `build.sbt` passes `sbt.ivy.home` on to the scripted
   builds. To recreate it: clone Reflection with `git clone --no-hardlinks` into the scratchpad, check out `ac44447` and run
   its `publishLocal` there with the same `-Dsbt.ivy.home`, eleven artifacts, as E-C49 section 2 lists them (api,

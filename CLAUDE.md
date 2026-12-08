@@ -22,8 +22,11 @@ build integration on Scala.js and Scala Native, before 1.0.0 and without a chang
 are built and verified on Windows, on the JVM and in native images, since phase C6 also on Node.js and with Scala
 Native, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5,6}/report.md`,
 `docs/phase-c5/report-part-two.md`, `docs/phase-c5/report-part-three.md`); Q-C11, Q-C16 and Q-C17 (the licence: MIT) are
-decided (E-C7); the build consumes Reflection 1.0.1-SNAPSHOT since 2026-12-08, the family's move to 1.0.1 (`docs/release.md`, section 3); the first CI run (Linux and Windows) waits for the
-owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the
+decided (E-C7); 1.0.0 is released (2026-12-08, the tag `v1.0.0` on `1.0.x`, on Maven Central with the family); the
+build consumes Reflection 1.0.1 from Maven Central since 2026-12-08, the family's move to 1.0.1 (`docs/release.md`,
+section 3). The first CI runs, after the owner's push of 2026-12-08, failed: on Linux the scripts
+lacked the executable bit, on Windows sbt coloured its log under CI and check 12 found no plain `[error]` lines;
+`scripts/` is fixed (A-C6 of the Anjunar stack plan, E-C64) and the next push runs CI again. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the
 sessions that built phases C1 to C6 (state, open items, how to verify, measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
 requirements (RR-n), open questions (Q-Cn) and evidence (E-Cn) by id.
@@ -86,17 +89,17 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 * **Read-only for this project.** Never change files, branches or worktrees of that repository, and never publish or
   overwrite artifacts in the local Ivy repository (`~/.ivy2/local/com.anjunar/...`).
 * Consume the published artifacts: `com.anjunar:sbt-scala-ee-reflection`, `scala-ee-reflection-api_3`, `-runtime_3`,
-  version `1.0.1-SNAPSHOT` (since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; from the local Ivy repository until it is on Maven Central, `docs/release.md`), with one line in
+  version `1.0.1` (since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; both on Maven Central, `docs/release.md`), with one line in
   `project/plugins.sbt`, as `spikes/registry-probe` does.
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
   here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection and merged at `5345ed4`:
   phases 1, 1b, 2, 3, 4 (conformance, `typeInfo`, `unify`) and the generated proxies (S4 subclass, S5 class proxy,
   trait proxies, ABI 4) that replaced phase 5's JDK proxies; at `a5ecf08` also phases 6a-X and 6a-T (RR-8, RR-20,
   RR-23, RR-32 met, E-C39); at `ac44447`, its 1.0 freeze, also 6a-P, 6b and 6c (RR-5, RR-12, RR-24, RR-25, RR-28 to
-  RR-30 met, E-C49). The owner's local Ivy repository still holds `f40e476`; phases C2 to C4 were built against
-  `5345ed4`, parts one and two of phase C5 against `a5ecf08`, part three and phase C6 against `ac44447`, each
-  published from a clone into a private Ivy home (`-Dsbt.ivy.home`, handover); the owner publishes `ac44447` or later
-  (or Reflection 1.0.0 reaches Maven Central) before this build compiles with his Ivy repository.
+  RR-30 met, E-C49). Phases C2 to C4 were built against `5345ed4`, parts one and two of phase C5 against `a5ecf08`,
+  part three and phase C6 against `ac44447`, each published from a clone into a private Ivy home (`-Dsbt.ivy.home`,
+  handover); since the release of Reflection 1.0.0 the build consumes its releases from Maven Central and needs no
+  private Ivy home.
 * Measured limits to remember: Reflection's effective annotation view inherits from traits, CDI must not (4.8);
   members with refinement-typed parameters are not invocable (Refl. 16.6; opaque types are since `a5ecf08`, E-C39);
   under `reflectionScope := Annotated` a class without any annotation is not described, so the test suites run under
@@ -133,7 +136,9 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 ## Repository and commits
 
 The owner manages the repository and its remote himself. **Do not create repositories, add remotes or push.** Commit
-only when the owner asks for it, directly on `master`: never create a branch (the owner's rule of 2026-12-02).
+only when the owner asks for it, directly on `master`: never create a branch (the owner's rule of 2026-12-02). The one
+other branch, `1.0.x`, is the 1.0 line of the owner's release of 2026-12-08: a fix for 1.0 is committed there when the
+owner asks, and `master` merges it.
 
 ## Agents and models
 
@@ -146,32 +151,14 @@ only when the owner asks for it, directly on `master`: never create a branch (th
 
 ## Next step
 
-AP0 (section 17), phases C1 (18.4) to C4 (18.7) and part one of phase C5 (18.8: M1 to M5) are built; open for all of
-them is the first CI run on Linux and Windows after the owner's push, the owner's publication of Reflection `ac44447`
-or later into `~/.ivy2/local` (`docs/phase-c5/report.md`, section 5); part one is committed in `870161f`, not pushed.
-Part two of phase C5 (18.8)
-is built: M6, the bootstrap at image build time (ADR-C18, E-C44), is built and committed after `7802140`; M7, the
-API freeze (E-C45), is built and committed after `cbdefe4`. A change of the public API is a change of
-`<module>/api.txt` (`sbt "apiListing/run write"`). M8, Q-C11 under its working assumption and the README as the
-entry for a user (E-C46), is built and committed after `d3f2d1a`. M9, the close (E-C47), is built and committed
-after `29d6d6a`: every budget of 17.6 met on a quiet machine, the full verification green with Scala 3.9.0 and
-3.10.1, the report of part two `docs/phase-c5/report-part-two.md`. After M9, at the owner's request, the two gaps
-left for later are built and committed with M9 (E-C48): a container lifecycle event's methods throw
-`IllegalStateException` outside the notification of its observers (S §23.6), and bean metadata is found through
-`Instance` (S §5.5.8); 190 conformance checks, verified with Scala 3.9.0 and 3.10.1, the bootstrap unchanged against
-M9. The owner decided Q-C11 and Q-C16 on 2026-12-04 as recommended (E-C7, draft 0.31), committed in `3dbea7c`.
-Part three of phase C5 (18.8: M10 to M14, E-C49 to E-C53) is built against Reflection's 1.0 freeze `ac44447` and
-committed in `44e69f4`: Reflection 1.0 consumed (M10), source positions in diagnostics (M11),
-RR-28, RR-30, RR-29 and RR-5 put to use (M12), the release preparation (M13: version `1.0.0-SNAPSHOT`, MiMa and
-TASTy-MiMa, `docs/release.md`, `docs/compatibility.md`), the close (M14: the budgets of 17.6, the full verification with
-Scala 3.9.0 and 3.10.1, `docs/phase-c5/report-part-three.md`). Phase C5 is built.
-Phase C6 (18.9: M1 to M4, E-C54 to E-C58), the container on Scala.js and Scala Native, is built before 1.0.0 is
-released, without a change of the public API, and is committed in `8209343` (after `7fcde63`), not pushed: the runtime
-on both platforms (M1), the suites and the test kit there with normal scopes, interceptors and decorators through
-Reflection's generated proxies (M2), `cdiValidate` and `cdiReport` for modules on both platforms (M3: the validator in
-a forked JVM over the module's class files and the JVM variants of its libraries), the close (M4: the bootstrap of
-`ap0/synth` on Node.js and natively as a baseline, the platform rows of the runtime and the test kit published, the
-full verification with Scala 3.9.0 and 3.10.1, `docs/phase-c6/report.md`). The roadmap has no phase after C6. What
-remains is the owner's: the push with the first CI run on Linux, the publication of Reflection (the owner
-publishes the family once every member is at 1.0), and the release of 1.0.0 by `docs/release.md`, after Reflection's 1.0.0 is on Maven
-Central (`docs/phase-c6/report.md`, section 5).
+AP0 (section 17) and phases C1 (18.4) to C6 (18.9) are built, verified and committed; the phase reports
+(`docs/phase-c{1,2,3,4,6}/report.md`, `docs/phase-c5/report.md`, `docs/phase-c5/report-part-two.md`,
+`docs/phase-c5/report-part-three.md`) say what each built, and the change log of `docs/ARCHITECTURE.md` (Appendix C)
+says what each draft changed. The roadmap has no phase after C6. A change of the public API is a change of
+`<module>/api.txt` (`sbt "apiListing/run write"`).
+
+The owner released 1.0.0 on 2026-12-08 by `docs/release.md`, with Reflection 1.0.0 and 1.0.1 and the family, and pushed
+`master`, `1.0.x` and the tag. `1.0.x` carries the 1.0 line (C134 and the documented class shapes of normal scopes,
+A-C1 and A-C7 of the Anjunar stack plan, for 1.0.1), `master` 1.1 (transactional observers, A-C2, draft 0.41). Next are
+the stack plan's A-C3 (`CDI.current` per container; observers on beans of an inactive scope), A-C4 (Validation's
+XR-V2, UI's XR-U1) and A-C5 (the bootstrap at about 60 modules), and the CI runs after the owner's next push.

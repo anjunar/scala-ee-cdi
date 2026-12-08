@@ -1,6 +1,6 @@
 // Consumes the released Scala EE Reflection plugin from Maven Central with one line, as Reflection's samples/hello and
 // spikes/registry-probe do (architecture document 3.1, 17.2; docs/release.md, section 3). The family's Reflection 1.0.1,
-// its snapshot until Reflection's release commit; the same version as reflectionRelease in build.sbt.
+// released on 2026-12-08; the same version as reflectionRelease in build.sbt.
 addSbtPlugin("com.anjunar" % "sbt-scala-ee-reflection" % "1.0.1")
 
 // Phase C1 M4: the sbt plugin is its own module, sbt-scala-ee-cdi/, published as com.anjunar:sbt-scala-ee-cdi. This build

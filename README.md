@@ -17,8 +17,10 @@ removed, see below), its public API is frozen, and it is verified on Windows, on
 and with Scala Native, by a
 conformance suite organised by CDI section, a suite of negative cases, the test kit's checks and the sbt plugin's
 scripted tests, and its releases are checked for binary and TASTy compatibility ([docs/compatibility.md](docs/compatibility.md)).
-It is built on Scala EE Reflection at its 1.0 freeze. The first CI run on Linux and Windows is open; version 1.0.0
-follows Scala EE Reflection's 1.0.0 on Maven Central ([docs/release.md](docs/release.md)).
+It is built on Scala EE Reflection 1.0 (1.0.1, on Maven Central). The CI runs of the release on Linux and Windows
+failed in the verification scripts, not in a check of the container: on Linux the scripts were not executable, on
+Windows sbt coloured the logs they read. The scripts are fixed, and the next push runs CI again
+([docs/handover.md](docs/handover.md), open item 2).
 
 ## What it offers
 
