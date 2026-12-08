@@ -161,5 +161,5 @@ The owner released 1.0.0 on 2026-12-08 by `docs/release.md`, with Reflection 1.0
 `master`, `1.0.x` and the tag. `1.0.x` carries the 1.0 line (C134 and the documented class shapes of normal scopes,
 A-C1 and A-C7 of the Anjunar stack plan, for 1.0.1), `master` 1.1 (transactional observers, A-C2, draft 0.41; A-C3, observers of an inactive scope and `CDI.current` per
 container, draft 0.43; A-C4, `ClientProxy.unwrap` and the platforms' libraries in `cdiValidate`, draft 0.44). Next are the
-stack plan's A-C5 (the bootstrap at about 60 modules), the merge of `1.0.x` into `master` (C134), and the CI runs
-after the owner's next push.
+stack plan's A-C5 (the bootstrap at about 60 modules), the merge of `1.0.x` into `master` (C134, which reads Reflection 1.0.2's R117: it waits
+until `master` consumes a Reflection with R117, 1.0.2 once released or 1.1), and the CI runs after the owner's next push.
