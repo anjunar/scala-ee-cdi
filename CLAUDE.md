@@ -23,8 +23,10 @@ are built and verified on Windows, on the JVM and in native images, since phase 
 Native, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5,6}/report.md`,
 `docs/phase-c5/report-part-two.md`, `docs/phase-c5/report-part-three.md`); Q-C11, Q-C16 and Q-C17 (the licence: MIT) are
 decided (E-C7); 1.0.0 is released (2026-12-08, the tag `v1.0.0` on `1.0.x`, on Maven Central with the family); the
-build consumes Reflection 1.0.1 from Maven Central since 2026-12-08, the family's move to 1.0.1 (`docs/release.md`,
-section 3). The first CI runs, after the owner's push of 2026-12-08, failed: on Linux the scripts
+1.0 line consumes Reflection 1.0.1 from Maven Central since 2026-12-08, the family's move to 1.0.1 (`docs/release.md`,
+section 3); `master` (1.1) consumes Reflection 1.1.0-SNAPSHOT from the local Ivy repository since the same day (the
+Anjunar stack's F-C4-2: plugin and validator bring Reflection 1.1, whose generator gives annotations written through a
+secondary constructor their typed instance), until Reflection 1.1.0 is released; CI on `master` cannot resolve it before. The first CI runs, after the owner's push of 2026-12-08, failed: on Linux the scripts
 lacked the executable bit, on Windows sbt coloured its log under CI and check 12 found no plain `[error]` lines;
 `scripts/` is fixed (A-C6 of the Anjunar stack plan, E-C64) and the next push runs CI again. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the
 sessions that built phases C1 to C6 (state, open items, how to verify, measure and add tests, lessons).
@@ -89,8 +91,10 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 * **Read-only for this project.** Never change files, branches or worktrees of that repository, and never publish or
   overwrite artifacts in the local Ivy repository (`~/.ivy2/local/com.anjunar/...`).
 * Consume the published artifacts: `com.anjunar:sbt-scala-ee-reflection`, `scala-ee-reflection-api_3`, `-runtime_3`,
-  version `1.0.1` (since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; both on Maven Central, `docs/release.md`), with one line in
-  `project/plugins.sbt`, as `spikes/registry-probe` does.
+  version `1.0.1` on `1.0.x` (since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; both on Maven Central, `docs/release.md`), with one line in
+  `project/plugins.sbt`, as `spikes/registry-probe` does. `master` names `1.1.0-SNAPSHOT` there and in `reflectionRelease`
+  (build.sbt) since 2026-12-08 (F-C4-2), published into `~/.ivy2/local` by Reflection's own session; this project only
+  reads it.
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
   here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection and merged at `5345ed4`:
   phases 1, 1b, 2, 3, 4 (conformance, `typeInfo`, `unify`) and the generated proxies (S4 subclass, S5 class proxy,
@@ -161,5 +165,6 @@ The owner released 1.0.0 on 2026-12-08 by `docs/release.md`, with Reflection 1.0
 `master`, `1.0.x` and the tag. `1.0.x` carries the 1.0 line (C134 and the documented class shapes of normal scopes,
 A-C1 and A-C7 of the Anjunar stack plan, for 1.0.1), `master` 1.1 (transactional observers, A-C2, draft 0.41; A-C3, observers of an inactive scope and `CDI.current` per
 container, draft 0.43; A-C4, `ClientProxy.unwrap` and the platforms' libraries in `cdiValidate`, draft 0.44; A-C5, the bootstrap measured at 58 modules, draft 0.45, E-C67). Next are the merge of
-`1.0.x` into `master` (C134, which reads Reflection 1.0.2's R117: it waits
-until `master` consumes a Reflection with R117, 1.0.2 once released or 1.1), and the CI runs after the owner's next push.
+`1.0.x` into `master` (C134, which reads Reflection 1.0.2's R117: `master` consumes Reflection 1.1.0-SNAPSHOT, which has
+R117, since 2026-12-08, so the merge is no longer blocked; it conflicts in the version files, documents and expected
+outputs), and the CI runs after the owner's next push.

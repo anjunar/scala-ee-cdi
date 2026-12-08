@@ -31,6 +31,11 @@ signature: observers of an inactive scope, `CDI.current` with several containers
   that a bean may name their types; 1.0 left out every artifact of `org.scala-js` and `org.scala-native`, and the
   validator stopped with an uncaught `NoClassDefFoundError` at such a bean. A class whose description names a class
   missing from the class path is the new definition error C135, naming the bean, in the build and at run time.
+* **Built on Scala EE Reflection 1.1** (the Anjunar stack's F-C4-2): the plugin `sbt-scala-ee-cdi` brings Reflection's
+  plugin in version 1.1, and the container and `cdiValidate`'s validator its runtime 1.1, so that a module that applies
+  only CDI's plugin generates with Reflection 1.1. Among other things, an annotation written through a secondary
+  constructor, such as Scala EE ORM's `@Column("x")` beside a widened primary constructor, now has its typed instance.
+  Until Reflection 1.1.0 is released, `master` consumes Reflection 1.1.0-SNAPSHOT from the local Ivy repository.
 
 ## 1.0.0 (2026-12-08)
 

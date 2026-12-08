@@ -134,10 +134,13 @@ lazy val apiJvmCompatibility: Seq[Setting[?]] = jvmCompatibility ++ Seq(
 
 lazy val apiJsCompatibility: Seq[Setting[?]] = jsCompatibilitySettings ++ Seq(TastyMima.tastyMiMaProblemFilters ++= containerImplemented)
 
-// The version of Scala EE Reflection this build consumes (the plugin's own version, project/plugins.sbt). Since
-// 2026-12-08 the family's 1.0.1 (the owner's decision: every member moves at once, docs/release.md section 3), released
-// on Maven Central the same day; the same version as in project/plugins.sbt.
-val reflectionRelease = "1.0.1"
+// The version of Scala EE Reflection this build consumes (the plugin's own version, project/plugins.sbt). 1.0 consumes
+// the family's 1.0.1 (the owner's decision: every member moves at once, docs/release.md section 3); `master` (1.1)
+// consumes Reflection 1.1.0-SNAPSHOT from the local Ivy repository since 2026-12-08 (the stack thread's F-C4-2: the
+// plugin and the validator of `cdi-tool` resolve Reflection in this version, and only Reflection 1.1's generator gives
+// an annotation written through a secondary constructor its typed instance). The same version as in
+// project/plugins.sbt; the release of 1.1.0 names Reflection 1.1.0.
+val reflectionRelease = "1.1.0-SNAPSHOT"
 
 lazy val root = project
   .in(file("."))
