@@ -1,5 +1,6 @@
 # Continuous integration of the AP0 checks (architecture document 17.4, 17.6 criterion 1: Windows and Linux).
-# Scala EE CDI consumes Scala EE Reflection 1.0.0 from Maven Central (project/plugins.sbt, build.sbt), so each job runs
+# Scala EE CDI consumes Scala EE Reflection 1.0.1 from Maven Central (project/plugins.sbt, build.sbt; a snapshot until
+# Reflection's release commit, docs/release.md section 3), so each job runs
 # scripts/verify-ap0.sh --native, the same script as on a developer's machine; its scripted tests publish this build's own
 # modules into the runner's local Ivy repository.
 #

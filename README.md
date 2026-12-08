@@ -56,7 +56,7 @@ container runs on the JVM, in GraalVM native images, on Scala.js and on Scala Na
 
 Nothing is published to a public repository yet. Publish both projects into your local Ivy repository:
 
-1. Scala EE Reflection 1.0.0-SNAPSHOT, `master` at `ac44447` or later: from a clone of
+1. Scala EE Reflection 1.0.1-SNAPSHOT, `master` at `510ca35` or later: from a clone of
    [its repository](https://github.com/anjunar/scala-ee-reflection), `sbt publishAllLocal`.
 2. Scala EE CDI, from a clone of this repository:
 

@@ -46,8 +46,10 @@ Reflection's tag `v1.0.0`. The owner publishes the Scala EE family to Maven Cent
 **Reflection 1.0.1** (decided by the owner on 2026-12-08): Reflection's fix after its tag (`0f3c37d`, ADR-030 there) is
 released as 1.0.1 and published together with 1.0.0. Shortly before the publication every member of the family moves
 to 1.0.1 at once, so that no application mixes two Reflection releases: here `reflectionRelease` in `build.sbt` and
-`sbt-scala-ee-reflection` in `project/plugins.sbt` set to `1.0.1`, then step 3 again. Not earlier: until then 1.0.1
-exists only as a snapshot.
+`sbt-scala-ee-reflection` in `project/plugins.sbt`, then step 3 again. **Done on 2026-12-08 against the snapshot:**
+both name `1.0.1-SNAPSHOT` (Reflection `510ca35` in the local Ivy repository); on it `scripts/verify-ap0.sh --native`
+passed with Scala 3.9.0 and `scripts/verify-ap0.sh` with 3.10.1, and `publishAllLocal` (3.9.0) published the snapshot
+again. Left for the release: once Reflection's release commit sets 1.0.1, both drop `-SNAPSHOT` (no other change).
 
 ## 4. Releasing 1.0.0
 

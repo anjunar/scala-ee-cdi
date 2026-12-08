@@ -22,7 +22,7 @@ build integration on Scala.js and Scala Native, before 1.0.0 and without a chang
 are built and verified on Windows, on the JVM and in native images, since phase C6 also on Node.js and with Scala
 Native, with Scala 3.9.0 and 3.10.1 (the document's status line, `docs/phase-c{1,2,3,4,5,6}/report.md`,
 `docs/phase-c5/report-part-two.md`, `docs/phase-c5/report-part-three.md`); Q-C11, Q-C16 and Q-C17 (the licence: MIT) are
-decided (E-C7); the build consumes Reflection 1.0.0 (`docs/release.md`, section 3); the first CI run (Linux and Windows) waits for the
+decided (E-C7); the build consumes Reflection 1.0.1-SNAPSHOT since 2026-12-08, the family's move to 1.0.1 (`docs/release.md`, section 3); the first CI run (Linux and Windows) waits for the
 owner's push. Everything starts from `docs/ARCHITECTURE.md`; `docs/handover.md` holds the working notes of the
 sessions that built phases C1 to C6 (state, open items, how to verify, measure and add tests, lessons).
 Read at least sections 1, 3.2, 11, 14, 15, 16.4 and 17 before you change anything; cite its sections, ADRs (ADR-Cn),
@@ -86,7 +86,7 @@ decided on 2026-12-03; the owner's answers are recorded in `docs/evidence/E-C7-o
 * **Read-only for this project.** Never change files, branches or worktrees of that repository, and never publish or
   overwrite artifacts in the local Ivy repository (`~/.ivy2/local/com.anjunar/...`).
 * Consume the published artifacts: `com.anjunar:sbt-scala-ee-reflection`, `scala-ee-reflection-api_3`, `-runtime_3`,
-  version `1.0.0` (since 2026-12-05; from the local Ivy repository until it is on Maven Central, `docs/release.md`), with one line in
+  version `1.0.1-SNAPSHOT` (since 2026-12-08, the family's move to Reflection 1.0.1; `1.0.0` from 2026-12-05; from the local Ivy repository until it is on Maven Central, `docs/release.md`), with one line in
   `project/plugins.sbt`, as `spikes/registry-probe` does.
 * What Reflection does not offer yet is a **requirement** (RR-n in section 14), not something to work around or build
   here. Add new findings to section 14 with phase, priority and evidence. Built in Reflection and merged at `5345ed4`:
