@@ -94,8 +94,18 @@ private[runtime] final class SeContainerInitializerImpl extends SeContainerIniti
       bootstrap.define()
       (rt, bootstrap)
     }
-    val problems = bootstrap.afterDeploymentValidation()
+    // The application context is active from AfterDeploymentValidation on, so that its observers may use
+    // application-scoped beans (S §26.1.1; Weld's is always active; 1.1, the stack's F-C4-13); @Initialized and Startup
+    // follow in rt.start(), as in Weld SE. A problem found there destroys what the observers created.
+    rt.applicationContext.open()
+    val problems =
+      try bootstrap.afterDeploymentValidation()
+      catch
+        case t: Throwable =>
+          rt.discard()
+          throw t
     problems.warnings.foreach(w => System.err.println("[scala-ee-cdi] " + w.render))
+    if problems.hasErrors then rt.discard()
     Validation.throwIfErrors(problems.all)
     val container = Container(rt)
     RuntimeCDIProvider.register(container)

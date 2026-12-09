@@ -104,6 +104,9 @@ S §5.5.8 ok Bean[T] of the bean itself, into a constructor and a field: (Some(o
 S §5.5.8 ok Bean[T] of a producer method, into its parameter: its result type, @Dependent: MetaFactory Dependent Described
 S §5.5.8 ok @Intercepted Bean[?] and Bean[T] in an interceptor: the intercepted bean and its own: Vector(watching WatchedService, interceptor WatchingInterceptor)
 S §6.6.2, §9.6 ok @ApplicationScoped context lifecycle events around Startup and Shutdown: Vector(Initialized(Application):true, Startup:true, Shutdown:true, BeforeDestroyed(Application):true, Destroyed(Application):false)
+S §26.1.1, §11.5.4 ok an AfterDeploymentValidation observer uses an application-scoped bean, before @Initialized and Startup: Vector(Warmed created, AfterDeploymentValidation: warm, Initialized(Application):true, Startup:true)
+S §26.1.1, §11.5.4 ok the container keeps that instance and destroys it at shutdown: (Vector(),Vector(Shutdown:true, BeforeDestroyed(Application):true, Warmed destroyed, Destroyed(Application):false))
+S §11.5.4 ok a deployment problem after the eager initialization: no container, the instance destroyed without context events: (DeploymentException,Vector(Warmed created, AfterDeploymentValidation: warm, Warmed destroyed))
 S §6.5.2.1, §11.1.12 ok RequestContextController: nested activation, fresh store per request, ContextNotActiveException when inactive: (1,1,(ContextNotActiveException,ContextNotActiveException),(true,false,true,true),(req-1,req-1,req-2),ContextNotActiveException)
 S §6.6.1 ok @RequestScoped lifecycle events and reverse-order destruction per activation: Vector(Initialized(Request):true, BeforeDestroyed(Request):true, destroyed req-1, Destroyed(Request):false, Initialized(Request):true, BeforeDestroyed(Request):true, destroyed req-2, Destroyed(Request):false)
 S §6.5.2.1, §11.3.13 ok @ActivateRequestContext at PlatformBefore + 100 on producer and observer methods, preserving an outer request: (Vector(EarlyPlatformInterceptor, ActivateRequestContext, LateAppInterceptor),1,2,true,Vector(early-50, Initialized(Request):true, app-2000 active=true, produce active=true, BeforeDestroyed(Request):true, Destroyed(Request):false, early-50, Initialized(Request):true, app-2000 active=true, observe active=true n=7, BeforeDestroyed(Request):true, Destroyed(Request):false))
@@ -292,4 +295,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=212 failed=0 negative=77 failed=0 testkit=5 failed=0
+T summary conformance=215 failed=0 negative=77 failed=0 testkit=5 failed=0

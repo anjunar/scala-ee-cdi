@@ -199,6 +199,20 @@ private[runtime] final class ApplicationContext(rt: Runtime) extends AlterableCo
     requireActive()
     store.destroy(contextual)
 
+  /** Active without the `@Initialized` event: from `AfterDeploymentValidation` on, whose observers may use
+    * application-scoped beans, the idiom of eager initialization (S §26.1.1: active during any method invocation; Weld's
+    * application context is always active; 1.1, the stack's F-C4-13). [[activate]] fires the event once the container
+    * starts.
+    */
+  def open(): Unit = activeFlag = true
+
+  /** Destroys the instances and leaves the context inactive, without its events: a container that did not start, since
+    * `AfterDeploymentValidation` found a problem (F-C4-13).
+    */
+  def close(): Unit =
+    try store.destroyAll()
+    finally activeFlag = false
+
   def activate(): Unit =
     activeFlag = true
     rt.fireContextLifecycle(Sym.Initialized, new Initialized(classOf[ApplicationScoped]), Sym.ApplicationScoped)

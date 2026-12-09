@@ -446,10 +446,26 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
             lifecycleResolver
               .resolve(Seq(Type.Class(Sym.BeforeShutdown), Sym.AnyType), Set(QualifierKey.AnyKey, QualifierKey.Default), async = false, None)
               .foreach(o => o.notify(event, EventMetadataImpl(Set(meta.anyAnnotation), None, Type.Class(Sym.BeforeShutdown))))
-            synchronized {
-              asyncClosed = true
-              asyncExecutor
-            }.foreach(_._2())
+            closeAsync()
+
+  /** A container that does not start because `AfterDeploymentValidation` found a problem (F-C4-13): destroys what the
+    * observers of `AfterDeploymentValidation` created, the application-scoped instances first, without the context
+    * events and without `BeforeShutdown`, since neither `@Initialized` nor `Startup` was fired.
+    */
+  def discard(): Unit =
+    try
+      try requestContext.deactivateCurrent()
+      finally applicationContext.close()
+    finally
+      rootContext.release()
+      singletons.destroyAll()
+      closeAsync()
+
+  private def closeAsync(): Unit =
+    synchronized {
+      asyncClosed = true
+      asyncExecutor
+    }.foreach(_._2())
 
 private[runtime] object Runtime:
   val Noop: () => Unit           = () => ()

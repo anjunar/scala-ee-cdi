@@ -2,9 +2,9 @@
 
 ## 1.1.0 (unreleased)
 
-Additions to the API only; the API check compares 1.1 with 1.0.0. Three changes of behaviour, without a change of
-signature: observers of an inactive scope, `CDI.current` with several containers, and C135 where 1.0 threw
-`NoClassDefFoundError`.
+Additions to the API only; the API check compares 1.1 with 1.0.0. Four changes of behaviour, without a change of
+signature: observers of an inactive scope, `CDI.current` with several containers, C135 where 1.0 threw
+`NoClassDefFoundError`, and the application context during `AfterDeploymentValidation`.
 
 * **Transactional observers wait for the transaction** (architecture document 8.4): `cdi.spi.TransactionServices`, an
   SPI that the member owning transactions implements (Scala EE ORM's CDI module). With such a bean and an active
@@ -21,6 +21,13 @@ signature: observers of an inactive scope, `CDI.current` with several containers
   them, it is the container whose request or session context is active on the calling thread, else the one the
   calling thread started, else the one started last. With one container nothing changes; 1.0 gave the one started
   last, whatever the thread.
+* **The application context is active during `AfterDeploymentValidation`** (architecture document 7.3; the Anjunar
+  stack's F-C4-13): an extension's observer of `AfterDeploymentValidation` may use an application-scoped bean, the
+  idiom of eager initialization (S §26.1.1; Weld's application context is always active). 1.0 threw
+  `ContextNotActiveException` there, so that an application whose extensions call such a bean then, as the family's
+  `-cdi` modules do (the JSON mapper's validator takes Validation's application-scoped factory), failed to start with
+  C192. `@Initialized(ApplicationScoped)` and `Startup` still follow `AfterDeploymentValidation`, as in Weld SE; a
+  deployment problem it finds destroys the instances its observers created, without the context's events.
 * **`ClientProxy.unwrap`** (7.2): `cdi.spi.ClientProxy.unwrap(reference)` returns the contextual instance behind the
   client proxy of a normal-scoped bean, in the active context of its scope on the calling thread, and any other object
   itself; `ClientProxy.isClientProxy` says whether a reference is such a proxy. For integration code that needs the

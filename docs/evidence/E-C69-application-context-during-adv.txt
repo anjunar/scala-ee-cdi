@@ -1,0 +1,71 @@
+E-C69: the application context during AfterDeploymentValidation (the Anjunar stack's F-C4-13, 1.1), 2026-12-09.
+Kind: experiment, run on the working tree of master (after 8041d36) before its commit.
+
+Setup
+  sbt 2.1.2 on Oracle GraalVM for Java 25.0.4.1, Scala 3.9.0, Node.js v26, LLVM in C:/Program Files/LLVM (LLVM_BIN
+  exported before the sbt server starts), Windows 11; a fresh SBT_LOCAL_CACHE, SBT_OPTS "-Xmx4g -Xss4M"; Scala EE
+  Reflection 1.1.0-SNAPSHOT from the local Ivy repository (E-C68).
+
+The finding (the stack's C4.7.2, through the coordinator)
+  `SeContainerInitializerImpl.initialize` fired `AfterDeploymentValidation` before `Runtime.start()`, and only
+  `start()` activated the application context. Every call through the client proxy of an application-scoped bean in an
+  observer of `AfterDeploymentValidation` threw `ContextNotActiveException`, which the bootstrap reports as C192. The
+  family's own observers of that event make such calls: the ORM's `OrmExtension.units` (its `Database`), JAX-RS's
+  `RestCdiExtension.afterValidation` (every `@Provider`), the mapper's `PolicyAccessExtension.check` (`Policy`,
+  `JsonMapper`); the JSON mapper's `ObjectValidator` from `mapper-validation-cdi` takes `factory.validator` on
+  Validation's application-scoped `ValidatorFactory` when it is created. An application with `mapper-validation-cdi`
+  and JAX-RS's or Property's `-cdi` modules did not start: C192 "The application context (@ApplicationScoped) is not
+  active". `cdiValidate` cannot see it: the validation run creates no contextual instance (12.5).
+  CDI 4.1, S §26.1.1 (Java SE): the application scope is active during any method invocation. Weld's application
+  context (`AbstractSharedContext`) is always active, so that the idiom of eager initialization, an observer of
+  `AfterDeploymentValidation` that calls an application-scoped bean, works with Weld; Weld SE fires
+  `@Initialized(ApplicationScoped.class)` after the deployment is validated.
+
+The change
+  * `ApplicationContext.open()` makes the context active without its `@Initialized` event; `initialize` calls it
+    before `AfterDeploymentValidation` is fired. `Runtime.start()` fires `@Initialized(ApplicationScoped)` and then
+    `Startup`, as before, now after `AfterDeploymentValidation`, as in Weld SE.
+  * A deployment problem (or an exception) from `AfterDeploymentValidation` discards the runtime before the
+    `DeploymentException` is thrown (`Runtime.discard`, `ApplicationContext.close`): the instances its observers
+    created are destroyed, the application-scoped ones first, then the dependent objects of the root context and the
+    singletons; without `@BeforeDestroyed`, `@Destroyed` and `BeforeShutdown`, since the container never started.
+  * The validation run (`BootstrapMode.Validate`) is unchanged: it creates no contextual instance and uses no context.
+  * No change of the API.
+
+Commands and results
+1. The three new conformance checks before the change (the runtime's sources stashed, the suite's kept)
+     sbt --server -batch "tests/run"
+   S §26.1.1, §11.5.4 FAIL an AfterDeploymentValidation observer uses an application-scoped bean, before @Initialized
+     and Startup: Vector(AfterDeploymentValidation: ContextNotActiveException, Initialized(Application):true,
+     Startup:true) (expected Vector(Warmed created, AfterDeploymentValidation: warm, Initialized(Application):true,
+     Startup:true))
+   S §26.1.1, §11.5.4 FAIL the container keeps that instance and destroys it at shutdown: (Vector(Warmed created),...)
+   S §11.5.4 FAIL a deployment problem after the eager initialization: no container, the instance destroyed without
+     context events: (DeploymentException,Vector(AfterDeploymentValidation: ContextNotActiveException))
+2. After the change
+     sbt --server -batch "tests/run"
+   S §26.1.1, §11.5.4 ok an AfterDeploymentValidation observer uses an application-scoped bean, before @Initialized and
+     Startup: Vector(Warmed created, AfterDeploymentValidation: warm, Initialized(Application):true, Startup:true)
+   S §26.1.1, §11.5.4 ok the container keeps that instance and destroys it at shutdown: (Vector(),Vector(Shutdown:true,
+     BeforeDestroyed(Application):true, Warmed destroyed, Destroyed(Application):false))
+   S §11.5.4 ok a deployment problem after the eager initialization: no container, the instance destroyed without context
+     events: (DeploymentException,Vector(Warmed created, AfterDeploymentValidation: warm, Warmed destroyed))
+   T summary conformance=215 failed=0 negative=77 failed=0 testkit=5 failed=0     (212 before)
+   The lines equal scala-ee-cdi-tests/expected.txt.
+3. The full verification
+     LLVM_BIN="C:/Program Files/LLVM/bin" scripts/verify-ap0.sh
+   compile every module; checks 1 to 11 and 13: 82 lines as expected; check 11; check 12; check 14: classes=440
+   forbidden=0; check 15: byte-identical, 29 lines; RR-5: 82 lines as expected; test suites: T summary conformance=215
+   failed=0 negative=77 failed=0 testkit=5 failed=0; plugin: 7 scripted tests passed, samples/hello: Hello, Scala EE
+   CDI!; link check: 33 lines identical on the JVM, Node.js and natively; AP0 program: 82 lines identical on the
+   three, the deployment reports on Scala.js and Scala Native equal the JVM's; suites: Scala Native 298 lines as
+   expected, Node.js 298 lines as expected (expected-js.txt); API freeze: 7, 499 and 24 lines as recorded.
+   "verify-ap0: every check passed", exit 0. `scripted` published this build's modules and the plugin, 1.1.0-SNAPSHOT,
+   into the local Ivy repository (17:21 local time).
+
+Findings
+  * The fix is the container's, not the callers': the family's extensions, and an application's, may rely on the
+    application context during `AfterDeploymentValidation` as they do with Weld; making the mapper's validator lazy
+    would have left the other observers failing.
+  * The order of the lifecycle events is unchanged for observers of `@Initialized(ApplicationScoped)` and `Startup`:
+    the check "@ApplicationScoped context lifecycle events around Startup and Shutdown" holds as before.

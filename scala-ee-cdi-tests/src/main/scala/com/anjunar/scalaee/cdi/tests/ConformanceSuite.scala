@@ -558,6 +558,28 @@ object ConformanceSuite:
       )
     }
 
+    // 1.1, the stack's F-C4-13: AfterDeploymentValidation with the application context active (Weld's eager
+    // initialization), the context's @Initialized event and Startup after it; a problem destroys what it created.
+    locally {
+      val used = deploy("Warmed", "AppLifecycleRecorder")(EagerInit()) { c =>
+        val during = Log.take()
+        c.select[Warmed].get.touch()
+        (during, Log.take())
+      }
+      check("§26.1.1, §11.5.4", "an AfterDeploymentValidation observer uses an application-scoped bean, before @Initialized and Startup",
+        used._1, Vector("Warmed created", "AfterDeploymentValidation: warm", "Initialized(Application):true", "Startup:true"))
+      check("§26.1.1, §11.5.4", "the container keeps that instance and destroys it at shutdown",
+        (used._2, Log.take()),
+        (Vector.empty, Vector("Shutdown:true", "BeforeDestroyed(Application):true", "Warmed destroyed", "Destroyed(Application):false")))
+      val refusing = EagerInit()
+      refusing.refuse = true
+      val refused  = Try(container(Seq("Warmed", "AppLifecycleRecorder"), Seq(refusing)))
+      refused.foreach(_.close())
+      check("§11.5.4", "a deployment problem after the eager initialization: no container, the instance destroyed without context events",
+        (refused.failed.map(_.getClass.getSimpleName).getOrElse("started"), Log.take()),
+        ("DeploymentException", Vector("Warmed created", "AfterDeploymentValidation: warm", "Warmed destroyed")))
+    }
+
     deploy("ReqLifecycleRecorder", "ControllerClient")() { c =>
       val reqScope = Reflection.typeOf[RequestScoped].classSymbol.get
       val appScope = Reflection.typeOf[ApplicationScoped].classSymbol.get

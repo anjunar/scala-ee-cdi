@@ -610,6 +610,22 @@ class WatchingInterceptor(@Intercepted val target: Bean[?], val self: Bean[Watch
   def onDestroyed(@Observes @Destroyed(classOf[ApplicationScoped]) e: AnyRef): Unit =
     Log.add("Destroyed(Application):" + active)
 
+// 1.1, the stack's F-C4-13: the application context is active during AfterDeploymentValidation (S §26.1.1; Weld's is
+// always active), so that an extension may initialize an application-scoped bean eagerly; its @Initialized event and
+// Startup follow, as in Weld SE. A deployment problem added after the eager initialization destroys the instance.
+@ApplicationScoped class Warmed:
+  @PostConstruct def made(): Unit = Log.add("Warmed created")
+  @PreDestroy def gone(): Unit    = Log.add("Warmed destroyed")
+  def touch(): String             = "warm"
+
+final class EagerInit extends Extension:
+  @volatile var refuse: Boolean = false
+  def adv(@Observes e: AfterDeploymentValidation, bm: BeanManager): Unit =
+    val bean   = bm.getBeans(Reflection.typeOf[Warmed]).head
+    val warmed = bm.getReference(bean, Reflection.typeOf[Warmed], bm.createCreationalContext(None)).asInstanceOf[Warmed]
+    Log.add("AfterDeploymentValidation: " + scala.util.Try(warmed.touch()).fold(_.getClass.getSimpleName, identity))
+    if refuse then e.addDeploymentProblem(IllegalStateException("refused after the eager initialization"))
+
 @Singleton class ReqLifecycleRecorder(bm: BeanManager):
   private val reqScope = com.anjunar.scalaee.reflection.Reflection.typeOf[RequestScoped].classSymbol.get
   private def active   = bm.getContexts(reqScope).head.isActive
