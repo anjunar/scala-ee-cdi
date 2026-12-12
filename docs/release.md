@@ -101,3 +101,10 @@ releases at once) does the same with `SONATYPE_USERNAME` and `SONATYPE_PASSWORD`
 
 No upload, no `publishSigned` with a real key, no tag, no push, no change to the Central namespace or to Scala EE
 Reflection's repository.
+
+## 1.1.0, released on 2026-12-13
+
+The twelve members of the family were published together, on the owner's word: in a release clone the branch `1.1.x`,
+the release commit and the tag `v1.1.0`, the signed bundle from that tag, the upload as `USER_MANAGED`, and the Portal's
+release of each member after the ones it depends on. Every sibling and plug-in is named at 1.1.0. `1.1.x` goes on as
+1.1.1-SNAPSHOT and `master` as 1.2.0-SNAPSHOT, both on the siblings' releases from Maven Central; `project/compatibility-baselines.txt` lists 1.1.0 from here on.
