@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 (unreleased)
+## 1.1.0 (2026-12-13)
 
 Additions to the API only; the API check compares 1.1 with 1.0.0. Four changes of behaviour, without a change of
 signature: observers of an inactive scope, `CDI.current` with several containers, C135 where 1.0 threw
