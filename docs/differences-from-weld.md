@@ -353,6 +353,12 @@ Here `Greeting` declares `name` and `greet`; the pattern is the one the conforma
 A request-scoped proxy captured in a `Future` callback fails without propagation, as in Weld; wrap the
 `ExecutionContext` with `Contexts.propagating` (§7.5, §16.1 R-C10).
 
+**On Node.js it may not fail but answer for somebody else.** There is one thread, so a callback that runs inline in
+another request's turn, such as one under `ExecutionContext.parasitic` on a `Future` which that request completes,
+finds that request's contexts and calls its beans, its session's included. A callback that uses request or session
+beans therefore runs under `Contexts.capturing(ec)`, made where it is registered, or goes back to its own request with
+Scala EE Servlet's `exchange.execute`; the family's own members do (the family's security review, CD-1).
+
 ### 3.12 Extensions, `BeanManager` and invokers
 
 | Topic | In Weld | In Scala EE CDI | Why | Id |
