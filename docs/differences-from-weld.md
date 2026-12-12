@@ -51,7 +51,7 @@ object Main:
 ```
 
 The build needs one line in `project/plugins.sbt`,
-`addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "1.0.0-SNAPSHOT")`. Every module that declares beans enables
+`addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "1.1.0")`. Every module that declares beans enables
 `ScalaEeCdiPlugin`; the module that assembles the application also sets `cdiApplication := true`. There is no other
 configuration (§12.4, G-C9). The only build integration is this plugin, for sbt 2.1 (§12.1).
 

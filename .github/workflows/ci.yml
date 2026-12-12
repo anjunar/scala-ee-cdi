@@ -1,7 +1,5 @@
 # Continuous integration of the AP0 checks (architecture document 17.4, 17.6 criterion 1: Windows and Linux).
-# Scala EE CDI 1.1 consumes Scala EE Reflection 1.1.0-SNAPSHOT (project/plugins.sbt, build.sbt) until Reflection 1.1.0 is
-# on Maven Central. The job `reflection` publishes it from Reflection's master into an Ivy repository, which the other jobs
-# take as their local one; drop that job and the two download steps when the build names a release again. Each job then runs
+# Scala EE Reflection comes from Maven Central, in the version the build names. Each job runs
 # scripts/verify-ap0.sh --native, the same script as on a developer's machine; its scripted tests publish this build's own
 # modules into the runner's local Ivy repository.
 #
@@ -21,52 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  # The published artifacts (JARs, sjsir and NIR) are the same on every platform, so one Linux run serves all jobs.
-  reflection:
-    name: Scala EE Reflection 1.1.0-SNAPSHOT from its master
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      SBT_OPTS: -Xmx4g -Xss4M
-    steps:
-      - name: Check out Scala EE Reflection
-        uses: actions/checkout@v7
-        with:
-          repository: anjunar/scala-ee-reflection
-          ref: master
-          # The Git-Revision attribute of its JARs names the commit.
-          fetch-depth: 1
-
-      - name: GraalVM for JDK 25
-        uses: graalvm/setup-graalvm@v1
-        with:
-          java-version: '25'
-          distribution: 'graalvm'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          cache: 'sbt'
-
-      - name: sbt launcher
-        uses: sbt/setup-sbt@v1
-        with:
-          sbt-runner-version: 2.1.2
-          disk-cache: false
-
-      - name: Publish into the local Ivy repository
-        run: |
-          git log -1 --format='Scala EE Reflection %H %s'
-          sbt --server -batch publishAllLocal
-          ls ~/.ivy2/local/com.anjunar
-
-      - name: Hand the repository on
-        uses: actions/upload-artifact@v7
-        with:
-          name: ivy-reflection
-          path: ~/.ivy2/local/com.anjunar/
-          if-no-files-found: error
-          retention-days: 3
-
   ap0:
-    needs: reflection
     name: AP0 checks (${{ matrix.os }}, Scala ${{ matrix.scala }})
     strategy:
       fail-fast: false
@@ -132,12 +85,6 @@ jobs:
           choco upgrade llvm -y --no-progress
           & 'C:\Program Files\LLVM\bin\clang.exe' --version
 
-      - name: Scala EE Reflection 1.1.0-SNAPSHOT into the local Ivy repository
-        uses: actions/download-artifact@v7
-        with:
-          name: ivy-reflection
-          path: ~/.ivy2/local/com.anjunar/
-
       - name: Toolchain versions
         run: |
           java -version
@@ -172,7 +119,6 @@ jobs:
   # version releases are published with; Linux only, since the check compares artifacts, not platforms.
   compatibility:
     name: Compatibility (MiMa, TASTy-MiMa)
-    needs: reflection
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -201,12 +147,6 @@ jobs:
         with:
           sbt-runner-version: 2.1.2
           disk-cache: false
-
-      - name: Scala EE Reflection 1.1.0-SNAPSHOT into the local Ivy repository
-        uses: actions/download-artifact@v7
-        with:
-          name: ivy-reflection
-          path: ~/.ivy2/local/com.anjunar/
 
       - name: MiMa and TASTy-MiMa against the baselines
         working-directory: scala-ee-cdi

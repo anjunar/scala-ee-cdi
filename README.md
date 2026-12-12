@@ -18,7 +18,7 @@ CDI is a member of the [Scala EE family](https://docs.anjunar.com/en/start/famil
 
 ```scala
 // project/plugins.sbt
-addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "1.0.0")
+addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "1.1.0")
 
 // build.sbt
 lazy val app = project
@@ -31,8 +31,8 @@ that declares beans enables it; the module that assembles the application also s
 `run`, `test` and `package` of that module, `cdiValidate` starts the deployment in a forked JVM and fails the build on
 a problem. It needs sbt 2.1 and Scala 3.9.0 or later; the family is built and checked on JDK 25.
 
-1.0.0 is the current release, on Maven Central under `com.anjunar`. The branch `master` builds 1.1.0-SNAPSHOT, which
-is not published: `sbt publishAllLocal` puts it into the local Ivy repository.
+1.1.0 is the current release, on Maven Central under `com.anjunar`. The branch `master` builds the next version's
+snapshot, which is not published: `sbt publishAllLocal` puts it into the local Ivy repository.
 
 ## A first example
 
@@ -112,8 +112,7 @@ In this repository:
 ## Building from source
 
 JDK 25 (Oracle GraalVM 25 for native images), sbt 2.1.2, Scala 3.9.0 or 3.10.1, Node.js for Scala.js, clang for Scala
-Native. `master` takes Scala EE Reflection 1.1.0-SNAPSHOT from the local Ivy repository (`sbt publishAllLocal` in its
-repository).
+Native. Scala EE Reflection comes from Maven Central.
 
 ```text
 scripts/verify-ap0.sh              # the suites, the plug-in, the sample, the link check, the platforms, the API listings

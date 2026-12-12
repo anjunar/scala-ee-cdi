@@ -42,8 +42,8 @@ signature: observers of an inactive scope, `CDI.current` with several containers
   plugin in version 1.1, and the container and `cdiValidate`'s validator its runtime 1.1, so that a module that applies
   only CDI's plugin generates with Reflection 1.1. Among other things, an annotation written through a secondary
   constructor, such as Scala EE ORM's `@Column("x")` beside a widened primary constructor, now has its typed instance.
-  Until Reflection 1.1.0 is released, `master` consumes Reflection 1.1.0-SNAPSHOT from the local Ivy repository.
-## 1.0.1 (not yet released)
+
+## 1.0.1 (not released on its own; part of 1.1.0)
 
 A patch release on Scala EE Reflection 1.0.2. No change of the API (`api.txt` as in 1.0.0).
 
