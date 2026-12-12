@@ -1,6 +1,7 @@
 # Continuous integration of the AP0 checks (architecture document 17.4, 17.6 criterion 1: Windows and Linux).
-# Scala EE CDI consumes Scala EE Reflection 1.0.1 from Maven Central (project/plugins.sbt, build.sbt; released on
-# 2026-12-08, docs/release.md section 3), so each job runs
+# Scala EE CDI 1.1 consumes Scala EE Reflection 1.1.0-SNAPSHOT (project/plugins.sbt, build.sbt) until Reflection 1.1.0 is
+# on Maven Central. The job `reflection` publishes it from Reflection's master into an Ivy repository, which the other jobs
+# take as their local one; drop that job and the two download steps when the build names a release again. Each job then runs
 # scripts/verify-ap0.sh --native, the same script as on a developer's machine; its scripted tests publish this build's own
 # modules into the runner's local Ivy repository.
 #
@@ -20,7 +21,52 @@ permissions:
   contents: read
 
 jobs:
+  # The published artifacts (JARs, sjsir and NIR) are the same on every platform, so one Linux run serves all jobs.
+  reflection:
+    name: Scala EE Reflection 1.1.0-SNAPSHOT from its master
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SBT_OPTS: -Xmx4g -Xss4M
+    steps:
+      - name: Check out Scala EE Reflection
+        uses: actions/checkout@v7
+        with:
+          repository: anjunar/scala-ee-reflection
+          ref: master
+          # The Git-Revision attribute of its JARs names the commit.
+          fetch-depth: 1
+
+      - name: GraalVM for JDK 25
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          cache: 'sbt'
+
+      - name: sbt launcher
+        uses: sbt/setup-sbt@v1
+        with:
+          sbt-runner-version: 2.1.2
+          disk-cache: false
+
+      - name: Publish into the local Ivy repository
+        run: |
+          git log -1 --format='Scala EE Reflection %H %s'
+          sbt --server -batch publishAllLocal
+          ls ~/.ivy2/local/com.anjunar
+
+      - name: Hand the repository on
+        uses: actions/upload-artifact@v7
+        with:
+          name: ivy-reflection
+          path: ~/.ivy2/local/com.anjunar/
+          if-no-files-found: error
+          retention-days: 3
+
   ap0:
+    needs: reflection
     name: AP0 checks (${{ matrix.os }}, Scala ${{ matrix.scala }})
     strategy:
       fail-fast: false
@@ -30,7 +76,7 @@ jobs:
         # scripted tests and the sample, because the published artifacts are built with 3.9 LTS.
         scala: ['3.9.0', '3.10.1']
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 120
     env:
       SBT_OPTS: -Xmx4g -Xss4M
       SCALA_EE_SCALA_VERSION: ${{ matrix.scala }}
@@ -51,6 +97,19 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           cache: 'sbt'
 
+      # The runner image's Git for Windows (2.56.1.windows.2) no longer brings unzip, which setup-sbt calls on Windows
+      # (sbt/setup-sbt#170, 2026-12-10). Windows' own tar, which reads zip archives, stands in for it; remove the step once
+      # setup-sbt does without unzip (its pull request 171).
+      - name: unzip for setup-sbt (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if command -v unzip > /dev/null; then exit 0; fi
+          mkdir -p "$RUNNER_TEMP/unzip"
+          printf '%s\n' '#!/usr/bin/env bash' '# unzip -o <archive> -d <directory>' '"$SYSTEMROOT/System32/tar.exe" -xf "$2" -C "$4"' > "$RUNNER_TEMP/unzip/unzip"
+          chmod +x "$RUNNER_TEMP/unzip/unzip"
+          echo "$RUNNER_TEMP\\unzip" >> "$GITHUB_PATH"
+
       - name: sbt launcher
         uses: sbt/setup-sbt@v1
         with:
@@ -60,6 +119,22 @@ jobs:
       - name: Native toolchain (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y build-essential zlib1g-dev
+
+      # Scala Native compiles its C++ runtime against the C++ headers of the runner's Visual Studio 2026, which refuse the
+      # older LLVM of the image ("expected Clang 22 or newer"); the step is Reflection's and Property's.
+      - name: Native toolchain (Windows) - current LLVM for the Visual Studio headers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & 'C:\Program Files\LLVM\bin\clang.exe' --version
+          choco upgrade llvm -y --no-progress
+          & 'C:\Program Files\LLVM\bin\clang.exe' --version
+
+      - name: Scala EE Reflection 1.1.0-SNAPSHOT into the local Ivy repository
+        uses: actions/download-artifact@v7
+        with:
+          name: ivy-reflection
+          path: ~/.ivy2/local/com.anjunar/
 
       - name: Toolchain versions
         run: |
@@ -87,6 +162,7 @@ jobs:
   # version releases are published with; Linux only, since the check compares artifacts, not platforms.
   compatibility:
     name: Compatibility (MiMa, TASTy-MiMa)
+    needs: reflection
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -115,6 +191,12 @@ jobs:
         with:
           sbt-runner-version: 2.1.2
           disk-cache: false
+
+      - name: Scala EE Reflection 1.1.0-SNAPSHOT into the local Ivy repository
+        uses: actions/download-artifact@v7
+        with:
+          name: ivy-reflection
+          path: ~/.ivy2/local/com.anjunar/
 
       - name: MiMa and TASTy-MiMa against the baselines
         working-directory: scala-ee-cdi
