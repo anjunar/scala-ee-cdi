@@ -144,6 +144,14 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then native-image.cmd --version; else native-image --version; fi
           git config --get core.autocrlf || true
 
+      # The runner's TEMP is the short path C:\Users\RUNNER~1\..., and scripted starts sbt there. The compiler then writes
+      # source paths that are not relative to the build root (runneradmin), which cdi/positions compares.
+      - name: A temporary directory without a short name (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
       - name: AP0 checks 1 to 15, the phase C1 test suites (JVM and native image), the plugin's scripted tests, the sample and the link check
         working-directory: scala-ee-cdi
         run: scripts/verify-ap0.sh --native
