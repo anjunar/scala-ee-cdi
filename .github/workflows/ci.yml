@@ -106,7 +106,9 @@ jobs:
         run: |
           if command -v unzip > /dev/null; then exit 0; fi
           mkdir -p "$RUNNER_TEMP/unzip"
-          printf '%s\n' '#!/usr/bin/env bash' '# unzip -o <archive> -d <directory>' '"$SYSTEMROOT/System32/tar.exe" -xf "$2" -C "$4"' > "$RUNNER_TEMP/unzip/unzip"
+          # setup-sbt calls `unzip -o <archive> -d <directory>`, scripts/forbidden-api.sh `unzip -Z1 <archive>`.
+          printf '%s\n' '#!/usr/bin/env bash' 'tar="$SYSTEMROOT/System32/tar.exe"' \
+            'if [ "$1" = -Z1 ]; then "$tar" -tf "$2" | tr -d "\r"; else "$tar" -xf "$2" -C "$4"; fi' > "$RUNNER_TEMP/unzip/unzip"
           chmod +x "$RUNNER_TEMP/unzip/unzip"
           echo "$RUNNER_TEMP\\unzip" >> "$GITHUB_PATH"
 
