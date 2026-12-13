@@ -12,11 +12,18 @@ name: CI
 
 on:
   push:
+    # Branches only: a release's tag names a commit that its branch has checked already.
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push to the same branch ends the older run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ap0:
@@ -48,7 +55,6 @@ jobs:
           java-version: '25'
           distribution: 'graalvm'
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          cache: 'sbt'
 
       # The runner image's Git for Windows (2.56.1.windows.2) no longer brings unzip, which setup-sbt calls on Windows
       # (sbt/setup-sbt#170, 2026-12-10). Windows' own tar, which reads zip archives, stands in for it; remove the step once
@@ -70,6 +76,11 @@ jobs:
         with:
           sbt-runner-version: 2.1.2
           disk-cache: false
+
+      - name: sbt's downloads
+        uses: ./scala-ee-cdi/.github/actions/sbt-downloads
+        with:
+          project: scala-ee-cdi
 
       - name: Native toolchain (Linux)
         if: runner.os == 'Linux'
@@ -140,13 +151,17 @@ jobs:
           java-version: '25'
           distribution: 'graalvm'
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          cache: 'sbt'
 
       - name: sbt launcher
         uses: sbt/setup-sbt@v1
         with:
           sbt-runner-version: 2.1.2
           disk-cache: false
+
+      - name: sbt's downloads
+        uses: ./scala-ee-cdi/.github/actions/sbt-downloads
+        with:
+          project: scala-ee-cdi
 
       - name: MiMa and TASTy-MiMa against the baselines
         working-directory: scala-ee-cdi
