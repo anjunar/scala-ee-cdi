@@ -17,7 +17,7 @@
 #    version.sbt set to the baseline's version, and every published artifact of it (`publishAllLocal`) published into
 #    the local repository of a scratch Ivy home, never into ~/.ivy2/local. Scala EE Reflection's artifacts, which the
 #    baseline and this checkout resolve, are copied into that repository first from REFLECTION_IVY_HOME (read only;
-#    default: the Ivy home of SBT_OPTS' -Dsbt.ivy.home, else ~/.ivy2).
+#    default: the Ivy home of SBT_OPTS' -Dsbt.ivy.home, else ~/.ivy2); what is not there is resolved from Maven Central.
 # 3. This checkout's sbt, with the same Ivy home, runs mimaReportBinaryIssues and tastyMiMaReportIssues, which resolve the
 #    baselines from that repository (the real ones from Maven Central once they are published: then --use-published
 #    skips steps 1 and 2).
@@ -88,8 +88,8 @@ if ! $use_published; then
     cp -r "$m" "$ivy/local/com.anjunar/"
     n=$((n + 1))
   done
-  say "# Scala EE Reflection's artifacts copied from $reflection_ivy: $n modules"
-  [ "$n" -gt 0 ] || { result fail "no artifact of Scala EE Reflection in $reflection_ivy/local/com.anjunar (set REFLECTION_IVY_HOME)"; exit 1; }
+  # None there (CI, since Reflection is on Maven Central): the builds resolve it from Central.
+  say "# Scala EE Reflection's artifacts copied from $reflection_ivy: $n modules$(if [ "$n" -eq 0 ]; then echo ", so they are resolved from Maven Central"; fi)"
 fi
 
 for b in "${baselines[@]}"; do

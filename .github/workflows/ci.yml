@@ -150,7 +150,7 @@ jobs:
 
       - name: MiMa and TASTy-MiMa against the baselines
         working-directory: scala-ee-cdi
-        run: scripts/verify-compatibility.sh
+        run: scripts/verify-compatibility.sh --use-published
 
       - name: Logs
         if: always()
