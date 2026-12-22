@@ -14,6 +14,8 @@ CDI is a member of the [Scala EE family](https://docs.anjunar.com/en/start/famil
 
 **Documentation: [docs.anjunar.com/en/guides/cdi](https://docs.anjunar.com/en/guides/cdi)**
 
+The family's entry on GitHub, with a link to every library: [anjunar/scala-ee](https://github.com/anjunar/scala-ee)
+
 ## Adding it to a build
 
 ```scala
