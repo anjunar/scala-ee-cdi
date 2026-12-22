@@ -1,0 +1,56 @@
+E-C70: C301 on REST contracts (1.2, the owner's roadmap of 2026-12-22, phase 1, package 6), 2026-12-22.
+Kind: experiment, run on the working tree of master (after 2bdee3b) before its commit.
+
+Setup
+  sbt 2.1.2 on OpenJDK 25, Scala 3.9.0, Node.js v26.15.1, clang from the distribution, Ubuntu Linux (a cloud container);
+  Scala EE Reflection 1.1.0 from Maven Central. Scala EE Blog at its master 0b5d3b1 on the family's 1.1.0 and
+  PostgreSQL 19.0.
+
+The finding
+  Scala EE Blog has eight REST contracts, traits with `@Path` that resource classes implement and the browser's client
+  calls. `cdiValidate` and every start printed eight warnings:
+    C301 warning com.anjunar.blog.rest.HealthApi: CDI ignores type-level annotations on traits (S ch. 4): @Path; classes
+      that mix the trait in do not inherit them
+  `@Path` is no annotation of CDI: Scala EE JAX-RS's extension declares it in `BeforeBeanDiscovery` as a stereotype with
+  the scope `@Dependent` (`addStereotype[Path](new Dependent)`), adds the resource classes itself (`addAnnotatedType`)
+  and reads the trait's `@Path` by its own rules. The quickstart, the template and the documentation had to call the
+  warning harmless. A warning a reader learns to pass over hides the ones that matter.
+
+The change
+  `Bootstrap.warnTrait` reports an annotation on a trait only where a class that mixes the trait in lacks something for
+  it (`isMissed`). Not missed: a stereotype that an extension declared, whose class does not itself carry
+  `@Stereotype`, and that brings the scope `@Dependent` alone. It makes no class a bean by itself (discovery reads the
+  annotation classes' own meta-annotations), and `@Dependent` is the scope of a class without one. What a declared
+  annotation may bring beyond that keeps the warning: a qualifier, a scope, a binding, a stereotype with another scope,
+  a name, an alternative, a priority or a binding. So does every annotation class that carries CDI's meta-annotation.
+  What CDI inherits is unchanged (4.8, ADR-C06), and so is the API.
+
+Commands and results
+1. The three new conformance checks before the change
+     sbt tests/run
+   S ch. 4, §11.5.1 FAIL a trait's stereotype that an extension declared with @Dependent alone: no warning, no class
+     lacks it: Vector((C301,RouteContract)) (expected List())
+   S ch. 4, §11.5.1 FAIL one that brings another scope or a binding, a qualifier, a binding: ignored with C301: (with
+     (C301,RouteContract) beside the five expected)
+   S ch. 4, §11.5.1 ok a class added by the extension that carries the stereotype through a trait only is a bean like one
+     with a scope: List((Dependent,0), (Dependent,0))
+2. After the change
+   S ch. 4, §11.5.1 ok (all three; the second: C301 ChannelContract @Channel, C301 ComponentContract @Component, C301
+     RouteAndChannelContract @Channel, C301 ThrottledContract @Throttled, C301 ThrottledRouteContract @ThrottledRoute)
+   T summary conformance=218 failed=0 negative=77 failed=0 testkit=5 failed=0     (215 before)
+   The two C301 cases of the negative suite, `@Dependent` on a trait and a binding on a trait method, are unchanged.
+3. Scala EE Blog, in its build only the version of sbt-scala-ee-cdi changed, 1.1.0 to 1.2.0-SNAPSHOT (publishLocal)
+     1.1.0           backendJS/cdiValidate: 8 warnings C301; the server's start on the JVM: 8
+     1.2.0-SNAPSHOT  backendJS/cdiValidate: beans=65 errors=0 warnings=0; backend/cdiValidate: beans=63 errors=0
+                     warnings=0; the server's start on Node.js (WebAssembly) and on the JVM: none;
+                     GET /service/health/ready 200 on both; on Node.js also /service/blog/posts 200,
+                     /service/auth/session 200, /service/editorial/posts 401 without a login, /en and /de 200
+4. The full verification
+     scripts/verify-ap0.sh
+   checks 1 to 11 and 13: 82 lines as expected; check 14: classes=440 forbidden=0; check 15: byte-identical; RR-5: 82
+   lines; test suites as above; plugin: 7 scripted tests passed, samples/hello; link check: 33 lines identical on the
+   JVM, Node.js and natively; the AP0 program: 82 lines identical on the three; suites: Scala Native 301 lines as
+   expected, Node.js 301 lines as expected (expected-js.txt); API freeze: 7, 499 and 24 lines as recorded.
+   "verify-ap0: every check passed", exit 0. Not run: --native (the GraalVM native images) and Windows.
+     scripts/verify-compatibility.sh --use-published
+   MiMa and TASTy-MiMa against 1.0.0 and 1.1.0 from Maven Central: every check passed.

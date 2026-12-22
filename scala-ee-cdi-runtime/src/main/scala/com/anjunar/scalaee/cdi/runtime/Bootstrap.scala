@@ -503,9 +503,21 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private def isCdiTypeLevel(a: Annotation): Boolean =
     meta.isScope(a) || meta.isStereotype(a) || meta.isQualifier(a) || meta.isInterceptorBinding(a) || Sym.TypeLevel.contains(a.annotationType)
 
+  /** Whether a class that mixes the annotated trait in lacks something for want of `a` (4.8, C301). It does not where `a`
+    * is an annotation of another framework that an extension made a stereotype (S §11.5.1) with the scope `@Dependent`
+    * alone, as Scala EE JAX-RS does with the `@Path` of a contract: such a stereotype makes no class a bean by itself,
+    * the extension adds the types, and `@Dependent` is what a class without a scope has.
+    */
+  private def isMissed(a: Annotation): Boolean =
+    val declaredByExtension = meta.isStereotype(a) && !a.metaAnnotations.exists(_.annotationType == Sym.Stereotype)
+    !declaredByExtension || meta.isScope(a) || meta.isQualifier(a) || meta.isInterceptorBinding(a) || {
+      val s = meta.stereotype(a)
+      s.scopes.exists(_.annotationType != Sym.Dependent) || s.named || s.alternative || s.priority.isDefined || s.bindings.nonEmpty
+    }
+
   private def warnTrait(d: ClassDescriptor[?]): Unit =
     if warnedTraits.add(d.id.value) then
-      val ignored = d.declaredAnnotations.filter(isCdiTypeLevel)
+      val ignored = d.declaredAnnotations.filter(a => isCdiTypeLevel(a) && isMissed(a))
       if ignored.nonEmpty then
         problems.warning(
           Codes.TraitAnnotation,

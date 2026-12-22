@@ -75,6 +75,9 @@ S §11.5.1 ok addStereotype with its scope and name: (Singleton,Some(serviced))
 S §11.5.1 ok addAnnotatedType with a configured qualifier: true
 S §11.5.3 ok addScope and addContext: the extension's context holds the instance: (true,Vector(conversation bean created),true)
 S §6.5.1 ok an inactive context: ContextNotActiveException
+S ch. 4, §11.5.1 ok a trait's stereotype that an extension declared with @Dependent alone: no warning, no class lacks it: Vector()
+S ch. 4, §11.5.1 ok one that brings another scope or a binding, a qualifier, a binding: ignored with C301: Vector(C301 ChannelContract @Channel, C301 ComponentContract @Component, C301 RouteAndChannelContract @Channel, C301 ThrottledContract @Throttled, C301 ThrottledRouteContract @ThrottledRoute)
+S ch. 4, §11.5.1 ok a class added by the extension that carries the stereotype through a trait only is a bean like one with a scope: List((Dependent,0), (Dependent,0))
 S §11.5.10 ok ProcessInjectionPoint for one bean class and type; qualifiers replaced: (Vector(<init>),hi)
 S §11.5.9 ok ProcessBeanAttributes: name, qualifier and scope changed: (1,true,true)
 S §11.5.9 ok a vetoed bean takes its producer with it: (true,true)
@@ -295,4 +298,4 @@ K ok an alternative selected for one container wins over the application's beans
 K ok a mock replaces the beans of its type and qualifiers, also over a selected alternative; a qualified mock leaves @Default alone: (50@42,3@1,(50@1,9))
 K ok selecting a class that is not an alternative fails before the test runs: IllegalArgumentException
 K ok inRequest and inSession activate the request and the session context for the test's body: (ContextNotActiveException,(1,1),5,ContextNotActiveException)
-T summary conformance=215 failed=0 negative=77 failed=0 testkit=5 failed=0
+T summary conformance=218 failed=0 negative=77 failed=0 testkit=5 failed=0

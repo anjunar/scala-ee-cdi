@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 (not released)
+
+* **No warning C301 for a REST contract** (architecture document 4.8): an application whose resource classes implement
+  a trait with `@Path` got "CDI ignores type-level annotations on traits" once per contract, in `cdiValidate` and at
+  every start, though JAX-RS reads the trait's `@Path` and nothing was missing. C301 is no longer given for an
+  annotation that an extension declared as a stereotype with the scope `@Dependent` alone. CDI's own annotations on a
+  trait, and declared ones that bring a scope, a qualifier, a name or an interceptor binding, are reported as before.
+
 ## 1.1.0 (2026-12-13)
 
 Additions to the API only; the API check compares 1.1 with 1.0.0. Four changes of behaviour, without a change of

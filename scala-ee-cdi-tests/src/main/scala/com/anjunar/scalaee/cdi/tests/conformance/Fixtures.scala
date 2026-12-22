@@ -390,6 +390,36 @@ final class Declares extends Extension:
     e.addAnnotatedType(Reflection.of[AddedByExtension]).add(Important())
   def abd(@Observes e: AfterBeanDiscovery): Unit = e.addContext(context)
 
+/** Annotations of another framework on traits, declared to CDI by its extension (S §11.5.1, 4.8): a stereotype that
+  * brings the scope every class has anyway, as Scala EE JAX-RS declares `@Path`; one that brings another scope, one that
+  * brings a binding, a qualifier and a binding, which a class that mixes the trait in lacks.
+  */
+final class Route extends StaticAnnotation
+final class Component extends StaticAnnotation
+final class Throttled extends StaticAnnotation
+final class Channel extends StaticAnnotation
+final class ThrottledRoute extends StaticAnnotation
+
+@Route trait RouteContract
+@Component trait ComponentContract
+@ThrottledRoute trait ThrottledRouteContract
+@Channel trait ChannelContract
+@Throttled trait ThrottledContract
+@Route @Channel trait RouteAndChannelContract
+
+@Dependent class RouteResource extends RouteContract
+class RouteResourceWithoutScope extends RouteContract
+@Dependent class LosesOnTraits extends ComponentContract, ThrottledRouteContract, ChannelContract, ThrottledContract, RouteAndChannelContract
+
+final class DeclaresForTraits extends Extension:
+  def bbd(@Observes e: BeforeBeanDiscovery): Unit =
+    e.addInterceptorBinding[Throttled]
+    e.addQualifier[Channel]
+    e.addStereotype[Route](Dependent())
+    e.addStereotype[Component](Singleton())
+    e.addStereotype[ThrottledRoute](Dependent(), Throttled())
+    e.addAnnotatedType(Reflection.of[RouteResourceWithoutScope])
+
 /** `ProcessInjectionPoint` (S §11.5.10), observed for one bean class and one required type. */
 @Dependent class NeedsGreeting(val greeting: String)
 

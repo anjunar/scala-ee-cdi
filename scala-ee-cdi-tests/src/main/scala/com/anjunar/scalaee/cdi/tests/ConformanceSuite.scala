@@ -391,6 +391,25 @@ object ConformanceSuite:
       check("§6.5.1", "an inactive context", attempt(c.select[InConversation].get), "ContextNotActiveException")
     }
 
+    // 4.8 (1.2): C301 for a trait's annotation that an extension declared, only where a class lacks something without it.
+    locally {
+      def warned(classes: String*): Seq[String] =
+        Validation.runSelected(Level.Deployment, classes.map(descriptor), Seq(DeclaresForTraits())).diagnostics
+          .map(d => d.code + " " + d.subject.replace(Package, "") + d.message.split("[ ,;]").filter(_.startsWith("@")).mkString(" ", " ", "")).sorted
+      check("ch. 4, §11.5.1", "a trait's stereotype that an extension declared with @Dependent alone: no warning, no class lacks it",
+        warned("RouteResource"), Seq.empty)
+      check("ch. 4, §11.5.1", "one that brings another scope or a binding, a qualifier, a binding: ignored with C301",
+        warned("LosesOnTraits"),
+        Seq("C301 ChannelContract @Channel", "C301 ComponentContract @Component", "C301 RouteAndChannelContract @Channel",
+          "C301 ThrottledContract @Throttled", "C301 ThrottledRouteContract @ThrottledRoute"))
+    }
+    deploy("RouteResource")(DeclaresForTraits()) { c =>
+      def bean[T](using com.anjunar.scalaee.reflection.TypeToken[T]) = c.beanManager.getBeans(Reflection.typeOf[T]).head
+      check("ch. 4, §11.5.1", "a class added by the extension that carries the stereotype through a trait only is a bean like one with a scope",
+        Seq(bean[RouteResource], bean[RouteResourceWithoutScope]).map(b => (b.scope.simpleName, b.stereotypes.size)),
+        Seq(("Dependent", 0), ("Dependent", 0)))
+    }
+
     val reroutes = Reroutes()
     deploy("NeedsGreeting", "Greetings")(reroutes) { c =>
       check("§11.5.10", "ProcessInjectionPoint for one bean class and type; qualifiers replaced",
