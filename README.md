@@ -90,7 +90,8 @@ Delete `FriendlyGreeting`, and the build stops before the program starts:
 
 ## Documentation
 
-The family's documentation is one site, [docs.anjunar.com](https://docs.anjunar.com/en). It describes the 1.1 line.
+The family's documentation is one site, [docs.anjunar.com](https://docs.anjunar.com/en). It describes the 1.1 line and
+[marks what comes with 1.2](https://github.com/anjunar/scala-ee-docs/blob/master/content/en/start/next.md).
 
 * [CDI guide](https://docs.anjunar.com/en/guides/cdi): beans and injection, scopes, qualifiers, producers, events,
   interceptors, testing, contexts in a `Future`, native images and Node.js.
