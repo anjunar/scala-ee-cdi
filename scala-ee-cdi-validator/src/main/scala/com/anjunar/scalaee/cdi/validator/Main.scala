@@ -47,10 +47,14 @@ object Main:
         val positions = Positions.load(com.anjunar.scalaee.reflection.Reflection.registry)
         // A member Reflection does not describe has no recorded position: C134 is placed where its R117 is.
         val hiddenAt = hidden.map(h => h.subject -> h.position).toMap
+        val InlinePos = """([A-Za-z]:[^:\r\n]+|[^:\s\r\n]+\.scala):(\d+):(\d+):""".r.unanchored
         result.diagnostics.foreach { d =>
           println(d.render)
           if d.code == "C134" && hiddenAt.contains(d.subject) then println("  at " + hiddenAt(d.subject))
-          else positions.of(d.subject).foreach(p => println(Positions.line(p)))
+          else
+            InlinePos.findFirstMatchIn(d.message) match
+              case Some(m) => println(s"  at ${m.group(1)}:${m.group(2)}:${m.group(3)}")
+              case None    => positions.of(d.subject).foreach(p => println(Positions.line(p)))
         }
         if report then result.beans.foreach(b => println("bean " + b))
         val errors   = result.diagnostics.count(_.severity == Severity.Error)

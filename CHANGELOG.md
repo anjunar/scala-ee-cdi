@@ -1,6 +1,8 @@
 # Changelog
 
-## 1.2.0 (not released)
+## 2.0.0 (2026-12-28)
+
+- Support definition-object modules and synthetic constructor injection, including scoped proxies and declaration-position diagnostics in the CDI validator.
 
 * **No warning C301 for a REST contract** (architecture document 4.8): an application whose resource classes implement
   a trait with `@Path` got "CDI ignores type-level annotations on traits" once per contract, in `cdiValidate` and at

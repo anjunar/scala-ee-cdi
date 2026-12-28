@@ -138,7 +138,7 @@ lazy val apiJsCompatibility: Seq[Setting[?]] = jsCompatibilitySettings ++ Seq(Ta
 // plugin and the validator of `cdi-tool` resolve Reflection in this version; since Reflection 1.1 its generator gives an
 // annotation written through a secondary constructor its typed instance (the stack thread's F-C4-2). The same version
 // as in project/plugins.sbt.
-val reflectionRelease = "1.1.0"
+val reflectionRelease = "2.0.0"
 
 lazy val root = project
   .in(file("."))
