@@ -353,8 +353,11 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
     // once per event; without one it is notified with the others.
     var transaction: Option[TransactionServices] = None
     var asked                                    = false
+    // The container's own two events say in the log who hears them (11.7).
+    val told = (specified eq Sym.StartupType) || (specified eq Sym.ShutdownType)
     observers.foreach { o =>
-      if o.phase == TransactionPhase.InProgress then o.notify(event, metadata)
+      if o.phase == TransactionPhase.InProgress then
+        if told then tellNotified(o, specified, o.notify(event, metadata)) else o.notify(event, metadata)
       else
         if !asked then
           asked = true
@@ -365,6 +368,20 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
             val phase = o.phase
             ts.register(phase, () => notifyDeferred(o, phase, event, metadata))
     }
+
+  /** The notification of an observer of `Startup` or `Shutdown`, with its name, its priority and how long it took in the
+    * log (11.7), also where it fails.
+    */
+  private def tellNotified(o: ObserverBase, event: Type, notification: => Unit): Unit =
+    val named = event.show + ": " + o.id + " (priority " + o.priority + ")"
+    StartupLog.debug(named + " begins")
+    val begun = System.nanoTime()
+    try notification
+    catch
+      case t: Throwable =>
+        StartupLog.info(named + " failed after " + Elapsed.since(begun))
+        throw t
+    StartupLog.info(named + " took " + Elapsed.since(begun))
 
   /** A transactional observer's notification in its phase (S §9.4.5): in a request context, which is activated for it
     * if none is active, as Weld does; its failure is caught and written to the standard error stream, and reaches neither
@@ -432,6 +449,8 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
       r
     }
     if wasRunning then
+      val begun = System.nanoTime()
+      StartupLog.info("CDI stops")
       try fireSync(new Shutdown, Sym.ShutdownType, Set.empty, Seq.empty, None)
       finally
         try
@@ -447,6 +466,7 @@ private[runtime] final class Runtime(val registry: ClassRegistry, val mode: Boot
               .resolve(Seq(Type.Class(Sym.BeforeShutdown), Sym.AnyType), Set(QualifierKey.AnyKey, QualifierKey.Default), async = false, None)
               .foreach(o => o.notify(event, EventMetadataImpl(Set(meta.anyAnnotation), None, Type.Class(Sym.BeforeShutdown))))
             closeAsync()
+            StartupLog.info("CDI has stopped after " + Elapsed.since(begun))
 
   /** A container that does not start because `AfterDeploymentValidation` found a problem (F-C4-13): destroys what the
     * observers of `AfterDeploymentValidation` created, the application-scoped instances first, without the context

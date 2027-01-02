@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 (unreleased)
+
+* **A start-up log** (architecture document 11.7): the container tells the `System.Logger` `com.anjunar.scalaee.cdi` what it
+  starts with: the extensions, the beans by kind, every observer of `Startup` and `Shutdown` with its time, and how long the
+  start took; the phases of the bootstrap with the level DEBUG. The level of `com.anjunar.scalaee` sets that of the whole
+  family. On Scala.js and Scala Native only where the system property `com.anjunar.scalaee.log` is `info` or `debug`.
+
 ## 2.0.0 (2026-12-28)
 
 - Support definition-object modules and synthetic constructor injection, including scoped proxies and declaration-position diagnostics in the CDI validator.

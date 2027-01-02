@@ -875,6 +875,17 @@ import scala.util.Using
 
 `DefinitionException`, `DeploymentException` (with every problem found, each with its code), `UnsatisfiedResolutionException`, `AmbiguousResolutionException`, `UnproxyableResolutionException`, `ContextNotActiveException`, `IllegalProductException`, `CreationException`, `InjectionException`, `ObserverException`. Exceptions thrown by application code propagate unchanged (Refl. ADR-014).
 
+### 11.7 The start-up log
+
+Since 2.1 the container says what it does when it starts and stops, to the `System.Logger` `com.anjunar.scalaee.cdi`, so that the application's logging decides what is seen and where; the library brings no logging of its own.
+
+* **INFO**: that the bootstrap begins, the extensions, how many beans (by kind), observers, interceptors and decorators there are, when the deployment is validated, each observer of the container's `Startup` and `Shutdown` with its priority and its time, and that the container is up or has stopped, with the time.
+* **DEBUG**: every bean with its scope, every interceptor and decorator, and the phases of the bootstrap with their times, which `-Dcom.anjunar.scalaee.cdi.timings=true` also writes to the standard error stream, as before.
+* One setting for `com.anjunar.scalaee` governs the whole family: with `java.util.logging`, which is the default behind `System.Logger`, `com.anjunar.scalaee.level=WARNING` silences the start and `FINE` shows everything.
+* `cdiValidate` says nothing of it: its report is its own. So does a native image while it is built.
+* A line that the application's logging cannot write goes to the standard error stream instead, without its level and time, and never ends the start. A native image with `--exact-reachability-metadata` needs that on a computer whose language is not English: the formatter of `java.util.logging` asks there for date names that the image does not hold, and fails with an `Error`.
+* On Scala.js and Scala Native, which have no `System.Logger`, the same lines go to the standard error stream where the system property `com.anjunar.scalaee.log` is `info` or `debug`, and nowhere without it: a browser's console stays empty.
+
 ---
 
 ## 12. Module architecture and build integration
