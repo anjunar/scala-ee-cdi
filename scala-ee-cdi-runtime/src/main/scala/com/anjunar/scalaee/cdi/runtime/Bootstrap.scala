@@ -64,10 +64,14 @@ private[runtime] final class Bootstrap(rt: Runtime, options: Options, level: Lev
   private var interceptNanos = 0L
   // Extension observers whose notification of a lifecycle event was not decidable, reported once each (5.3).
   private val undecidableLifecycle = mutable.HashSet.empty[String]
+  // The log has them too, at the level of debugging (11.7).
   private def phase(name: String): Unit =
-    if timed then
-      val now = System.nanoTime()
-      System.err.println("[scala-ee-cdi] timing " + name + " " + ((now - last) / 100000) / 10.0 + " ms")
+    val told = StartupLog.tellsDebug
+    if timed || told then
+      val now  = System.nanoTime()
+      val took = name + " " + ((now - last) / 100000) / 10.0 + " ms"
+      if timed then System.err.println("[scala-ee-cdi] timing " + took)
+      if told then StartupLog.debug("bootstrap: " + took)
       last = now
 
   /** The whole bootstrap: the definitions, then `AfterDeploymentValidation`. */

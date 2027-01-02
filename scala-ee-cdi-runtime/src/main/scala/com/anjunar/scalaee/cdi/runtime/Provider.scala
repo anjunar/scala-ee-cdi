@@ -88,12 +88,15 @@ private[runtime] final class SeContainerInitializerImpl extends SeContainerIniti
     this
 
   def initialize(): SeContainer =
+    val begun = System.nanoTime()
+    StartupLog.info("CDI starts")
     val (rt, bootstrap) = Prepared.take(options).getOrElse {
       val rt        = Runtime(Reflection.registry, BootstrapMode.Run)
       val bootstrap = Bootstrap(rt, options, Level.Deployment)
       bootstrap.define()
       (rt, bootstrap)
     }
+    if StartupLog.tellsInfo then tellDefinitions(rt, begun)
     // The application context is active from AfterDeploymentValidation on, so that its observers may use
     // application-scoped beans (S §26.1.1; Weld's is always active; 1.1, the stack's F-C4-13); @Initialized and Startup
     // follow in rt.start(), as in Weld SE. A problem found there destroys what the observers created.
@@ -107,6 +110,7 @@ private[runtime] final class SeContainerInitializerImpl extends SeContainerIniti
     problems.warnings.foreach(w => System.err.println("[scala-ee-cdi] " + w.render))
     if problems.hasErrors then rt.discard()
     Validation.throwIfErrors(problems.all)
+    StartupLog.info("CDI has validated the deployment, " + Elapsed.since(begun) + " after its start")
     val container = Container(rt)
     RuntimeCDIProvider.register(container)
     try rt.start()
@@ -114,7 +118,26 @@ private[runtime] final class SeContainerInitializerImpl extends SeContainerIniti
       case t: Throwable =>
         container.close()
         throw t
+    StartupLog.info("CDI is up after " + Elapsed.since(begun))
     container
+
+  /** What the definitions are (11.7): how many of each kind, and at the level of debugging every one of them. */
+  private def tellDefinitions(rt: Runtime, begun: Long): Unit =
+    StartupLog.info(rt.extensions.size.toString + " extensions: " + rt.extensions.map(_.beanClass.name).sorted.mkString(", "))
+    val (extensions, beans) = rt.beans.partition(_.isInstanceOf[ExtensionBean[?]])
+    val kinds = beans.groupBy(_.kind).toSeq.map((k, bs) => (k, bs.size)).sortBy((k, n) => (-n, k))
+    StartupLog.info(
+      beans.size.toString + " beans (" + kinds.map((k, n) => k + ": " + n).mkString(", ") + "), " + rt.observerResolver.size + " observers, " +
+        rt.interceptors.size + " interceptors, " + rt.decorators.size + " decorators, defined in " + Elapsed.since(begun)
+    )
+    if StartupLog.tellsDebug then
+      (beans ++ extensions).sortBy(b => (b.kind, b.id)).foreach(b => StartupLog.debug(b.toString + " @" + b.scope.simpleName))
+      rt.interceptors.foreach(i => StartupLog.debug("interceptor " + i.bean.id))
+      rt.decorators.foreach(d => StartupLog.debug("decorator " + d.bean.id))
+
+/** How long something took, as the log tells it (11.7). */
+private[runtime] object Elapsed:
+  def since(begun: Long): String = ((System.nanoTime() - begun) / 1000000L).toString + " ms"
 
 /** What a validation bootstrap found. */
 final case class ValidationResult(diagnostics: Seq[Diagnostic], beans: Seq[String])

@@ -122,6 +122,9 @@ private[runtime] final class Resolver(types: Types, beans: Seq[BeanImpl[?]]):
   */
 private[runtime] final class ObserverResolver(types: Types, observers: Seq[ObserverBase]):
 
+  /** How many observers there are to choose from. */
+  def size: Int = observers.size
+
   private val cache = new ConcurrentHashMap[(Seq[Type], Set[QualifierKey], Boolean, Option[Class[?]]), Seq[ObserverBase]]()
 
   /** `runtimeClass` is set for an event whose class has no descriptor: observers of a type without type arguments are
