@@ -196,7 +196,11 @@ if $native; then
 
   step "check 14: agent trace of the JVM run"
   rm -rf target/agent
-  java -agentlib:native-image-agent=config-output-dir=target/agent -cp "$cp" com.acme.app.Conformance > "$out/agent-run.log" 2>&1 \
+  # Without the start-up log (11.7): once it writes a line, java.util.logging reads resources of the JDK (its level names, the
+  # time zones), which are not the container's. The native images above run with the log and without metadata.
+  printf '%s\n' handlers=java.util.logging.ConsoleHandler com.anjunar.scalaee.level=WARNING > "$out/agent-logging.properties"
+  java -agentlib:native-image-agent=config-output-dir=target/agent -Djava.util.logging.config.file="$out/agent-logging.properties" \
+    -cp "$cp" com.acme.app.Conformance > "$out/agent-run.log" 2>&1 \
     || fail "the JVM run under the agent"
   grep -o '"glob": *"[^"]*"' target/agent/reachability-metadata.json | sed 's/"glob": *//; s/"//g' | sort > "$out/agent-resources.txt"
   printf '%s\n' META-INF/services/com.anjunar.scalaee.cdi.spi.CDIProvider \

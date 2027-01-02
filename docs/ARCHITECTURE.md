@@ -1454,7 +1454,7 @@ Identical result lines on the JVM and in a native image built with `--exact-reac
 | 11 | Deployment problems at bootstrap, each with its code and message: unsatisfied dependency, ambiguous dependency, cycle of pseudo-scoped beans, two `@Inject` constructors, producer with a wildcard result type, `@Inject val`; `DeploymentException` lists all of them |
 | 12 | Build-time validation: `cdiValidate` fails the build of `ap0/broken` with the problems of check 11 and passes `ap0/app`; `ap0/lib` alone, which has an unsatisfied dependency that `app` satisfies, passes with definition checks only |
 | 13 | Portable extension: the events of 17.3 in the order of S §24.2, the veto, the synthetic bean injected and resolved |
-| 14 | No reflection: the forbidden-API scan of Reflection's ADR-007 over `scala-ee-cdi-api` and `-runtime` passes; the agent trace of the JVM run shows only the `ServiceLoader` resources of Reflection (Refl. 13.5) and of CDI's provider seam (12.2) |
+| 14 | No reflection: the forbidden-API scan of Reflection's ADR-007 over `scala-ee-cdi-api` and `-runtime` passes; the agent trace of the JVM run shows only the `ServiceLoader` resources of Reflection (Refl. 13.5) and of CDI's provider seam (12.2); it runs with the start-up log silenced (11.7), as `java.util.logging` reads resources of the JDK for each line |
 | 15 | Determinism: the deployment report, printed by the conformance program through the public `BeanManager` API (the content `cdiReport` writes), is byte-identical across two runs and between the JVM and the native image |
 
 ### 17.5 Measurements
