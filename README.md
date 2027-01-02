@@ -20,7 +20,7 @@ The family's entry on GitHub, with a link to every library: [anjunar/scala-ee](h
 
 ```scala
 // project/plugins.sbt
-addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "2.0.0")
+addSbtPlugin("com.anjunar" % "sbt-scala-ee-cdi" % "2.1.0")
 
 // build.sbt
 lazy val app = project
@@ -33,7 +33,7 @@ that declares beans enables it; the module that assembles the application also s
 `run`, `test` and `package` of that module, `cdiValidate` starts the deployment in a forked JVM and fails the build on
 a problem. It needs sbt 2.1 and Scala 3.9.0 or later; the family is built and checked on JDK 25.
 
-1.1.0 is the current release, on Maven Central under `com.anjunar`. The branch `master` builds the next version's
+2.1.0 is the current release, on Maven Central under `com.anjunar`. The branch `master` builds the next version's
 snapshot, which is not published: `sbt publishAllLocal` puts it into the local Ivy repository.
 
 ## A first example

@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.1.0 (unreleased)
+## 2.1.0 (2027-01-02)
 
 * **A start-up log** (architecture document 11.7): the container tells the `System.Logger` `com.anjunar.scalaee.cdi` what it
   starts with: the extensions, the beans by kind, every observer of `Startup` and `Shutdown` with its time, and how long the
